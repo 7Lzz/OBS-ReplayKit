@@ -2875,6 +2875,9 @@
     transform: none;
   }
 
+  /* chromium draws its own round play button over a video with no frame to show yet (a card whose thumbnail did not come), so videos without native controls never show its controls */
+  video:not([controls])::-webkit-media-controls, video:not([controls])::-webkit-media-controls-overlay-play-button, video:not([controls])::-webkit-media-controls-start-playback-button { display:none !important; -webkit-appearance:none; }
+
   /* modals + toast: settle in rather than snapping. the veil fades, the panel rises into it. */
   @keyframes rk-veil-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes rk-modal-in { from { opacity: 0; transform: translateY(10px) scale(.965); } to { opacity: 1; transform: none; } }
