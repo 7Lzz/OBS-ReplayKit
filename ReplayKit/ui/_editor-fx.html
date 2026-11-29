@@ -834,6 +834,8 @@
     var els = { tabs: {}, panes: {}, color: {}, lookTiles: {}, effectTiles: {}, kindTabs: {}, editing: null, lastPane: "" };
     var preview = attachPreview(video, function () { if (els.support) els.support.textContent = RK_M("editor.thisComputerCannotShowTheLook"); });
     var thumbs = thumbRenderer();
+    // the shader of the look is large and its first compile takes a while, so both renderers start it once the editor is idle instead of when the filters or effects tab first asks for it
+    requestIdleCallback(function () { preview.supported(); thumbs.supported(); }, { timeout: 2000 });
     // every edit starts on general, so the tab picked last is not kept
     var pane = "general";
     // what is selected on the timeline: video, audio, subtitle or nothing; the bar shows the tabs of that and the panels of the look are only for the video
