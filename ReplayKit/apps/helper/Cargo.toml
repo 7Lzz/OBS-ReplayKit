@@ -10,9 +10,15 @@ version = "1.5.1"
 edition = "2024"
 rust-version = "1.100"
 
+# the development build (build.bat --dev) compiles in parallel so a change rebuilds fast; the release build (build.bat --release) uses dist, which optimizes across the whole program for what ships
 [profile.release]
 opt-level = "s"
-lto = "thin"
-codegen-units = 1
+lto = false
+codegen-units = 16
 panic = "abort"
 strip = "symbols"
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1

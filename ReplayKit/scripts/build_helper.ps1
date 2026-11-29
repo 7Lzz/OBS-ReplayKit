@@ -1,11 +1,12 @@
-# build the native rust helper (OBSReplayKit.exe stub + replaykit_helper.dll + WebView2Loader.dll).
+# build the native rust helper (OBSReplayKit.exe stub + replaykit_helper.dll + WebView2Loader.dll); the cargo profile is release for a development build and dist for a release build.
+param([Parameter(Mandatory = $true)][ValidateSet('release', 'dist')][string]$CargoProfile)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build_layout.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectDir = Join-Path $repoRoot 'apps\helper'
 $manifest = Join-Path $projectDir 'Cargo.toml'
 $outDir = Join-Path $ReplayKitPayload 'helper'
-$releaseDir = Join-Path $ReplayKitCache 'helper\target\release'
+$releaseDir = Join-Path $ReplayKitCache "helper\target\$CargoProfile"
 $stampPath = Join-Path $ReplayKitCache 'helper\helper-build.json'
 Assert-BuildPath $outDir
 Assert-BuildPath $stampPath
@@ -28,7 +29,8 @@ $inputs = @($sourceFiles.FullName) + @(
     (Join-Path $ReplayKitGenerated 'helper_shared_values.rs')
 )
 $outputs = @($requiredFiles | ForEach-Object { Join-Path $outDir $_ })
-$inputHash = Fingerprint $inputs
+# the profile is part of the input, so switching between a development and a release build always builds again
+$inputHash = "profile:$CargoProfile`n" + (Fingerprint $inputs)
 $outputHash = Fingerprint $outputs
 if (Test-Path -LiteralPath $stampPath) {
     $stamp = Get-Content -LiteralPath $stampPath -Raw | ConvertFrom-Json
@@ -48,7 +50,7 @@ if ($env:PATH -notlike "*$cargoBin*") { $env:PATH = "$cargoBin;$env:PATH" }
 
 Push-Location $projectDir
 try {
-    & $cargo build --release --workspace --manifest-path $manifest
+    & $cargo build --profile $CargoProfile --workspace --manifest-path $manifest
     if ($LASTEXITCODE -ne 0) { throw 'Rust helper build failed.' }
 } finally {
     Pop-Location

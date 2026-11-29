@@ -1,9 +1,13 @@
+# dev is the fast build for working on replaykit and lands as OBSReplayKit-dev.exe; release is the optimized build that ships as OBSReplayKit.exe
+param([Parameter(Mandatory = $true)][ValidateSet('dev', 'release')][string]$Build)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build_layout.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path $ReplayKitCache 'setup/publish'
 $bundle = Join-Path $ReplayKitCache 'setup/obj/assets.bundle.zip'
-$installer = Join-Path $ReplayKitBuildRoot 'OBSReplayKit.exe'
+$installerName = if ($Build -eq 'dev') { 'OBSReplayKit-dev.exe' } else { 'OBSReplayKit.exe' }
+$cargoProfile = if ($Build -eq 'dev') { 'release' } else { 'dist' }
+$installer = Join-Path $ReplayKitBuildRoot $installerName
 $checksum = "$installer.sha256"
 $lockPath = Join-Path $ReplayKitBuildRoot '.build.lock'
 
@@ -20,12 +24,13 @@ try {
     throw "Could not lock the ReplayKit build directory: $($_.Exception.Message)"
 }
 try {
+    Write-Host "Building the $Build build ($installerName)"
     Write-Host '[1/4] Syncing version...'
     & (Join-Path $PSScriptRoot 'sync_version.ps1')
     & (Join-Path $PSScriptRoot 'sync_shared.ps1')
     & (Join-Path $PSScriptRoot 'newtonsoft_source.ps1')
     Write-Host '[2/4] Building helper...'
-    & powershell -NoProfile -File (Join-Path $PSScriptRoot 'build_helper.ps1')
+    & powershell -NoProfile -File (Join-Path $PSScriptRoot 'build_helper.ps1') -CargoProfile $cargoProfile
     if ($LASTEXITCODE -ne 0) { throw 'Helper build failed.' }
     Write-Host '[3/4] Building OBS plugin...'
     & powershell -NoProfile -File (Join-Path $PSScriptRoot '..\plugins\replaykit\build.ps1')
@@ -59,14 +64,14 @@ try {
         if ($unexpected.Count -ne 0) { throw 'Publish produced unexpected companion files; refusing an incomplete single-file release.' }
         if (-not (Test-Path -LiteralPath $bundle) -or (Get-Item -LiteralPath $bundle).Length -lt 4MB) { throw 'Embedded asset bundle is missing.' }
         $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-        $checksumFile = Join-Path $publishDir 'OBSReplayKit.exe.sha256'
-        [IO.File]::WriteAllText($checksumFile, "$hash  OBSReplayKit.exe`n", [Text.Encoding]::ASCII)
+        $checksumFile = Join-Path $publishDir "$installerName.sha256"
+        [IO.File]::WriteAllText($checksumFile, "$hash  $installerName`n", [Text.Encoding]::ASCII)
         $size = (Get-Item -LiteralPath $exe).Length
         foreach ($file in @(@{ From = $exe; To = $installer }, @{ From = $checksumFile; To = $checksum })) {
             if ([IO.File]::Exists($file.To)) { [IO.File]::Replace($file.From, $file.To, [NullString]::Value) }
             else { [IO.File]::Move($file.From, $file.To) }
         }
-        Write-Host "Built $installer ($size bytes) and OBSReplayKit.exe.sha256."
+        Write-Host "Built $installer ($size bytes) and $installerName.sha256."
     } finally {
         Remove-WorkDirectory $ReplayKitCache $publishDir
     }
