@@ -341,19 +341,10 @@ pub fn apply_cursor_live(settings: &Value) -> Value {
 }
 
 pub fn set_display_capture_cursor_live(settings: &Value) -> Value {
-    let set = obs_request::invoke(
-        "SetInputSettings",
-        Some(&json!({
-            "inputName": OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME,
-            "inputSettings": { "capture_cursor": scene_json::cursor_setting(settings, "showCursorDisplayCapture") },
-            "overlay": true,
-        })),
-        3000,
-    );
-    if set.ok {
-        json!({ "ok": true, "message": "" })
-    } else {
-        json!({ "ok": false, "message": set.message })
+    let wanted = json!({ "capture_cursor": scene_json::cursor_setting(settings, "showCursorDisplayCapture") });
+    match set_input_settings_if_changed(OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME, &wanted) {
+        Ok(()) => json!({ "ok": true, "message": "" }),
+        Err(message) => json!({ "ok": false, "message": message }),
     }
 }
 
@@ -522,6 +513,25 @@ pub fn get_game_window_candidates(saved_window: &str) -> Vec<Value> {
     ctx.candidates
 }
 
+// obs restarts a capture on every settings update, even one that changes nothing, and the restart shows as black frames in the recording and the stream, so settings that are already there are not sent again
+fn set_input_settings_if_changed(input_name: &str, wanted: &Value) -> Result<(), String> {
+    let current = obs_request::invoke("GetInputSettings", Some(&json!({ "inputName": input_name })), 3000);
+    let have = current.data.as_ref().and_then(|d| d.get("inputSettings")).and_then(Value::as_object);
+    let same = match (have, wanted.as_object()) {
+        (Some(have), Some(wanted)) => current.ok && wanted.iter().all(|(k, v)| have.get(k) == Some(v)),
+        _ => false,
+    };
+    if same {
+        return Ok(());
+    }
+    let set = obs_request::invoke(
+        "SetInputSettings",
+        Some(&json!({ "inputName": input_name, "inputSettings": wanted, "overlay": true })),
+        3000,
+    );
+    if set.ok { Ok(()) } else { Err(set.message) }
+}
+
 pub fn apply_screenshare_capture_live(settings: &Value, preset: Option<&Value>) -> Value {
     let mut warnings: Vec<String> = Vec::new();
     let mut applied: Vec<String> = Vec::new();
@@ -632,21 +642,11 @@ pub fn apply_screenshare_capture_live(settings: &Value, preset: Option<&Value>) 
         warnings.push(locales::message("settings.couldNotUpdateTheDisplayCapture", &[("error", err)]));
     }
 
-    let sg = obs_request::invoke(
-        "SetInputSettings",
-        Some(&json!({ "inputName": OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME, "inputSettings": game_settings, "overlay": true })),
-        3000,
-    );
-    if !sg.ok {
-        warnings.push(locales::message("settings.couldNotUpdateGameCaptureSettings", &[("error", sg.message)]));
+    if let Err(message) = set_input_settings_if_changed(OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME, &game_settings) {
+        warnings.push(locales::message("settings.couldNotUpdateGameCaptureSettings", &[("error", message)]));
     }
-    let sw = obs_request::invoke(
-        "SetInputSettings",
-        Some(&json!({ "inputName": OVERLAY_SCENE_WINDOW_CAPTURE_SOURCE_NAME, "inputSettings": window_settings, "overlay": true })),
-        3000,
-    );
-    if !sw.ok {
-        warnings.push(locales::message("settings.couldNotUpdateWindowCaptureSettings", &[("error", sw.message)]));
+    if let Err(message) = set_input_settings_if_changed(OVERLAY_SCENE_WINDOW_CAPTURE_SOURCE_NAME, &window_settings) {
+        warnings.push(locales::message("settings.couldNotUpdateWindowCaptureSettings", &[("error", message)]));
     }
 
     if use_window

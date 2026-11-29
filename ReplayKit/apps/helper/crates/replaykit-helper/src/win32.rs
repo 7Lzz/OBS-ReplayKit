@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng,
-    GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapDitherTypeNone,
+    GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGRA, IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapDitherTypeNone,
     WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::Security::Cryptography::{
@@ -1748,6 +1748,29 @@ unsafe fn save_shell_thumbnail_inner(src: &Path, dst: &Path) -> io::Result<()> {
     result
 }
 
+// writes top-down 32bpp BGRA rows into an encoder frame; SetPixelFormat swaps in the format the encoder takes (24 bit BGR for JPEG, which has no alpha), so the rows are converted to it and any other format is refused
+pub fn write_bgra_frame(frame: &IWICBitmapFrameEncode, w: u32, h: u32, stride: u32, bgra: &[u8]) -> io::Result<()> {
+    let mut pf = GUID_WICPixelFormat32bppBGRA;
+    unsafe { frame.SetPixelFormat(&mut pf) }.map_err(|e| io::Error::other(e.to_string()))?;
+    if pf == GUID_WICPixelFormat32bppBGRA {
+        return unsafe { frame.WritePixels(h, stride, bgra) }.map_err(|e| io::Error::other(e.to_string()));
+    }
+    if pf != GUID_WICPixelFormat24bppBGR {
+        return Err(io::Error::other("WIC encoder wants an unsupported pixel format"));
+    }
+    let (w, h, stride) = (w as usize, h as usize, stride as usize);
+    if stride < w * 4 || bgra.len() < stride * h.saturating_sub(1) + w * 4 {
+        return Err(io::Error::other("BGRA buffer is smaller than its frame"));
+    }
+    let mut bgr = Vec::with_capacity(w * h * 3);
+    for row in 0..h {
+        for px in bgra[row * stride..row * stride + w * 4].chunks_exact(4) {
+            bgr.extend_from_slice(&px[..3]);
+        }
+    }
+    unsafe { frame.WritePixels(h as u32, (w * 3) as u32, &bgr) }.map_err(|e| io::Error::other(e.to_string()))
+}
+
 // encodes top-down 32bpp BGRA pixels to JPEG or PNG via WIC
 pub fn encode_bgra_wic(bgra: &[u8], w: u32, h: u32, dst: &Path, jpeg: bool) -> io::Result<()> {
     unsafe {
@@ -1784,13 +1807,7 @@ pub fn encode_bgra_wic(bgra: &[u8], w: u32, h: u32, dst: &Path, jpeg: bool) -> i
         frame
             .SetSize(w, h)
             .map_err(|e| io::Error::other(e.to_string()))?;
-        let mut pf = GUID_WICPixelFormat32bppBGRA;
-        frame
-            .SetPixelFormat(&mut pf)
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        frame
-            .WritePixels(h, w * 4, bgra)
-            .map_err(|e| io::Error::other(e.to_string()))?;
+        write_bgra_frame(&frame, w, h, w * 4, bgra)?;
         frame.Commit().map_err(|e| io::Error::other(e.to_string()))?;
         encoder
             .Commit()

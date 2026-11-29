@@ -49,8 +49,8 @@ impl BoundedPool {
         }
         let pool = self.clone();
         std::thread::spawn(move || {
-            // an answer of the plugin is what a request holding a slot (and often the settings gate) is waiting on, so it never queues for a slot behind that request
-            if is_plugin_reply(&stream) {
+            // an answer of the plugin is what a request holding a slot (and often the settings gate) is waiting on, so it never queues for a slot behind that request; the program picture stream lasts as long as a page shows it, so it holds no slot either
+            if skips_slots(&stream) {
                 pool.waiting.fetch_sub(1, Ordering::SeqCst);
                 connection::handle_connection(stream, port);
                 return;
@@ -84,9 +84,9 @@ impl BoundedPool {
     }
 }
 
-fn is_plugin_reply(stream: &TcpStream) -> bool {
-    const REPLIES: [&[u8]; 2] = [b"POST /obs/reply", b"POST /sdk/reply"];
-    let mut head = [0u8; 16];
+fn skips_slots(stream: &TcpStream) -> bool {
+    const REPLIES: [&[u8]; 3] = [b"POST /obs/reply", b"POST /sdk/reply", b"GET /program-preview.mjpg"];
+    let mut head = [0u8; 32];
     if stream.set_read_timeout(Some(Duration::from_secs(2))).is_err() {
         return false;
     }

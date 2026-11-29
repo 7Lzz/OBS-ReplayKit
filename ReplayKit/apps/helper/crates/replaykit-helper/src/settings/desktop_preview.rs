@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::{
     SelectObject,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat32bppBGRA,
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg,
     IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapEncoderNoCache,
 };
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
@@ -121,13 +121,7 @@ fn encode_jpeg_in_memory(bgra: &[u8], w: u32, h: u32) -> io::Result<Vec<u8>> {
             frame
                 .SetSize(w, h)
                 .map_err(|e| io::Error::other(e.to_string()))?;
-            let mut pf = GUID_WICPixelFormat32bppBGRA;
-            frame
-                .SetPixelFormat(&mut pf)
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            frame
-                .WritePixels(h, w * 4, bgra)
-                .map_err(|e| io::Error::other(e.to_string()))?;
+            crate::win32::write_bgra_frame(&frame, w, h, w * 4, bgra)?;
             frame.Commit().map_err(|e| io::Error::other(e.to_string()))?;
             encoder
                 .Commit()

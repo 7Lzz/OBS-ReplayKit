@@ -2333,6 +2333,7 @@ pub struct ApplyLiveOptions<'a> {
     pub apply_audio_volumes: bool,
     pub rebuild_input_overlay: bool,
     pub apply_sleep: bool,
+    pub apply_screenshare_capture: bool,
 }
 
 impl Default for ApplyLiveOptions<'_> {
@@ -2349,14 +2350,12 @@ impl Default for ApplyLiveOptions<'_> {
             apply_audio_volumes: false,
             rebuild_input_overlay: false,
             apply_sleep: false,
+            apply_screenshare_capture: true,
         }
     }
 }
 
-// master orchestrator: brings running OBS and its on-disk profile/ini config in line with saved settings.
-// screenshare-capture and discord-output live-apply run unconditionally on every call, not gated behind
-// apply_overlay/restart_obs the way overlay and motion blur are -- there is deliberately no "prepare for
-// restart via file edit instead" branch for those two; preserve that asymmetry.
+// master orchestrator: brings running OBS and its on-disk profile/ini config in line with saved settings; screenshare capture and discord output apply on every call rather than behind apply_overlay/restart_obs, with no prepare-for-restart file edit branch for either, except that a save which only moves or restyles the overlay skips the capture apply, since setting the captures again restarts them and the restart shows as black frames in the recording and the stream
 pub fn apply_live_settings(settings: &mut Value, opts: ApplyLiveOptions<'_>) -> Value {
     let mut warnings: Vec<String> = Vec::new();
     let mut applied: Vec<String> = Vec::new();
@@ -2591,9 +2590,11 @@ pub fn apply_live_settings(settings: &mut Value, opts: ApplyLiveOptions<'_>) -> 
         extend_strings(&mut warnings, outputs.get("warnings"));
     }
 
-    let screenshare_capture = overlay_live::apply_screenshare_capture_live(settings, Some(&preset));
-    extend_strings(&mut applied, screenshare_capture.get("applied"));
-    extend_strings(&mut warnings, screenshare_capture.get("warnings"));
+    if opts.apply_screenshare_capture {
+        let screenshare_capture = overlay_live::apply_screenshare_capture_live(settings, Some(&preset));
+        extend_strings(&mut applied, screenshare_capture.get("applied"));
+        extend_strings(&mut warnings, screenshare_capture.get("warnings"));
+    }
 
     let discord_output = apply_discord_output_live(settings);
     extend_strings(&mut applied, discord_output.get("applied"));

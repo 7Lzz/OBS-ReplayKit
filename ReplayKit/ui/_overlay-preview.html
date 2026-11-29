@@ -5,9 +5,10 @@
   .ovp-screen {
     position:relative; width:100%; aspect-ratio:16 / 9; overflow:hidden;
     border-radius:4px; background:var(--window); border:1px solid var(--line);
-    /* js sets background-image to the desktop grab from /desktop-preview.jpg, taken again every second while shown; var(--window) stays as the colour behind it while it loads or if it fails */
-    background-size:cover; background-position:center; background-repeat:no-repeat;
   }
+  /* the live program picture from /program-preview.mjpg (drawn by obs without the overlay, which the stage draws on top) while the preview is on screen, and its last frame frozen into the canvas while it is not; var(--window) shows thru while neither has a picture */
+  .ovp-video, .ovp-still { position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:fill; pointer-events:none; }
+  .ovp-video[hidden], .ovp-still[hidden] { display:none; }
   .ovp-off {
     position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     color:var(--muted); font-size:12px; letter-spacing:.3px; text-shadow:0 1px 3px rgba(0,0,0,.85);
@@ -58,6 +59,8 @@
     </button>
   </div>
   <div class="ovp-screen" id="ovpScreen">
+    <canvas class="ovp-still" id="ovpStill" hidden></canvas>
+    <img class="ovp-video" id="ovpVideo" alt="" hidden>
     <div class="ovp-off" id="ovpOff" hidden data-i18n="settings.inputOverlayIsOff"></div>
     <div class="ovp-stage" id="ovpStage">
       <div class="ovp-layer" id="ovpWasd"><div class="ovp-sprite" id="ovpWasdInner"></div></div>
@@ -94,22 +97,48 @@
   // the overlayScale range the helper accepts
   var SCALE_MIN = window.RK_SETTING_LIMITS.overlayScale.min, SCALE_MAX = window.RK_SETTING_LIMITS.overlayScale.max;
 
-  // a desktop grab painted behind the fake screen so the overlay is positioned against the users real screen, taken again every second while the section is on screen so it follows what is there now. preloaded via Image() so the css only flips once the bytes are in, no half-paint or broken-image flash; a grab that fails leaves the last one up
-  var BACKDROP_MS = 1000;
-  var backdropTimer = 0, backdropLoading = false;
-  function loadBackdrop() {
-    if (backdropLoading) return;
-    backdropLoading = true;
-    var url = HELPER + "/desktop-preview.jpg?rk=" + Date.now();
-    var img = new Image();
-    img.onload = function () { backdropLoading = false; screenEl.style.backgroundImage = "url('" + url + "')"; };
-    img.onerror = function () { backdropLoading = false; };
-    img.src = url;
+  // the program picture of obs behind the fake screen, streamed at the fps obs records at only while the preview is on screen; scrolled away, a hidden window or a stopped section freezes its last frame into the canvas and closes the stream, so nothing is rendered for a preview nobody sees
+  var videoEl = document.getElementById("ovpVideo"), stillEl = document.getElementById("ovpStill");
+  var VIDEO_RETRY_MS = 3000, VIDEO_CHECK_MS = 1000;
+  var videoTimer = 0, retryAt = 0, inView = false;
+  function videoWanted() {
+    return running && inView && document.visibilityState === "visible" && RKWindow.up() && screenEl.offsetParent !== null;
   }
-  function pollBackdrop(run) {
+  function freezeVideo() {
+    if (!videoEl.getAttribute("src")) return;
+    if (videoEl.naturalWidth) {
+      stillEl.width = videoEl.naturalWidth;
+      stillEl.height = videoEl.naturalHeight;
+      stillEl.getContext("2d").drawImage(videoEl, 0, 0);
+      stillEl.hidden = false;
+    }
+    videoEl.removeAttribute("src");
+    videoEl.hidden = true;
+  }
+  function syncVideo() {
+    if (!videoWanted()) { freezeVideo(); return; }
+    if (videoEl.getAttribute("src") || Date.now() < retryAt) return;
+    videoEl.src = HELPER + "/program-preview.mjpg?rk=" + Date.now();
+  }
+  videoEl.addEventListener("load", function () {
+    videoEl.hidden = false;
+    stillEl.hidden = true;
+  });
+  videoEl.addEventListener("error", function () {
+    // no program picture (obs is busy or the plugin is not answering): the plain screen shows until a later try works
+    videoEl.removeAttribute("src");
+    videoEl.hidden = true;
+    retryAt = Date.now() + VIDEO_RETRY_MS;
+  });
+  new IntersectionObserver(function (entries) {
+    inView = entries[entries.length - 1].isIntersecting;
+    syncVideo();
+  }).observe(screenEl);
+  document.addEventListener("visibilitychange", syncVideo);
+  function watchVideo(run) {
     if (!running || run !== posRun) return;
-    if (document.visibilityState === "visible" && RKWindow.up() && screenEl.offsetParent !== null) loadBackdrop();
-    backdropTimer = setTimeout(function () { pollBackdrop(run); }, BACKDROP_MS);
+    syncVideo();
+    videoTimer = setTimeout(function () { watchVideo(run); }, VIDEO_CHECK_MS);
   }
   // the overlays top-left as canvas fractions -- null means "use the corner the helper transforms compute". seeded from obs, updated by dragging. posDirty means the user has dragged since the last apply, so the obs poll must not snap their edit back.
   var posOverride = null, stageRect = null, posTimer = 0, posRun = 0, posDirty = false;
@@ -704,7 +733,6 @@
       // a host that has no size and rotation controls of its own puts them back thru this button
       resetButton.hidden = typeof onResetFn !== "function";
       if (!resetButton.hidden) resetButton.addEventListener("click", function () { onResetFn(); });
-      loadBackdrop();
     },
     // host calls this once the drag has been saved, so the poll can resume following the scene item
     positionApplied: function () { posDirty = false; },
@@ -737,8 +765,8 @@
       running = true;
       var run = ++posRun;
       wire();
-      clearTimeout(backdropTimer);
-      pollBackdrop(run);
+      clearTimeout(videoTimer);
+      watchVideo(run);
       var s = getStyle() || {};
       setMode(s.overlayStyle || "input_overlay");
       applyMode();
@@ -750,7 +778,8 @@
       running = false;
       posRun++;
       clearTimeout(posTimer); posTimer = 0;
-      clearTimeout(backdropTimer); backdropTimer = 0;
+      clearTimeout(videoTimer); videoTimer = 0;
+      freezeVideo();
       if (window.RKBongo) window.RKBongo.stop();
     },
     refresh: function () {

@@ -13,6 +13,7 @@ pub mod live_apply;
 pub mod obs_config;
 pub mod obs_user_ini;
 pub mod overlay_live;
+pub mod program_preview;
 pub mod recording;
 pub mod routes;
 pub mod scene_json;

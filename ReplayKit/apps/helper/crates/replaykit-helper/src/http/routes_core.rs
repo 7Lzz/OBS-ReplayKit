@@ -35,6 +35,7 @@ pub fn dispatch_all(r: &mut RouteRequest<'_>) -> Option<bool> {
         handle_page,
         crate::clips::recording_routes::handle,
         crate::settings::routes::handle,
+        crate::settings::program_preview::handle,
         crate::audio::audio_routes::handle,
         crate::discord::discord_routes::handle,
         handle_window,

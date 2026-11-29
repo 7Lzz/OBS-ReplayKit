@@ -14,6 +14,7 @@
 #include "core/app_icon.hpp"
 #include "core/ipc_pipe.hpp"
 #include "core/main_window.hpp"
+#include "core/program_preview.hpp"
 #include "core/open_clips_hotkey.hpp"
 #include "core/shared_values.hpp"
 #include "core/state.hpp"
@@ -299,6 +300,10 @@ void PipeDispatchLine(const std::string &line)
 			g_pipeShareCardAck.store(RenderShareCard(request) ? 1 : 0);
 			PipeWake();
 		}, Qt::QueuedConnection);
+	} else if (line == "PROGRAMPREVIEW on") {
+		ProgramPreviewKeepAlive();
+	} else if (line == "PROGRAMPREVIEW off") {
+		ProgramPreviewStop();
 	} else if (line.rfind("LANGUAGE ", 0) == 0 || line.rfind("MONITORDEVICE ", 0) == 0) {
 		const auto start = line.find(' ') + 1;
 		const auto end = line.find(' ', start);

@@ -625,10 +625,7 @@ unsafe fn wic_scale_bytes_to_file(
     let out_frame = out_frame.ok_or_else(|| io::Error::other("CreateNewFrame returned null"))?;
     unsafe { out_frame.Initialize(bag.as_ref()) }.map_err(|e| io::Error::other(e.to_string()))?;
     unsafe { out_frame.SetSize(dw, dh) }.map_err(|e| io::Error::other(e.to_string()))?;
-    let mut pf = GUID_WICPixelFormat32bppBGRA;
-    unsafe { out_frame.SetPixelFormat(&mut pf) }.map_err(|e| io::Error::other(e.to_string()))?;
-    unsafe { out_frame.WritePixels(dh, stride, &pixels) }
-        .map_err(|e| io::Error::other(e.to_string()))?;
+    crate::win32::write_bgra_frame(&out_frame, dw, dh, stride, &pixels)?;
     unsafe { out_frame.Commit() }.map_err(|e| io::Error::other(e.to_string()))?;
     unsafe { encoder.Commit() }.map_err(|e| io::Error::other(e.to_string()))?;
     Ok(())
@@ -815,6 +812,89 @@ pub fn log_err(ctx: &str, err: &dyn std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // a jpeg written from 32 bit pixels once came out striped and grey, since the encoder takes 24 bit; a red block has to stay red thru both writers
+    fn red_rgb_png(w: u32, h: u32) -> Vec<u8> {
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let mut body = kind.to_vec();
+            body.extend_from_slice(data);
+            out.extend_from_slice(&body);
+            let mut crc = 0xffff_ffffu32;
+            for &b in &body {
+                crc ^= b as u32;
+                for _ in 0..8 { crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 }; }
+            }
+            out.extend_from_slice(&(!crc).to_be_bytes());
+        }
+        let mut raw = Vec::new();
+        for _ in 0..h { raw.push(0u8); for _ in 0..w { raw.extend_from_slice(&[255, 0, 0]); } }
+        // stored deflate blocks, so no compressor is needed
+        let mut z = vec![0x78, 0x01];
+        for (i, block) in raw.chunks(65535).enumerate() {
+            let last = (i + 1) * 65535 >= raw.len();
+            z.push(last as u8);
+            z.extend_from_slice(&(block.len() as u16).to_le_bytes());
+            z.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+            z.extend_from_slice(block);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in &raw { a = (a + x as u32) % 65521; b = (b + a) % 65521; }
+        z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        chunk(&mut out, b"IHDR", &ihdr);
+        chunk(&mut out, b"IDAT", &z);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    fn wic_decode_bgra(bytes: &[u8]) -> io::Result<(u32, u32, Vec<u8>)> {
+        let _com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let wic: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let stream = unsafe { wic.CreateStream() }.map_err(|e| io::Error::other(e.to_string()))?;
+        unsafe { stream.InitializeFromMemory(bytes) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let decoder = unsafe { wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let frame = unsafe { decoder.GetFrame(0) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let (mut w, mut h) = (0u32, 0u32);
+        unsafe { frame.GetSize(&mut w, &mut h) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let conv = unsafe { wic.CreateFormatConverter() }.map_err(|e| io::Error::other(e.to_string()))?;
+        unsafe { conv.Initialize(&frame, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom) }.map_err(|e| io::Error::other(e.to_string()))?;
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        unsafe { conv.CopyPixels(std::ptr::null(), w * 4, &mut pixels) }.map_err(|e| io::Error::other(e.to_string()))?;
+        Ok((w, h, pixels))
+    }
+
+    #[test]
+    fn jpeg_writers_keep_colour() {
+        let _com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let (w, h) = (64u32, 32u32);
+        let red: Vec<u8> = (0..w * h).flat_map(|_| [0u8, 0, 255, 255]).collect();
+        let dir = std::env::temp_dir().join(format!("rk-jpeg-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("red.png");
+        let jpg = dir.join("red.jpg");
+        let thumb = dir.join("thumb.jpg");
+        crate::win32::encode_bgra_wic(&red, w, h, &png, false).unwrap();
+        crate::win32::encode_bgra_wic(&red, w, h, &jpg, true).unwrap();
+        wic_scale_to_jpeg(&png, &thumb, 32).unwrap();
+        // a 24 bit rgb png, the kind ffmpeg writes for screenshots: 64x32 red, made by hand so no encoder of ours is in it
+        let rgb_png = dir.join("rgb.png");
+        std::fs::write(&rgb_png, red_rgb_png(w, h)).unwrap();
+        let rgb_thumb = dir.join("rgb_thumb.jpg");
+        wic_scale_to_jpeg(&rgb_png, &rgb_thumb, 32).unwrap();
+        for path in [&jpg, &thumb, &rgb_thumb] {
+            let bytes = std::fs::read(path).unwrap();
+            let (pw, ph, pixels) = wic_decode_bgra(&bytes).unwrap();
+            let mid = ((ph / 2 * pw + pw / 2) * 4) as usize;
+            let (b, g, r) = (pixels[mid], pixels[mid + 1], pixels[mid + 2]);
+            assert!(r > 200 && g < 60 && b < 60, "{} came out as {r},{g},{b}", path.display());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn sha1_nist_vectors() {

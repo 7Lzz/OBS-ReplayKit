@@ -57,6 +57,7 @@ set(REPLAYKIT_SOURCES
     src/core/audio_group.cpp
     src/core/process_group.cpp
     src/core/state.cpp
+    src/core/program_preview.cpp
     src/core/state_files.cpp
     src/core/theme.cpp
     src/core/ui_font.cpp

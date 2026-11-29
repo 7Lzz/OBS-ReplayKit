@@ -10,6 +10,7 @@
 #include "core/async.hpp"
 #include "core/crash_reporter.hpp"
 #include "core/elevation.hpp"
+#include "core/program_preview.hpp"
 #include "core/graphics_device.hpp"
 #include "core/helper_launcher.hpp"
 #include "core/ipc_pipe.hpp"
@@ -81,6 +82,7 @@ void obs_module_unload(void)
 	obs_frontend_remove_event_callback(OnFrontendEvent, nullptr);
 	SdkStopFocusTrace();
 	StopPipeServer();
+	ProgramPreviewStop();
 	IdleMemory::Stop();
 	StopWorkers();
 	StopGraphicsWatch();

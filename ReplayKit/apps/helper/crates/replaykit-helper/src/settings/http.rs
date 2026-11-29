@@ -1011,6 +1011,19 @@ pub fn report_bongo_cat_state() {
     );
 }
 
+// the overlay keys a drag, a resize, a turn or a restyle in the overlay preview saves; none of them touches the captures
+const OVERLAY_PLACEMENT_KEYS: &[&str] = &[
+    "overlayStyle",
+    "overlayPosition",
+    "overlayOpacity",
+    "overlayScale",
+    "overlayRotation",
+    "overlayFlipH",
+    "overlayHueShift",
+    "overlayColorMultiply",
+    "overlayColorAdd",
+];
+
 pub fn test_only_overlay_visual_changed(previous: &Value, settings: &Value) -> bool {
     test_only_keys_changed(
         previous,
@@ -1389,6 +1402,7 @@ fn save_settings(
             previous.get("allowSleepWhileActive") != settings.get("allowSleepWhileActive");
         let mic_changed = live_apply::mic_keys_changed(&previous, &settings);
         let audio_vol_changed = live_apply::audio_volume_keys_changed(&previous, &settings);
+        let apply_screenshare_capture = !test_only_keys_changed(&previous, &settings, OVERLAY_PLACEMENT_KEYS);
         let mut live_result = live_apply::apply_live_settings(
             &mut settings,
             live_apply::ApplyLiveOptions {
@@ -1403,6 +1417,7 @@ fn save_settings(
                 apply_audio_volumes: audio_vol_changed,
                 rebuild_input_overlay: rebuild_io,
                 apply_sleep,
+                apply_screenshare_capture,
             },
         );
 
