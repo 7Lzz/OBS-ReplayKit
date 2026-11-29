@@ -49,6 +49,12 @@ impl BoundedPool {
         }
         let pool = self.clone();
         std::thread::spawn(move || {
+            // an answer of the plugin is what a request holding a slot (and often the settings gate) is waiting on, so it never queues for a slot behind that request
+            if is_plugin_reply(&stream) {
+                pool.waiting.fetch_sub(1, Ordering::SeqCst);
+                connection::handle_connection(stream, port);
+                return;
+            }
             let acquired = {
                 let mut g = pool.active.lock().unwrap_or_else(|e| e.into_inner());
                 let deadline = Instant::now() + Duration::from_secs(10);
@@ -76,6 +82,17 @@ impl BoundedPool {
             connection::handle_connection(stream, port);
         });
     }
+}
+
+fn is_plugin_reply(stream: &TcpStream) -> bool {
+    const REPLIES: [&[u8]; 2] = [b"POST /obs/reply", b"POST /sdk/reply"];
+    let mut head = [0u8; 16];
+    if stream.set_read_timeout(Some(Duration::from_secs(2))).is_err() {
+        return false;
+    }
+    let seen = stream.peek(&mut head).unwrap_or(0);
+    let _ = stream.set_read_timeout(None);
+    REPLIES.iter().any(|r| seen > r.len() && head.starts_with(r) && matches!(head[r.len()], b' ' | b'?'))
 }
 
 pub fn bind_listener(port: u16) -> io::Result<TcpListener> {
