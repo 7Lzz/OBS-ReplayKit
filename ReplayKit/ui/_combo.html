@@ -86,7 +86,8 @@
     pointer-events:none;
     transform:translateY(-6px);
     transform-origin:top center;
-    transition:opacity 150ms ease, transform var(--anim_menu) var(--ease_smooth), visibility 0s linear var(--anim_menu);
+    /* the height and padding hold until the slide out ends, so a closing menu fades and slides like an opening one instead of collapsing at once */
+    transition:opacity 150ms ease, transform var(--anim_menu) var(--ease_smooth), visibility 0s linear var(--anim_menu), max-height 0s linear var(--anim_menu), padding 0s linear var(--anim_menu);
   }
   .combo.is-open .combo-menu {
     max-height:300px;
