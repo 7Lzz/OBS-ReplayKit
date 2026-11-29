@@ -125,7 +125,9 @@ namespace ReplayKitSetup
         public static void PrepareObsTheme(Action<string> log = null)
         {
             string helper = Config.HELPER_EXE;
-            VerifyFile(Path.Combine(GetRuntimeAssetsDir(), ReplayKitFolder.HelperExe), helper);
+            string helperSrc = Path.Combine(GetRuntimeAssetsDir(), ReplayKitFolder.HelperExe);
+            VerifyFile(helperSrc, helper);
+            VerifyFile(Path.Combine(Path.GetDirectoryName(helperSrc), "replaykit_helper.dll"), Path.Combine(Path.GetDirectoryName(helper), "replaykit_helper.dll"));
             var start = new System.Diagnostics.ProcessStartInfo(helper, "--prepare-theme")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
@@ -561,7 +563,9 @@ namespace ReplayKitSetup
             if (!Directory.Exists(runtimeSrc))
                 throw new DirectoryNotFoundException(SetupLocale.Message("setup.thisSetupHasNoReplaykitFiles"));
             string helperSource = Path.Combine(runtimeSrc, ReplayKitFolder.HelperExe);
-            if (!File.Exists(helperSource) || new FileInfo(helperSource).Length < 256 * 1024)
+            string helperDll = Path.Combine(Path.GetDirectoryName(helperSource), "replaykit_helper.dll");
+            if (!File.Exists(helperSource) || new FileInfo(helperSource).Length < 16 * 1024 ||
+                !File.Exists(helperDll) || new FileInfo(helperDll).Length < 256 * 1024)
                 throw new InvalidDataException(SetupLocale.Message("setup.theBundledReplaykitHelperIsMissing"));
             return runtimeSrc;
         }

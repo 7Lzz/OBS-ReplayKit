@@ -1,15 +1,15 @@
-# publish the helper with its managed dependencies merged into the executable.
+# build the native rust helper (OBSReplayKit.exe stub + replaykit_helper.dll + WebView2Loader.dll).
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build_layout.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectDir = Join-Path $repoRoot 'apps\helper'
-$csproj = Join-Path $projectDir 'ReplayKitHelper.csproj'
+$manifest = Join-Path $projectDir 'Cargo.toml'
 $outDir = Join-Path $ReplayKitPayload 'helper'
-$publishTmp = Join-Path $ReplayKitCache 'helper\publish'
-$stampPath = Join-Path $ReplayKitCache 'helper\obj\helper-build.json'
+$releaseDir = Join-Path $ReplayKitCache 'helper\target\release'
+$stampPath = Join-Path $ReplayKitCache 'helper\helper-build.json'
 Assert-BuildPath $outDir
 Assert-BuildPath $stampPath
-$requiredFiles = @('OBSReplayKit.exe', 'WebView2Loader.dll')
+$requiredFiles = @('OBSReplayKit.exe', 'replaykit_helper.dll', 'WebView2Loader.dll')
 
 function Fingerprint([string[]]$paths) {
     return (@($paths | Sort-Object | ForEach-Object {
@@ -19,16 +19,13 @@ function Fingerprint([string[]]$paths) {
 }
 
 $sourceFiles = Get-ChildItem -LiteralPath $projectDir -Recurse -File |
-    Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' -and $_.Extension -in '.cs', '.csproj', '.manifest', '.targets', '.bin' }
-# the files the helper compiles from outside its folder come from the csproj itself, so a new shared file cannot be left out of the fingerprint
-$linkedFiles = @(([xml](Get-Content -LiteralPath $csproj -Raw)).Project.ItemGroup.Compile | Where-Object { $_.Include -and $_.Include.StartsWith('..\') } | ForEach-Object { [IO.Path]::GetFullPath((Join-Path $projectDir $_.Include)) })
-if ($linkedFiles.Count -eq 0) { throw 'The helper csproj lists no shared source files; the fingerprint would miss them.' }
-foreach ($file in $linkedFiles) { if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Shared helper source is missing: $file" } }
-$inputs = @($sourceFiles.FullName) + $linkedFiles + @(
+    Where-Object { $_.FullName -notmatch '\\target\\' -and $_.Extension -in '.rs', '.toml', '.lock', '.ico', '.manifest', '.bin' }
+$inputs = @($sourceFiles.FullName) + @(
     $PSCommandPath,
     $BuildLayoutFile,
+    (Join-Path $repoRoot 'version.json'),
     (Join-Path $ReplayKitGenerated 'Version.props'),
-    (Join-Path $repoRoot 'apps\helper\obs-replaykit.ico')
+    (Join-Path $ReplayKitGenerated 'helper_shared_values.rs')
 )
 $outputs = @($requiredFiles | ForEach-Object { Join-Path $outDir $_ })
 $inputHash = Fingerprint $inputs
@@ -36,28 +33,49 @@ $outputHash = Fingerprint $outputs
 if (Test-Path -LiteralPath $stampPath) {
     $stamp = Get-Content -LiteralPath $stampPath -Raw | ConvertFrom-Json
     if ($stamp.inputs -eq $inputHash -and $stamp.outputs -eq $outputHash) {
-        Write-Output 'Current: helper and all dependencies -- skipping rebuild.'
+        Write-Output 'Current: rust helper and all dependencies -- skipping rebuild.'
         exit 0
     }
 }
 
-Remove-WorkDirectory $ReplayKitCache $publishTmp
-& dotnet publish $csproj -c Release -o $publishTmp --nologo
-if ($LASTEXITCODE -ne 0) { throw 'Helper publish failed.' }
-foreach ($name in $requiredFiles) {
-    if (-not (Test-Path -LiteralPath (Join-Path $publishTmp $name) -PathType Leaf)) {
-        throw "Helper publish is missing $name."
-    }
+$cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+$cargo = if ($cargoCmd) { $cargoCmd.Source } else { Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
+if (-not (Test-Path -LiteralPath $cargo -PathType Leaf)) {
+    throw 'Rust cargo executable not found. Install the Rust MSVC toolchain (rustup) and retry.'
 }
+$cargoBin = Split-Path -Parent $cargo
+if ($env:PATH -notlike "*$cargoBin*") { $env:PATH = "$cargoBin;$env:PATH" }
+
+Push-Location $projectDir
+try {
+    & $cargo build --release --workspace --manifest-path $manifest
+    if ($LASTEXITCODE -ne 0) { throw 'Rust helper build failed.' }
+} finally {
+    Pop-Location
+}
+
+$exeSrc = Join-Path $releaseDir 'OBSReplayKit.exe'
+$dllSrc = Join-Path $releaseDir 'replaykit_helper.dll'
+if (-not (Test-Path -LiteralPath $exeSrc -PathType Leaf)) { throw 'Rust helper build is missing OBSReplayKit.exe.' }
+if (-not (Test-Path -LiteralPath $dllSrc -PathType Leaf)) { throw 'Rust helper build is missing replaykit_helper.dll.' }
+
+$wvLoader = Get-ChildItem -LiteralPath (Join-Path $releaseDir 'build') -Recurse -Filter 'WebView2Loader.dll' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Directory.Name -eq 'x64' } |
+    Sort-Object LastWriteTimeUtc -Descending |
+    Select-Object -First 1
+if (-not $wvLoader) { throw 'Rust helper build is missing x64 WebView2Loader.dll from webview2-com-sys.' }
+
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-foreach ($name in $requiredFiles) {
-    Copy-Item -LiteralPath (Join-Path $publishTmp $name) -Destination (Join-Path $outDir $name) -Force
-}
-# delete obsolete managed companions only after the merged executable is successfully published.
+Copy-Item -LiteralPath $exeSrc -Destination (Join-Path $outDir 'OBSReplayKit.exe') -Force
+Copy-Item -LiteralPath $dllSrc -Destination (Join-Path $outDir 'replaykit_helper.dll') -Force
+Copy-Item -LiteralPath $wvLoader.FullName -Destination (Join-Path $outDir 'WebView2Loader.dll') -Force
+
 foreach ($name in @('Newtonsoft.Json.dll', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'OBSReplayKit.exe.config')) {
     $obsolete = Join-Path $outDir $name
     if (Test-Path -LiteralPath $obsolete -PathType Leaf) { Remove-Item -LiteralPath $obsolete -Force }
 }
+
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stampPath) | Out-Null
 @{ inputs = $inputHash; outputs = (Fingerprint $outputs) } | ConvertTo-Json |
     Set-Content -LiteralPath $stampPath -Encoding UTF8
-Write-Output 'Built: helper and required dependencies.'
+Write-Output 'Built: rust helper (OBSReplayKit.exe + replaykit_helper.dll + WebView2Loader.dll).'

@@ -197,7 +197,7 @@
   .tl-gap { position: absolute; top: 0; height: var(--tl-track-h, 40px); z-index: 5; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; overflow: hidden; }
   .trim-timeline > .tl-gap { height: var(--trim-strip-h, 40px); }
   .tl-gap.is-hovered { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .09) 0 4px, transparent 4px 8px); }
-  .tl-gap.is-selected { border-color: var(--selected2); background: rgba(var(--text-rgb), .12); }
+  .tl-gap.is-selected { background: rgba(var(--text-rgb), .12); }
   .tl-gap svg { width: 16px; height: 16px; fill: currentColor; opacity: 0; pointer-events: none; }
   .tl-gap:is(:focus-visible, .is-hovered, .is-selected) svg { opacity: 1; }
   .tl-gap-preview { pointer-events: none; }
@@ -5035,10 +5035,13 @@
       var next = st.vsegs[pick.index + 1];
       var dt = dx / pps;
       var guide = -1;
+      // the audio that follows this edge (and any piece it split off) sits where the edge was a move ago, so it is no snap target or the edge would stick to itself and jump out in steps of the snap reach
+      var skip = linkedMoveIds(v.id);
+      drag.audio.forEach(function (h) { skip.add(h.seg.id); if (h.tail) skip.add(h.tail.id); });
       if (drag.mode === "vtrimL") {
         var hiL = vEnd(o) - MIN_LEN;
         var loL = Math.min(Math.max(prev ? vEnd(prev) : 0, o.at - o.srcStart / vSpeed(o)), hiL);
-        var sl = snapTo(clamp(o.at + dt, loL, hiL), v.id, drag.playhead);
+        var sl = snapTo(clamp(o.at + dt, loL, hiL), skip, drag.playhead);
         guide = sl.hit;
         var at = clamp(sl.t, loL, hiL);
         v.at = r3(at);
@@ -5046,7 +5049,7 @@
       } else {
         var loR = o.at + MIN_LEN;
         var hiR = Math.max(loR, Math.min(next ? next.at : Infinity, vEnd(o) + (srcMax(o) - o.srcEnd) / vSpeed(o)));
-        var sr = snapTo(clamp(vEnd(o) + dt, loR, hiR), v.id, drag.playhead);
+        var sr = snapTo(clamp(vEnd(o) + dt, loR, hiR), skip, drag.playhead);
         guide = sr.hit;
         var end = clamp(sr.t, loR, hiR);
         v.srcEnd = r3(Math.min(srcMax(o), o.srcStart + (end - o.at) * vSpeed(o)));
@@ -5133,7 +5136,8 @@
         return;
       }
       var v = vAt(rawTimeAtClient(e.clientX));
-      if (!v) { select("video"); return; }
+      // empty space on the video row is not the cut, so a click there clears the selection instead of showing the grips of the cut at its ends
+      if (!v) { select(""); return; }
       e.preventDefault();
       selectTrack(v.id, e.shiftKey);
       if (e.shiftKey) return;
@@ -5145,7 +5149,7 @@
       if (!(st.Dsrc > 0) || !target || !target.closest || !target.closest(".trim-bar, .tl-vseg, .tl-vext")) return;
       e.preventDefault();
       var v = vAt(rawTimeAtClient(e.clientX));
-      if (!v) { select("video"); return; }
+      if (!v) { select(""); return; }
       selectTrack(v.id, false);
       showMenu(e.clientX, e.clientY, [
         { label: RK_M("editor.splitAtThePlayhead"), icon: "action/content-cut", key: "S", disabled: !canSplitV(v, nowT()), action: doSplit },

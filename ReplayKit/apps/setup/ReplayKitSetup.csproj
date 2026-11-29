@@ -96,7 +96,7 @@
     <ItemGroup>
       <AssetBundleFile Include="$(RepoDir)ui\**\*" Exclude="$(AssetBundleExclude);$(RepoDir)ui\helper-endpoint.js" BundleDir="obs-studio\$(ReplayKitFolder)\obs-custom-dock\" />
       <AssetBundleFile Include="$(ReplayKitGenerated)helper-endpoint.js" BundleDir="obs-studio\$(ReplayKitFolder)\obs-custom-dock\" />
-      <AssetBundleFile Include="$(ReplayKitPayload)helper\OBSReplayKit.exe;$(ReplayKitPayload)helper\WebView2Loader.dll;$(RepoDir)apps\helper\obs-replaykit.ico" Exclude="$(AssetBundleExclude)" BundleDir="obs-studio\$(ReplayKitFolder)\scripts\helper\" />
+      <AssetBundleFile Include="$(ReplayKitPayload)helper\OBSReplayKit.exe;$(ReplayKitPayload)helper\replaykit_helper.dll;$(ReplayKitPayload)helper\WebView2Loader.dll;$(RepoDir)apps\helper\obs-replaykit.ico" Exclude="$(AssetBundleExclude)" BundleDir="obs-studio\$(ReplayKitFolder)\scripts\helper\" />
       <AssetBundleFile Include="$(ReplayKitPayload)share-window\ReplayKitShare.exe" BundleDir="obs-studio\$(ReplayKitFolder)\share-window\" />
       <AssetBundleFile Include="$(RepoDir)resources\icons\**\*" Exclude="$(AssetBundleExclude)" BundleDir="obs-studio\$(ReplayKitFolder)\icons\" />
       <AssetBundleFile Include="$(RepoDir)resources\fonts\**\*" Exclude="$(AssetBundleExclude)" BundleDir="obs-studio\$(ReplayKitFolder)\fonts\" />
@@ -108,7 +108,7 @@
       <AssetBundleFile Include="$(ReplayKitPlugins)replaykit.dll" BundleDir="obs-plugins\replaykit\bin\64bit\" />
     </ItemGroup>
     <Error Condition="'$(BangoCatZipPrefix)' == '' Or '$(ShaderfilterZip)' == '' Or '$(ReplayKitFolder)' == ''" Text="Bundle.props is missing or incomplete -- scripts/sync_shared.ps1 writes it, and build.bat runs that first." />
-    <Error Condition="!Exists('$(ReplayKitPayload)version.json') Or !Exists('$(ReplayKitPlugins)replaykit.dll') Or !Exists('$(ReplayKitPayload)helper\OBSReplayKit.exe') Or !Exists('$(ReplayKitPayload)helper\WebView2Loader.dll') Or !Exists('$(ReplayKitPayload)share-window\ReplayKitShare.exe')" Text="A built part of the payload is missing from build/payload -- run build.bat so the release exe does not ship without it." />
+    <Error Condition="!Exists('$(ReplayKitPayload)version.json') Or !Exists('$(ReplayKitPlugins)replaykit.dll') Or !Exists('$(ReplayKitPayload)helper\OBSReplayKit.exe') Or !Exists('$(ReplayKitPayload)helper\replaykit_helper.dll') Or !Exists('$(ReplayKitPayload)helper\WebView2Loader.dll') Or !Exists('$(ReplayKitPayload)share-window\ReplayKitShare.exe')" Text="A built part of the payload is missing from build/payload -- run build.bat so the release exe does not ship without it." />
     <Error Condition="!Exists('$(ReplayKitPlugins)input-overlay\input-overlay.dll') Or !Exists('$(ReplayKitPlugins)input-overlay\SDL3.dll') Or !Exists('$(ReplayKitPlugins)input-overlay\uiohook.dll') Or !Exists('$(ReplayKitPlugins)input-overlay\data\LICENSE')" Text="The input-overlay build is missing its plugin, runtime dependencies, or data." />
     <RemoveDir Directories="$(AssetBundleStageDir)" />
     <Copy SourceFiles="@(AssetBundleFile)" DestinationFiles="@(AssetBundleFile->'$(AssetBundleStageDir)%(BundleDir)%(RecursiveDir)%(Filename)%(Extension)')" />

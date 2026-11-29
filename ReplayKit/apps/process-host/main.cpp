@@ -1,13 +1,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-// mscoree.h also defines eAll, so the one of the audio flow enum is renamed
-#define eAll eAllAudioFlows
 #include <mmdeviceapi.h>
-#undef eAll
 #include <audiopolicy.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <metahost.h>
 
 #include <obs_audio_group.hpp>
 #include <replaykit_folder.hpp>
@@ -88,27 +84,15 @@ int Helper()
     }
     if (!root.is_absolute()) throw std::runtime_error("The application data directory must be absolute.");
     fs::path assembly = root / L"obs-studio" / kReplayKitFolder / kHelperExe;
-    if (!fs::is_regular_file(assembly)) throw std::runtime_error("The ReplayKit helper assembly is missing.");
-    if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) || !AddDllDirectory(assembly.parent_path().c_str()))
+    fs::path helperDll = assembly.parent_path() / L"replaykit_helper.dll";
+    if (!fs::is_regular_file(helperDll)) throw std::runtime_error("The ReplayKit helper library is missing.");
+    if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) || !AddDllDirectory(helperDll.parent_path().c_str()))
         throw std::runtime_error("Cannot configure the helper library directory.");
 
-    HMODULE runtimeLibrary = LoadLibraryExW(L"mscoree.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!runtimeLibrary) throw std::runtime_error("The .NET Framework runtime is unavailable.");
-    auto create = reinterpret_cast<HRESULT(STDAPICALLTYPE *)(REFCLSID, REFIID, LPVOID *)>(GetProcAddress(runtimeLibrary, "CLRCreateInstance"));
-    if (!create) throw std::runtime_error("The .NET Framework hosting API is unavailable.");
-    ComPtr<ICLRMetaHost> meta;
-    Check(create(CLSID_CLRMetaHost, IID_PPV_ARGS(&meta)));
-    ComPtr<ICLRRuntimeInfo> info;
-    Check(meta->GetRuntime(L"v4.0.30319", IID_PPV_ARGS(&info)));
-    BOOL loadable = FALSE;
-    Check(info->IsLoadable(&loadable));
-    if (!loadable) throw std::runtime_error("The .NET Framework runtime cannot be loaded.");
-    ComPtr<ICLRRuntimeHost> runtime;
-    Check(info->GetInterface(CLSID_CLRRuntimeHost, IID_PPV_ARGS(&runtime)));
-    Check(runtime->Start());
-    DWORD result = 1;
-    Check(runtime->ExecuteInDefaultAppDomain(assembly.c_str(), L"ReplayKitHelper.HostEntry", L"Run", GetCommandLineW(), &result));
-    return int(result);
+    HMODULE module = Load(helperDll);
+    auto run = reinterpret_cast<int (*)(const wchar_t *)>(GetProcAddress(module, "RunHelper"));
+    if (!run) throw std::runtime_error("The ReplayKit helper library is incompatible.");
+    return run(GetCommandLineW());
 }
 
 // puts the pages and the helper under the grouping id the plugin gives obs, so the windows mixer shows them as one slider; a thread of its own holds the sessions for the life of the process, since windows drops a default session nobody holds and the helper needs its main thread free of the multithreaded apartment

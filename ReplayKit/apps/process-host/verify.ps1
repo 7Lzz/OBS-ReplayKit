@@ -21,6 +21,13 @@ $helperPath = Join-Path (Join-Path (Join-Path $roaming 'obs-studio') $folderName
 $helper = Split-Path -Parent $helperPath
 New-Item -ItemType Directory -Force -Path $helper,(Join-Path $profile 'Local'),(Join-Path $profile 'Temp') | Out-Null
 Copy-Item -LiteralPath $HelperAssembly -Destination $helperPath -Force
+$helperSrcDir = Split-Path -Parent $HelperAssembly
+foreach ($companion in @('replaykit_helper.dll', 'WebView2Loader.dll')) {
+    $src = Join-Path $helperSrcDir $companion
+    if (Test-Path -LiteralPath $src -PathType Leaf) {
+        Copy-Item -LiteralPath $src -Destination (Join-Path $helper $companion) -Force
+    }
+}
 function Start-RoleProcess([string]$image, [string]$arguments, [bool]$redirect) {
     $start = [Diagnostics.ProcessStartInfo]::new($image, $arguments)
     $start.WorkingDirectory = Split-Path -Parent $image

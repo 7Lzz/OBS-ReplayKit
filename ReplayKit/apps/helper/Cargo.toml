@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/replaykit-helper",
+    "crates/obs-replaykit",
+]
+
+[workspace.package]
+version = "1.5.1"
+edition = "2024"
+rust-version = "1.100"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -51,6 +51,10 @@
     "source": "879ad747764bbbda",
     "text": "Erneute Anmeldung bei Streamable erzwingen?"
   },
+  "capture.gameOutOfFocus": {
+    "source": "b6c1a20901e645b8",
+    "text": "Spiel nicht im Fokus"
+  },
   "capture.graphicsDeviceLost": {
     "source": "ee5556a1cd8bbd5a",
     "text": "OBS hat den Zugriff auf das Grafikgerät verloren. Die Videoaufnahme ist unterbrochen."
@@ -90,6 +94,10 @@
   "capture.thisWillCloseObsAnyActive": {
     "source": "7ffc08762da5d9b3",
     "text": "OBS wird geschlossen. Eine aktive Aufnahme oder ein Stream wird beendet. Fortfahren?"
+  },
+  "capture.videoUnavailable": {
+    "source": "1371e9f5bfce72a0",
+    "text": "Video nicht verfügbar"
   },
   "clips.aBufferedPieceCouldNotBe": {
     "source": "46e2a8b8880e3ef7",
@@ -355,10 +363,6 @@
     "source": "e6c6b4d530338e11",
     "text": "Die Komprimierung endete ohne Ergebnis."
   },
-  "clips.compressFailedError": {
-    "source": "6ae51ecbff197e2f",
-    "text": "Komprimieren fehlgeschlagen: {error}"
-  },
   "clips.compressSelected": {
     "source": "d102549e77c9439e",
     "text": "Ausgewählte komprimieren"
@@ -591,6 +595,10 @@
     "source": "395294d5838b9da3",
     "text": "Wird gelöscht {done} / {total}"
   },
+  "clips.deletingDraft": {
+    "source": "49ea7967003c1156",
+    "text": "Entwurf wird gelöscht..."
+  },
   "clips.deselectClip": {
     "source": "0f2176b7c25a7606",
     "text": "Clip-Auswahl aufheben"
@@ -598,10 +606,6 @@
   "clips.desktop": {
     "source": "2f28f51974465aa4",
     "text": "Desktop"
-  },
-  "clips.deletingDraft": {
-    "source": "49ea7967003c1156",
-    "text": "Entwurf wird gelöscht..."
   },
   "clips.draftDeleted": {
     "source": "f21ddd4fdd50fc53",
@@ -619,10 +623,6 @@
     "source": "96a8558cd8d63741",
     "text": "Zum Ändern der Kartengröße ziehen, Doppelklick zum Zurücksetzen"
   },
-  "clips.duplicatingClip": {
-    "source": "2dcdc220a9a78fab",
-    "text": "Clip wird dupliziert..."
-  },
   "clips.duplicateFailedError": {
     "source": "6f966f2f9135fd1d",
     "text": "Duplizieren fehlgeschlagen: {error}"
@@ -634,6 +634,10 @@
   "clips.duplicatedName": {
     "source": "44697d1248022e93",
     "text": "{name} dupliziert"
+  },
+  "clips.duplicatingClip": {
+    "source": "2dcdc220a9a78fab",
+    "text": "Clip wird dupliziert..."
   },
   "clips.eachClipSOriginalFileWill": {
     "source": "861d37ed0582594b",
@@ -1079,10 +1083,6 @@
     "source": "d797d4b93afa80dc",
     "text": "In den Papierkorb verschieben"
   },
-  "clips.permanentlyDelete": {
-    "source": "308dcf89a243a4bb",
-    "text": "Dauerhaft löschen"
-  },
   "clips.moved1SelectedClipToThe": {
     "source": "30a8abe7b72cf543",
     "text": "1 ausgewählter Clip in den Papierkorb verschoben."
@@ -1290,6 +1290,10 @@
   "clips.pause": {
     "source": "1550d72740e66f77",
     "text": "Pausieren"
+  },
+  "clips.permanentlyDelete": {
+    "source": "308dcf89a243a4bb",
+    "text": "Dauerhaft löschen"
   },
   "clips.pickUpYourUnsavedEdits": {
     "source": "79448dee487d9f1a",
@@ -1633,10 +1637,6 @@
   "clips.streamableDeleteFailed": {
     "source": "60a24d0a0f5989bf",
     "text": "Der Upload konnte nicht gelöscht werden. Prüfe, ob das angemeldete Streamable-Konto der Eigentümer ist."
-  },
-  "clips.streamableDeletedLinkRemains": {
-    "source": "708eb10ac780b0b1",
-    "text": "Streamable hat den Upload gelöscht, aber ReplayKit konnte den Link nicht entfernen."
   },
   "clips.streamableLinkChanged": {
     "source": "48be168a85ec73c7",
@@ -2190,6 +2190,10 @@
     "source": "941b085d3176f81f",
     "text": "Bilder"
   },
+  "common.imagesAndVideos": {
+    "source": "90f2284ffca1f18c",
+    "text": "Bilder und Videos"
+  },
   "common.increaseClipLength": {
     "source": "08071906d557c534",
     "text": "Clip-Länge erhöhen"
@@ -2521,6 +2525,10 @@
   "common.text": {
     "source": "c028d4bda5c6fda7",
     "text": "Text"
+  },
+  "common.textBackgroundColor": {
+    "source": "5957df3e840c5bb7",
+    "text": "Hintergrundfarbe des Texts"
   },
   "common.textColor": {
     "source": "6cd3c310afca1b0d",
@@ -4958,13 +4966,13 @@
     "source": "9e31e252b6d49609",
     "text": "Untertitel"
   },
-  "editor.subtitleSizeAndRotation": {
-    "source": "0ace000910f8813b",
-    "text": "{size} px · {rotation}°"
-  },
   "editor.subtitlePresets": {
     "source": "f704f42f6e0091fa",
     "text": "Untertitel-Vorlagen"
+  },
+  "editor.subtitleSizeAndRotation": {
+    "source": "0ace000910f8813b",
+    "text": "{size} px · {rotation}°"
   },
   "editor.subtitles": {
     "source": "5e3802cd55a53944",
@@ -5698,21 +5706,9 @@
     "source": "7417859e8301e6a4",
     "text": "Die Eingangsempfindlichkeit muss eine Zahl sein."
   },
-  "helper.invalidHelperHost": {
-    "source": "0c65fe2c4b977686",
-    "text": "Ungültiger Helferhost."
-  },
-  "helper.invalidHostCommandLine": {
-    "source": "79fcd596d080f8fe",
-    "text": "Ungültige Befehlszeile des Hosts."
-  },
   "helper.logFolderNotFound": {
     "source": "3557f8cb8bb92a3c",
     "text": "Protokollordner nicht gefunden"
-  },
-  "helper.missingHelperRole": {
-    "source": "406358587f02767d",
-    "text": "Helferrolle fehlt."
   },
   "helper.noiseSuppressionMustBe0Or": {
     "source": "2ba4dec793b56033",
@@ -5721,6 +5717,10 @@
   "helper.obsCouldNotCloseSafely": {
     "source": "f24dbc6872a46d7d",
     "text": "OBS konnte nicht sicher geschlossen werden"
+  },
+  "helper.obsDidNotAnswer": {
+    "source": "72846df69e4d4c09",
+    "text": "OBS hat nicht rechtzeitig geantwortet."
   },
   "helper.obsDidNotCloseSafelyReplaykit": {
     "source": "b6d41f5fee7bb178",
@@ -5738,10 +5738,6 @@
     "source": "2b2976e894c7b252",
     "text": "OBS wird geschlossen."
   },
-  "helper.obsDidNotAnswer": {
-    "source": "72846df69e4d4c09",
-    "text": "OBS hat nicht rechtzeitig geantwortet."
-  },
   "helper.obsIsRestarting": {
     "source": "ce94acd699eee3b2",
     "text": "OBS wird neu gestartet."
@@ -5753,10 +5749,6 @@
   "helper.operationAlreadyCompleted": {
     "source": "d2cffbe7cc3272be",
     "text": "Vorgang bereits abgeschlossen."
-  },
-  "helper.operationAlreadyStarted": {
-    "source": "457c8c792cf1e280",
-    "text": "Vorgang bereits gestartet."
   },
   "helper.playbackMustBe0Or1": {
     "source": "aa8fc43405e6644a",
@@ -6094,10 +6086,6 @@
     "source": "3cf0b3a0f9456702",
     "text": "Fixiert"
   },
-  "screenshare.couldNotInspectObsStreamAudio": {
-    "source": "f2238dc0d9614be3",
-    "text": "Der Wiedergabeendpunkt für OBS-Stream-Audio konnte nicht geprüft werden: {error}"
-  },
   "screenshare.couldNotReadMonitorWorkAreas": {
     "source": "4b4bbef33f25401d",
     "text": "Die Arbeitsbereiche der Monitore konnten nicht gelesen werden: {error}"
@@ -6105,6 +6093,10 @@
   "screenshare.couldNotResolveAValidProjector": {
     "source": "c7291913b573e05e",
     "text": "Es konnte keine gültige Fenstergröße für den Projektor ermittelt werden."
+  },
+  "screenshare.coverDefaultText": {
+    "source": "a99e83da4583ab31",
+    "text": "Bin gleich zurück"
   },
   "screenshare.discordProjectorIsNotTheActive": {
     "source": "4d1e936bb23ae0c4",
@@ -6134,73 +6126,6 @@
     "source": "513efdfb320a0fb8",
     "text": "Das OBS-Projektorfenster wurde verschoben, aber Windows hat die Anfrage zum Ausblenden der Taskleiste abgelehnt."
   },
-  "screenshare.theShareWindowIsMissing": {
-    "source": "614721c15e3ab526",
-    "text": "Das Programm des Bildschirmfreigabe-Fensters fehlt ({path}). Führe das ReplayKit-Installationsprogramm erneut aus."
-  },
-  "screenshare.theShareWindowCouldNotStart": {
-    "source": "c6fdf63ee4646d3f",
-    "text": "Das Bildschirmfreigabe-Fenster konnte nicht gestartet werden. Schalte die Bildschirmfreigabe aus und wieder ein und sieh in den ReplayKit-Protokollen nach, wenn es weiter fehlschlägt."
-  },
-  "screenshare.theShareWindowDidNotClose": {
-    "source": "6753d9127bc1caff",
-    "text": "Das Bildschirmfreigabe-Fenster hat sich nicht geschlossen, auch nachdem es beendet werden sollte."
-  },
-  "screenshare.theShareWindowSideIsNotValid": {
-    "source": "22165b3b95acbc66",
-    "text": "Die Bildschirmseite, an der das Bildschirmfreigabe-Fenster platziert wird, ist ungültig."
-  },
-  "screenshare.theCardVideoChoiceIsDamaged": {
-    "source": "f11f04351edff948",
-    "text": "Die Auswahl des Kartenvideos ist beschädigt. Wähle das Video erneut aus."
-  },
-  "screenshare.theShareWindowDidNotAnswer": {
-    "source": "323f9360032987b3",
-    "text": "Das Bildschirmfreigabe-Fenster hat nicht geantwortet."
-  },
-  "screenshare.theShareWindowIsNotRunning": {
-    "source": "e85e518b4741ae3e",
-    "text": "Das Bildschirmfreigabe-Fenster läuft nicht."
-  },
-  "screenshare.theConnectionToTheShareWindowFailed": {
-    "source": "750b041c9a9834d6",
-    "text": "Die Verbindung zum Bildschirmfreigabe-Fenster ist fehlgeschlagen: {error}"
-  },
-  "screenshare.coverDefaultText": {
-    "source": "a99e83da4583ab31",
-    "text": "Bin gleich zurück"
-  },
-  "screenshare.theImageCouldNotBeUsed": {
-    "source": "5807af0d4a5d3ff9",
-    "text": "Dieses Bild konnte nicht verwendet werden. Wähle eine PNG-, JPG-, BMP- oder GIF-Datei."
-  },
-  "screenshare.theSoundNeedsFfmpeg": {
-    "source": "4559f79ab94267d6",
-    "text": "Für einen Ton wird ffmpeg gebraucht, das noch nicht installiert ist. Führe das ReplayKit-Installationsprogramm erneut aus."
-  },
-  "screenshare.theVideoIsTooLong": {
-    "source": "3d245419aed40b15",
-    "text": {
-      "one": "Dieses Video ist länger als {count} Sekunde. Wähle ein kürzeres.",
-      "other": "Dieses Video ist länger als {count} Sekunden. Wähle ein kürzeres."
-    }
-  },
-  "screenshare.theVideoCouldNotBeUsed": {
-    "source": "eadbff70ac6dd77b",
-    "text": "Dieses Video konnte nicht verwendet werden. Wähle eine andere Videodatei."
-  },
-  "screenshare.theVideoNeedsFfmpeg": {
-    "source": "39f205a8ccbf40fa",
-    "text": "Für ein Video wird ffmpeg gebraucht, das noch nicht installiert ist. Führe das ReplayKit-Installationsprogramm erneut aus."
-  },
-  "screenshare.theSoundCouldNotBeUsed": {
-    "source": "9e4fb0659b9c288b",
-    "text": "Dieser Ton konnte nicht verwendet werden. Wähle eine andere Audiodatei."
-  },
-  "screenshare.turnOnSharePreviewFirst": {
-    "source": "a110f4ef767f5aea",
-    "text": "Schalte zuerst die Bildschirmfreigabe ein."
-  },
   "screenshare.obsStreamAudioPlaybackEndpointIs": {
     "source": "a945afc4f6856138",
     "text": "Der Wiedergabeendpunkt für OBS-Stream-Audio ist nicht aktiv. VB-Audio Cable installieren oder aktivieren und die Bildschirmfreigabe erneut starten."
@@ -6221,6 +6146,18 @@
     "source": "cb28470ed021d2d5",
     "text": "Die Option „Bildschirmfreigabe aktiviert“ muss ein JSON-Wahrheitswert sein."
   },
+  "screenshare.theCardVideoChoiceIsDamaged": {
+    "source": "f11f04351edff948",
+    "text": "Die Auswahl des Kartenvideos ist beschädigt. Wähle das Video erneut aus."
+  },
+  "screenshare.theConnectionToTheShareWindowFailed": {
+    "source": "750b041c9a9834d6",
+    "text": "Die Verbindung zum Bildschirmfreigabe-Fenster ist fehlgeschlagen: {error}"
+  },
+  "screenshare.theImageCouldNotBeUsed": {
+    "source": "5807af0d4a5d3ff9",
+    "text": "Dieses Bild konnte nicht verwendet werden. Wähle eine PNG-, JPG-, BMP- oder GIF-Datei."
+  },
   "screenshare.theObsProjectorWindowChangeDid": {
     "source": "243400152e4ba38f",
     "text": "Die Änderung des OBS-Projektorfensters wurde nicht mit einem gültigen Freigabefenster abgeschlossen."
@@ -6228,6 +6165,57 @@
   "screenshare.thePreviousProjectorWindowChangeIs": {
     "source": "e6ca2f0e117d83de",
     "text": "Die vorherige Änderung des Projektorfensters wird noch abgeschlossen."
+  },
+  "screenshare.theShareWindowCouldNotStart": {
+    "source": "c6fdf63ee4646d3f",
+    "text": "Das Bildschirmfreigabe-Fenster konnte nicht gestartet werden. Schalte die Bildschirmfreigabe aus und wieder ein und sieh in den ReplayKit-Protokollen nach, wenn es weiter fehlschlägt."
+  },
+  "screenshare.theShareWindowDidNotAnswer": {
+    "source": "323f9360032987b3",
+    "text": "Das Bildschirmfreigabe-Fenster hat nicht geantwortet."
+  },
+  "screenshare.theShareWindowDidNotClose": {
+    "source": "6753d9127bc1caff",
+    "text": "Das Bildschirmfreigabe-Fenster hat sich nicht geschlossen, auch nachdem es beendet werden sollte."
+  },
+  "screenshare.theShareWindowIsMissing": {
+    "source": "614721c15e3ab526",
+    "text": "Das Programm des Bildschirmfreigabe-Fensters fehlt ({path}). Führe das ReplayKit-Installationsprogramm erneut aus."
+  },
+  "screenshare.theShareWindowIsNotRunning": {
+    "source": "e85e518b4741ae3e",
+    "text": "Das Bildschirmfreigabe-Fenster läuft nicht."
+  },
+  "screenshare.theShareWindowSideIsNotValid": {
+    "source": "22165b3b95acbc66",
+    "text": "Die Bildschirmseite, an der das Bildschirmfreigabe-Fenster platziert wird, ist ungültig."
+  },
+  "screenshare.theSoundCouldNotBeUsed": {
+    "source": "9e4fb0659b9c288b",
+    "text": "Dieser Ton konnte nicht verwendet werden. Wähle eine andere Audiodatei."
+  },
+  "screenshare.theSoundNeedsFfmpeg": {
+    "source": "4559f79ab94267d6",
+    "text": "Für einen Ton wird ffmpeg gebraucht, das noch nicht installiert ist. Führe das ReplayKit-Installationsprogramm erneut aus."
+  },
+  "screenshare.theVideoCouldNotBeUsed": {
+    "source": "eadbff70ac6dd77b",
+    "text": "Dieses Video konnte nicht verwendet werden. Wähle eine andere Videodatei."
+  },
+  "screenshare.theVideoIsTooLong": {
+    "source": "3d245419aed40b15",
+    "text": {
+      "one": "Dieses Video ist länger als {count} Sekunde. Wähle ein kürzeres.",
+      "other": "Dieses Video ist länger als {count} Sekunden. Wähle ein kürzeres."
+    }
+  },
+  "screenshare.theVideoNeedsFfmpeg": {
+    "source": "39f205a8ccbf40fa",
+    "text": "Für ein Video wird ffmpeg gebraucht, das noch nicht installiert ist. Führe das ReplayKit-Installationsprogramm erneut aus."
+  },
+  "screenshare.turnOnSharePreviewFirst": {
+    "source": "a110f4ef767f5aea",
+    "text": "Schalte zuerst die Bildschirmfreigabe ein."
   },
   "settings.aGradientCanHaveAtMost": {
     "source": "58b5e9605468d5fa",
@@ -6353,6 +6341,26 @@
     "source": "e010fd07ea21cdba",
     "text": "Automatische Spieleliste"
   },
+  "settings.autoGameListIsFull": {
+    "source": "ddf3dca3007a5da5",
+    "text": "Die Auto-Spieleliste kann keine weiteren Spiele aufnehmen."
+  },
+  "settings.autoGameListNote": {
+    "source": "190ca5cc285e21db",
+    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spiel bleiben, sobald es gefunden wird, auch wenn du das Fenster wechselst."
+  },
+  "settings.autoGameListNoteCard": {
+    "source": "92c7ddc61885a788",
+    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spielen das Spiel zeigen und ein unscharfes Bild davon, wenn du das Fenster wechselst."
+  },
+  "settings.autoGameListNoteSwitch": {
+    "source": "6c65782093296da7",
+    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spielen zum Spiel wechseln, auch im Fenstermodus."
+  },
+  "settings.autoGameListOutOfFocusNote": {
+    "source": "52d1f268bc9b1e5f",
+    "text": "Zeigt ein unscharfes Bild des Spiels statt deines Desktops, wenn du das Fenster wechselst."
+  },
   "settings.automaticStartup": {
     "source": "61724ac785f56877",
     "text": "Automatischer Start"
@@ -6376,6 +6384,18 @@
   "settings.baseColors": {
     "source": "1a552527cc0e937d",
     "text": "Grundfarben"
+  },
+  "settings.beRightBackSound": {
+    "source": "8fae6c071ccdf2dc",
+    "text": "„Bin gleich zurück“-Ton"
+  },
+  "settings.beRightBackSoundVolume": {
+    "source": "ccb51d3a82f0ebc7",
+    "text": "Lautstärke des „Bin gleich zurück“-Tons"
+  },
+  "settings.beRightBackSoundVolumeSlider": {
+    "source": "af47f39f31935609",
+    "text": "Schieberegler für die Lautstärke des „Bin gleich zurück“-Tons"
   },
   "settings.blendPixelsForSmootherZoomedIn": {
     "source": "9f931726933ed17c",
@@ -6528,6 +6548,14 @@
   "settings.chooseImage": {
     "source": "3edfe4db1c1c89a3",
     "text": "Bild auswählen"
+  },
+  "settings.chooseImageOrVideo": {
+    "source": "79ac8ed8ac69d611",
+    "text": "Bild oder Video auswählen"
+  },
+  "settings.chooseSound": {
+    "source": "a0ff61dc6aea6e4e",
+    "text": "Ton wählen"
   },
   "settings.chooseWhatTheCloseButtonDoes": {
     "source": "aaeaab1f8b52677c",
@@ -7197,26 +7225,6 @@
     "source": "43ddd66cdc6eb3f4",
     "text": "Zum Positionieren ziehen"
   },
-  "settings.followWindowsLanguage": {
-    "source": "4611df7bceeadea6",
-    "text": "Windows-Sprache übernehmen"
-  },
-  "settings.keepsTheObsWindowAboveOther": {
-    "source": "391075a8c85a7d72",
-    "text": "Hält das OBS-Fenster und die ReplayKit-Fenster über allen anderen Fenstern."
-  },
-  "settings.micSettingsReverted": {
-    "source": "8090a6cb1a20a12d",
-    "text": "Mikrofonänderungen, die OBS nicht übernehmen konnte, wurden rückgängig gemacht."
-  },
-  "settings.monitoringDeviceNotConfirmed": {
-    "source": "3ebdf5a7cab0f4b6",
-    "text": "OBS hat {device} nicht als aktives Monitoringgerät bestätigt."
-  },
-  "settings.resetOverlaySizeAndRotation": {
-    "source": "910d03d1f3f121c3",
-    "text": "Größe und Drehung zurücksetzen"
-  },
   "settings.editName": {
     "source": "70d7cc5a6422feaa",
     "text": "{name} bearbeiten"
@@ -7320,6 +7328,10 @@
   "settings.flipHorizontally": {
     "source": "3a4742ead8875039",
     "text": "Horizontal spiegeln"
+  },
+  "settings.followWindowsLanguage": {
+    "source": "4611df7bceeadea6",
+    "text": "Windows-Sprache übernehmen"
   },
   "settings.followsHowTheMouseItselfMoves": {
     "source": "4dd44a4426fc0ca9",
@@ -7489,6 +7501,10 @@
     "source": "22f428e1c5b01e30",
     "text": "Die Dateien für das Eingabe-Overlay fehlen in der ReplayKit-Installation, daher konnte OBS dieses Overlay nicht live umschalten."
   },
+  "settings.inputOverlayFilesAreMissing": {
+    "source": "f76497d96b92ec86",
+    "text": "Die Dateien des Eingabe-Overlays fehlen in der ReplayKit-Installation."
+  },
   "settings.inputOverlayIsOff": {
     "source": "bc8e8bd2781f2776",
     "text": "Eingabe-Overlay ist aus"
@@ -7553,6 +7569,26 @@
     "source": "ce5d8715f66fd10a",
     "text": "Ungültige Anfrage zur Energieeinstellung."
   },
+  "settings.keepCard15m": {
+    "source": "d356929940f32942",
+    "text": "15 Minuten"
+  },
+  "settings.keepCard1h": {
+    "source": "d47049285cae9ef7",
+    "text": "1 Stunde"
+  },
+  "settings.keepCard5m": {
+    "source": "1f40f7a5fa15caa1",
+    "text": "5 Minuten"
+  },
+  "settings.keepCardAlways": {
+    "source": "7a86c86d4ec7c752",
+    "text": "Bis OBS wieder geöffnet wird"
+  },
+  "settings.keepCardOff": {
+    "source": "271e707aebb8c461",
+    "text": "Mit OBS schließen"
+  },
   "settings.keepGameFocus": {
     "source": "09a5db2dbc9a36e5",
     "text": "Spielfokus beibehalten"
@@ -7560,6 +7596,14 @@
   "settings.keepPixelsCrispWhenZoomingIn": {
     "source": "33329f5d64c75416",
     "text": "Pixel beim Heranzoomen für kleine Details scharf halten."
+  },
+  "settings.keepTheCardAfterObsCloses": {
+    "source": "60dabedaae281b48",
+    "text": "Karte nach dem Schließen von OBS behalten"
+  },
+  "settings.keepTheCardNote": {
+    "source": "2f179e7287ce29de",
+    "text": "Bei Neustarts und Updates bleibt sie immer. Das hier gilt, wenn du OBS schließt oder es abstürzt."
   },
   "settings.keepTheObsTrayIconPinned": {
     "source": "33b0be9a2ddaff27",
@@ -7572,6 +7616,10 @@
   "settings.keepsTheLastMomentsOfYour": {
     "source": "cd549c721918e9aa",
     "text": "Hält deine letzten Momente bereit, um sie als Clip zu speichern."
+  },
+  "settings.keepsTheObsWindowAboveOther": {
+    "source": "391075a8c85a7d72",
+    "text": "Hält das OBS-Fenster und die ReplayKit-Fenster über allen anderen Fenstern."
   },
   "settings.keepsYourScreenAndPcAwake": {
     "source": "0b5068e28908a131",
@@ -7629,25 +7677,49 @@
     "source": "9c355d0836aa614c",
     "text": "Nur die Tastatur."
   },
+  "settings.layoutNumbers": {
+    "source": "82d69e39ea8b19f2",
+    "text": "WASD Zahlen"
+  },
   "settings.layoutNumbersBlurb": {
     "source": "9b9f4250ff34b72a",
     "text": "WASD mit 1 bis 5, Tab, Alt, R, T, F, G, Z, X, C, V und B."
+  },
+  "settings.layoutNumbersSmall": {
+    "source": "115360a295aeb980",
+    "text": "WASD Zahlen Klein"
   },
   "settings.layoutNumbersSmallBlurb": {
     "source": "26d54749880de356",
     "text": "WASD mit 1 bis 4, Tab, Alt, R, Z, X und C."
   },
+  "settings.layoutValorant": {
+    "source": "61e48fdf41886315",
+    "text": "Valorant"
+  },
   "settings.layoutValorantBlurb": {
     "source": "58102785e4b70c46",
     "text": "WASD mit Tab, F, C und 4 für Agentenfähigkeiten."
+  },
+  "settings.layoutValorantSmall": {
+    "source": "e9eb2c49ccefcf63",
+    "text": "Valorant Klein"
   },
   "settings.layoutValorantSmallBlurb": {
     "source": "e9f8669e27214012",
     "text": "WASD mit Tab und C und einer kürzeren Space-Taste."
   },
+  "settings.layoutWasd": {
+    "source": "cfa35cc99d6ca28e",
+    "text": "WASD"
+  },
   "settings.layoutWasdBlurb": {
     "source": "39c826f1372200ec",
     "text": "W, A, S und D mit Q, E, Shift, Ctrl und Space."
+  },
+  "settings.layoutWasdFull": {
+    "source": "5b0310ddfc2f0cb4",
+    "text": "WASD Voll"
   },
   "settings.layoutWasdFullBlurb": {
     "source": "e4c940c1e4a19bb3",
@@ -7773,6 +7845,10 @@
     "source": "70a16104625a4dff",
     "text": "nicht verbunden"
   },
+  "settings.micSettingsReverted": {
+    "source": "8090a6cb1a20a12d",
+    "text": "Mikrofonänderungen, die OBS nicht übernehmen konnte, wurden rückgängig gemacht."
+  },
   "settings.micTest": {
     "source": "9cf91eac71aaad41",
     "text": "Mikrofontest"
@@ -7836,6 +7912,10 @@
   "settings.monitorStateChangedButTheObs": {
     "source": "c33328c730eb2101",
     "text": "Der Monitorstatus wurde geändert, aber das Symbol im OBS-Mixer konnte nicht aktualisiert werden: {error}"
+  },
+  "settings.monitoringDeviceNotConfirmed": {
+    "source": "3ebdf5a7cab0f4b6",
+    "text": "OBS hat {device} nicht als aktives Monitoringgerät bestätigt."
   },
   "settings.motionBlurStrength": {
     "source": "9bcb2cd06cbe51d9",
@@ -8389,6 +8469,10 @@
     "source": "007a63bd7c1e2b55",
     "text": "Plan"
   },
+  "settings.playTheSoundOfTheVideo": {
+    "source": "61a5acb3c6f9c5e5",
+    "text": "Ton des Videos abspielen"
+  },
   "settings.playVideosWithoutExtraEdgeSmoothing": {
     "source": "4509a8cbd0a3f057",
     "text": "Videos ohne zusätzliche Kantenglättung abspielen."
@@ -8432,6 +8516,10 @@
   "settings.powercfgTimedOut": {
     "source": "24199fe22090eace",
     "text": "Zeitüberschreitung bei powercfg."
+  },
+  "settings.preparingTheBackground": {
+    "source": "41fe6cee11ce9261",
+    "text": "Hintergrund wird vorbereitet..."
   },
   "settings.presetBalancedBlurb": {
     "source": "cf2fdb6b6603dd4e",
@@ -8645,169 +8733,6 @@
     "source": "40c2985c92ed985e",
     "text": "Erneut parken"
   },
-  "settings.unknownSettingName": {
-    "source": "3e39c9e6dada019a",
-    "text": "Die Einstellung {name} ist unbekannt."
-  },
-  "settings.whileObsIsAway": {
-    "source": "ff7f616253d9151a",
-    "text": "Während OBS weg ist"
-  },
-  "settings.shareCardPreview": {
-    "source": "3af72fd745b3989d",
-    "text": "Kartenvorschau"
-  },
-  "settings.shareCardPreviewNote": {
-    "source": "45b0ab019c17e4a4",
-    "text": "Das sehen Discord-Zuschauer, während OBS geschlossen ist, neu startet oder aktualisiert wird."
-  },
-  "settings.shareCardBackground": {
-    "source": "7d67b6c9f37716ad",
-    "text": "Hintergrund"
-  },
-  "settings.shareCardBackgroundTheme": {
-    "source": "8fd954f2b25eb2ab",
-    "text": "Designfarbe"
-  },
-  "settings.shareCardBackgroundMedia": {
-    "source": "393c30d03708379c",
-    "text": "Eigenes Bild oder Video"
-  },
-  "settings.shareCardMedia": {
-    "source": "99cdace4baf59e2c",
-    "text": "Bild oder Video"
-  },
-  "settings.shareCardMediaNote": {
-    "source": "a1f8f310e1037f59",
-    "text": {
-      "one": "Ein Video oder GIF darf bis zu {count} Sekunde lang sein. Es läuft in Schleife, solange die Karte zu sehen ist.",
-      "other": "Ein Video oder GIF darf bis zu {count} Sekunden lang sein. Es läuft in Schleife, solange die Karte zu sehen ist."
-    }
-  },
-  "settings.chooseImageOrVideo": {
-    "source": "79ac8ed8ac69d611",
-    "text": "Bild oder Video auswählen"
-  },
-  "settings.preparingTheBackground": {
-    "source": "41fe6cee11ce9261",
-    "text": "Hintergrund wird vorbereitet..."
-  },
-  "common.imagesAndVideos": {
-    "source": "90f2284ffca1f18c",
-    "text": "Bilder und Videos"
-  },
-  "settings.shareCardBackgroundLastFrame": {
-    "source": "97a18995a9e7d1ac",
-    "text": "Letztes Spielbild, abgedunkelt"
-  },
-  "settings.shareCardImageFit": {
-    "source": "32cc0d85750055d1",
-    "text": "Bildanpassung"
-  },
-  "settings.shareCardVideoFit": {
-    "source": "872697c2c171e6d6",
-    "text": "Videoanpassung"
-  },
-  "settings.shareCardFitWhole": {
-    "source": "369293a21deb39b2",
-    "text": "Ganzes Bild zeigen"
-  },
-  "settings.shareCardFitWholeVideo": {
-    "source": "fb3382668480d331",
-    "text": "Ganzes Video zeigen"
-  },
-  "settings.shareCardFitFill": {
-    "source": "06a81292f8359d12",
-    "text": "Karte ausfüllen"
-  },
-  "settings.shareCardText": {
-    "source": "c028d4bda5c6fda7",
-    "text": "Text"
-  },
-  "settings.playTheSoundOfTheVideo": {
-    "source": "61a5acb3c6f9c5e5",
-    "text": "Ton des Videos abspielen"
-  },
-  "settings.shareCardSound": {
-    "source": "4e1288ba9755d7cd",
-    "text": "Ton"
-  },
-  "settings.shareCardSoundNote": {
-    "source": "f78575f6ccf1b16a",
-    "text": "Läuft im Stream, solange die Karte zu sehen ist. Du selbst hörst ihn nicht."
-  },
-  "settings.shareCardSoundDefault": {
-    "source": "3c1a0cdbcfd6cc9a",
-    "text": "Standardton"
-  },
-  "settings.shareCardSoundCustom": {
-    "source": "dd90af84e22187ee",
-    "text": "Eigener Ton"
-  },
-  "settings.shareCardSoundOff": {
-    "source": "40aab9dfcc6a214b",
-    "text": "Kein Ton"
-  },
-  "settings.shareCardSoundFile": {
-    "source": "c57864b74a1a98f1",
-    "text": "Tondatei"
-  },
-  "settings.chooseSound": {
-    "source": "a0ff61dc6aea6e4e",
-    "text": "Ton wählen"
-  },
-  "settings.beRightBackSound": {
-    "source": "8fae6c071ccdf2dc",
-    "text": "„Bin gleich zurück“-Ton"
-  },
-  "settings.beRightBackSoundVolume": {
-    "source": "ccb51d3a82f0ebc7",
-    "text": "Lautstärke des „Bin gleich zurück“-Tons"
-  },
-  "settings.beRightBackSoundVolumeSlider": {
-    "source": "af47f39f31935609",
-    "text": "Schieberegler für die Lautstärke des „Bin gleich zurück“-Tons"
-  },
-  "settings.keepTheCardAfterObsCloses": {
-    "source": "60dabedaae281b48",
-    "text": "Karte nach dem Schließen von OBS behalten"
-  },
-  "settings.keepTheCardNote": {
-    "source": "2f179e7287ce29de",
-    "text": "Bei Neustarts und Updates bleibt sie immer. Das hier gilt, wenn du OBS schließt oder es abstürzt."
-  },
-  "settings.keepCardOff": {
-    "source": "271e707aebb8c461",
-    "text": "Mit OBS schließen"
-  },
-  "settings.keepCard5m": {
-    "source": "1f40f7a5fa15caa1",
-    "text": "5 Minuten"
-  },
-  "settings.keepCard15m": {
-    "source": "d356929940f32942",
-    "text": "15 Minuten"
-  },
-  "settings.keepCard1h": {
-    "source": "d47049285cae9ef7",
-    "text": "1 Stunde"
-  },
-  "settings.keepCardAlways": {
-    "source": "7a86c86d4ec7c752",
-    "text": "Bis OBS wieder geöffnet wird"
-  },
-  "settings.tryTheCard": {
-    "source": "170978231e15a41b",
-    "text": "Ausprobieren"
-  },
-  "settings.showTheCardNow": {
-    "source": "b674b42006bf7930",
-    "text": "Karte jetzt zeigen"
-  },
-  "settings.shareCardShown": {
-    "source": "e2599c18a54a52da",
-    "text": "Die Karte ist 10 Sekunden lang im Stream zu sehen."
-  },
   "settings.reparkingProjector": {
     "source": "1487536689800d09",
     "text": "Projektor wird erneut geparkt..."
@@ -8843,6 +8768,10 @@
   "settings.replaykitSettingsWereReset": {
     "source": "05b93aa22dc02ff5",
     "text": "ReplayKit-Einstellungen wurden zurückgesetzt"
+  },
+  "settings.resetOverlaySizeAndRotation": {
+    "source": "910d03d1f3f121c3",
+    "text": "Größe und Drehung zurücksetzen"
   },
   "settings.resetSignIn": {
     "source": "84ea3ba805e067b7",
@@ -8940,6 +8869,14 @@
     "source": "5cdbf8597c6ecc58",
     "text": "Tastenkürzel zum Speichern von Clips, Aufnehmen und Öffnen der Bibliothek festlegen."
   },
+  "settings.settingMustBeBetween": {
+    "source": "5e65408ec63e27b6",
+    "text": "Die Einstellung {name} muss zwischen {min} und {max} liegen."
+  },
+  "settings.settingValueNotValid": {
+    "source": "8b8b4a3ed49f1cb2",
+    "text": "Der Wert der Einstellung {name} ist ungültig."
+  },
   "settings.settingsChanged": {
     "source": "735553f4b318a7bb",
     "text": "Einstellungen geändert"
@@ -9000,6 +8937,101 @@
     "source": "3907b427dc44ccaa",
     "text": "Die Setup-Datei ist auch nach dem erneuten Herunterladen nicht verwendbar."
   },
+  "settings.shareCardBackground": {
+    "source": "7d67b6c9f37716ad",
+    "text": "Hintergrund"
+  },
+  "settings.shareCardBackgroundLastFrame": {
+    "source": "97a18995a9e7d1ac",
+    "text": "Letztes Spielbild, abgedunkelt"
+  },
+  "settings.shareCardBackgroundMedia": {
+    "source": "393c30d03708379c",
+    "text": "Eigenes Bild oder Video"
+  },
+  "settings.shareCardBackgroundTheme": {
+    "source": "8fd954f2b25eb2ab",
+    "text": "Designfarbe"
+  },
+  "settings.shareCardFitFill": {
+    "source": "06a81292f8359d12",
+    "text": "Karte ausfüllen"
+  },
+  "settings.shareCardFitWhole": {
+    "source": "369293a21deb39b2",
+    "text": "Ganzes Bild zeigen"
+  },
+  "settings.shareCardFitWholeVideo": {
+    "source": "fb3382668480d331",
+    "text": "Ganzes Video zeigen"
+  },
+  "settings.shareCardImageFit": {
+    "source": "32cc0d85750055d1",
+    "text": "Bildanpassung"
+  },
+  "settings.shareCardMedia": {
+    "source": "99cdace4baf59e2c",
+    "text": "Bild oder Video"
+  },
+  "settings.shareCardMediaNote": {
+    "source": "a1f8f310e1037f59",
+    "text": {
+      "one": "Ein Video oder GIF darf bis zu {count} Sekunde lang sein. Es läuft in Schleife, solange die Karte zu sehen ist.",
+      "other": "Ein Video oder GIF darf bis zu {count} Sekunden lang sein. Es läuft in Schleife, solange die Karte zu sehen ist."
+    }
+  },
+  "settings.shareCardPreview": {
+    "source": "3af72fd745b3989d",
+    "text": "Kartenvorschau"
+  },
+  "settings.shareCardPreviewNote": {
+    "source": "45b0ab019c17e4a4",
+    "text": "Das sehen Discord-Zuschauer, während OBS geschlossen ist, neu startet oder aktualisiert wird."
+  },
+  "settings.shareCardShown": {
+    "source": "e2599c18a54a52da",
+    "text": "Die Karte ist 10 Sekunden lang im Stream zu sehen."
+  },
+  "settings.shareCardSound": {
+    "source": "4e1288ba9755d7cd",
+    "text": "Ton"
+  },
+  "settings.shareCardSoundCustom": {
+    "source": "dd90af84e22187ee",
+    "text": "Eigener Ton"
+  },
+  "settings.shareCardSoundDefault": {
+    "source": "3c1a0cdbcfd6cc9a",
+    "text": "Standardton"
+  },
+  "settings.shareCardSoundFile": {
+    "source": "c57864b74a1a98f1",
+    "text": "Tondatei"
+  },
+  "settings.shareCardSoundNote": {
+    "source": "f78575f6ccf1b16a",
+    "text": "Läuft im Stream, solange die Karte zu sehen ist. Du selbst hörst ihn nicht."
+  },
+  "settings.shareCardSoundOff": {
+    "source": "40aab9dfcc6a214b",
+    "text": "Kein Ton"
+  },
+  "settings.shareCardText": {
+    "source": "c028d4bda5c6fda7",
+    "text": "Text"
+  },
+  "settings.shareCardTextBackgroundHex": {
+    "source": "f0e584b8d92dadb7",
+    "text": "Hintergrundfarbe des Texts Hex"
+  },
+  "settings.shareCardTextColorHex": {
+    "source": "b4174234fc238477",
+    "text": "Textfarbe Hex"
+  },
+  "settings.shareCardVideoFit": {
+    "source": "872697c2c171e6d6",
+    "text": "Videoanpassung"
+  },
   "settings.sharePreviewAudio": {
     "source": "e6c6493cb22443f6",
     "text": "Audio der Bildschirmfreigabe"
@@ -9036,6 +9068,10 @@
     "source": "bc493ee4505349d2",
     "text": "Codec-Tags auf Clips anzeigen"
   },
+  "settings.showGameOutOfFocus": {
+    "source": "abd2f59f183da4cd",
+    "text": "„Spiel nicht im Fokus“ anzeigen"
+  },
   "settings.showProjector": {
     "source": "72abb2ae7f94b5ff",
     "text": "Projektor anzeigen"
@@ -9047,6 +9083,10 @@
   "settings.showRecordingStartedStoppedPopup": {
     "source": "5d3989f35c2f5af2",
     "text": "Pop-up „Aufnahme gestartet/beendet“ anzeigen"
+  },
+  "settings.showTheCardNow": {
+    "source": "b674b42006bf7930",
+    "text": "Karte jetzt zeigen"
   },
   "settings.showTheObsProjectorAsA": {
     "source": "c96301fc9d271d25",
@@ -9276,18 +9316,6 @@
     "source": "266d5e452a69ec38",
     "text": "Der Mikrofontest läuft nicht."
   },
-  "settings.theNoiseSuppressionModelDidNot": {
-    "source": "a2a870c277915d5d",
-    "text": "Das Modell der Rauschunterdrückung konnte nicht sauber eingelesen werden."
-  },
-  "settings.theNoiseSuppressionModelIsMissing": {
-    "source": "fae8aba358d212db",
-    "text": "Das Modell der Rauschunterdrückung fehlt in diesem Build."
-  },
-  "settings.theNoiseSuppressionModelIsThe": {
-    "source": "34118ad415a7745e",
-    "text": "Das Modell der Rauschunterdrückung hat die falsche Größe."
-  },
   "settings.thePlanUsedForNewUploads": {
     "source": "a44ba50a04e34999",
     "text": "Der Tarif für neue Uploads."
@@ -9360,6 +9388,10 @@
     "source": "4c51fe04eeeadd40",
     "text": "Clip wird geschnitten"
   },
+  "settings.tryTheCard": {
+    "source": "170978231e15a41b",
+    "text": "Ausprobieren"
+  },
   "settings.turnThisOffIfYourTheme": {
     "source": "0d989f86b19a5961",
     "text": "Schalte dies bei einem hellen Design aus. Damit wechselst du bei Symbolen, Menüs und OBS-Bedienelementen zwischen dunkel und hell."
@@ -9395,6 +9427,10 @@
   "settings.uninstallStartedObsWillClose": {
     "source": "2421ae8ea0eb713f",
     "text": "Die Deinstallation wurde gestartet. OBS wird geschlossen."
+  },
+  "settings.unknownSettingName": {
+    "source": "3e39c9e6dada019a",
+    "text": "Die Einstellung {name} ist unbekannt."
   },
   "settings.unlimited": {
     "source": "b16d021e8f3130c8",
@@ -9512,6 +9548,10 @@
     "source": "400897802e4a1bd2",
     "text": "Fläche für den Farbverlauf auswählen"
   },
+  "settings.whileObsIsAway": {
+    "source": "ff7f616253d9151a",
+    "text": "Während OBS weg ist"
+  },
   "settings.whileObsRuns": {
     "source": "f9f0ff47212713fc",
     "text": "Während OBS läuft"
@@ -9572,6 +9612,62 @@
     "source": "029bb2b88108fd44",
     "text": "{file} fehlt in diesem Setup."
   },
+  "setup.aPreparedObsConfigFileFailedItsCheck": {
+    "source": "c623c081e7a2e13f",
+    "text": "Eine zum Wiederherstellen der OBS-Einstellungen vorbereitete Datei hat die Prüfung nicht bestanden: {path}"
+  },
+  "setup.aProcessHostPathEscapesIts": {
+    "source": "330500722fa73ec0",
+    "text": "Ein Prozess-Host-Pfad verlässt seinen Ordner."
+  },
+  "setup.aReadOnlyHardLinkWasNotRemoved": {
+    "source": "b4035bd58e3e17a6",
+    "text": "Eine schreibgeschützte Datei teilt ihre Attribute über einen festen Link mit einer anderen Datei und wurde daher nicht entfernt."
+  },
+  "setup.aReplaykitFileChangedOutsideTheUpdate": {
+    "source": "ca32ecd29bec6cb9",
+    "text": "Eine ReplayKit-Datei wurde außerhalb des Updates geändert: {path}"
+  },
+  "setup.aReplaykitFilePathEscapesItsFolder": {
+    "source": "42bbed43c78601fa",
+    "text": "Ein ReplayKit-Dateipfad verlässt seinen Ordner."
+  },
+  "setup.aReplaykitFilePathIsInvalid": {
+    "source": "dfdbb7c483b4528e",
+    "text": "Ein ReplayKit-Dateipfad ist ungültig."
+  },
+  "setup.aStagedFileDoesNotMatchTheBundle": {
+    "source": "07045c5aeb3bda70",
+    "text": "Eine für das Update vorbereitete ReplayKit-Datei stimmt nicht mit der im Setup überein: {path}"
+  },
+  "setup.addsDesktopAudioCapture": {
+    "source": "8879059ffc949ffa",
+    "text": "Fügt die Aufnahme von Desktop-Audio hinzu."
+  },
+  "setup.addsObsToWindowsStartup": {
+    "source": "c66cfcfa39888527",
+    "text": "Fügt OBS zum Windows-Autostart hinzu."
+  },
+  "setup.addsTheDockAndClipsFiles": {
+    "source": "81dbfac3c7e7373b",
+    "text": "Fügt die Dateien für das Dock und die Clips hinzu."
+  },
+  "setup.addsTheMotionBlurFilter": {
+    "source": "1c6af00f17c566e3",
+    "text": "Fügt den Bewegungsunschärfe-Filter hinzu."
+  },
+  "setup.addsTheReplaykitWindowNotificationsAnd": {
+    "source": "b3390b164d58e2fe",
+    "text": "Fügt das ReplayKit-Fenster, Benachrichtigungen und das Infobereich-Menü hinzu."
+  },
+  "setup.addsTheWasdMouseOverlayPlugin": {
+    "source": "4c6135a0f134fb62",
+    "text": "Fügt das Overlay-Plugin für WASD und Maus hinzu."
+  },
+  "setup.allowMonitorAndPcSleep": {
+    "source": "83edf867edc566c9",
+    "text": "Ruhezustand von Monitor und PC zulassen"
+  },
   "setup.anArchiveEntryIsOutsideItsFolder": {
     "source": "5c34af0b62166c8e",
     "text": "Ein Archiv in diesem Setup enthält eine Datei, die außerhalb ihres Ordners landen würde: {path}"
@@ -9616,42 +9712,6 @@
     "source": "5b79cce98daeac44",
     "text": "Eine Datei des OBS-Prozess-Hosts wurde außerhalb von ReplayKit geändert: {path}"
   },
-  "setup.aPreparedObsConfigFileFailedItsCheck": {
-    "source": "c623c081e7a2e13f",
-    "text": "Eine zum Wiederherstellen der OBS-Einstellungen vorbereitete Datei hat die Prüfung nicht bestanden: {path}"
-  },
-  "setup.aProcessHostPathEscapesIts": {
-    "source": "330500722fa73ec0",
-    "text": "Ein Prozess-Host-Pfad verlässt seinen Ordner."
-  },
-  "setup.addsDesktopAudioCapture": {
-    "source": "8879059ffc949ffa",
-    "text": "Fügt die Aufnahme von Desktop-Audio hinzu."
-  },
-  "setup.addsObsToWindowsStartup": {
-    "source": "c66cfcfa39888527",
-    "text": "Fügt OBS zum Windows-Autostart hinzu."
-  },
-  "setup.addsTheDockAndClipsFiles": {
-    "source": "81dbfac3c7e7373b",
-    "text": "Fügt die Dateien für das Dock und die Clips hinzu."
-  },
-  "setup.addsTheMotionBlurFilter": {
-    "source": "1c6af00f17c566e3",
-    "text": "Fügt den Bewegungsunschärfe-Filter hinzu."
-  },
-  "setup.addsTheReplaykitWindowNotificationsAnd": {
-    "source": "b3390b164d58e2fe",
-    "text": "Fügt das ReplayKit-Fenster, Benachrichtigungen und das Infobereich-Menü hinzu."
-  },
-  "setup.addsTheWasdMouseOverlayPlugin": {
-    "source": "4c6135a0f134fb62",
-    "text": "Fügt das Overlay-Plugin für WASD und Maus hinzu."
-  },
-  "setup.allowMonitorAndPcSleep": {
-    "source": "83edf867edc566c9",
-    "text": "Ruhezustand von Monitor und PC zulassen"
-  },
   "setup.anotherReplaykitUpdateIsAlready": {
     "source": "1009b6c4daadb600",
     "text": "ReplayKit ändert bereits die OBS-Installation oder startet OBS neu."
@@ -9663,26 +9723,6 @@
   "setup.applyDefaultSettings": {
     "source": "b8bbb12c63ba3d4c",
     "text": "Standardeinstellungen anwenden"
-  },
-  "setup.aReadOnlyHardLinkWasNotRemoved": {
-    "source": "b4035bd58e3e17a6",
-    "text": "Eine schreibgeschützte Datei teilt ihre Attribute über einen festen Link mit einer anderen Datei und wurde daher nicht entfernt."
-  },
-  "setup.aReplaykitFileChangedOutsideTheUpdate": {
-    "source": "ca32ecd29bec6cb9",
-    "text": "Eine ReplayKit-Datei wurde außerhalb des Updates geändert: {path}"
-  },
-  "setup.aReplaykitFilePathEscapesItsFolder": {
-    "source": "42bbed43c78601fa",
-    "text": "Ein ReplayKit-Dateipfad verlässt seinen Ordner."
-  },
-  "setup.aReplaykitFilePathIsInvalid": {
-    "source": "dfdbb7c483b4528e",
-    "text": "Ein ReplayKit-Dateipfad ist ungültig."
-  },
-  "setup.aStagedFileDoesNotMatchTheBundle": {
-    "source": "07045c5aeb3bda70",
-    "text": "Eine für das Update vorbereitete ReplayKit-Datei stimmt nicht mit der im Setup überein: {path}"
   },
   "setup.backUpCurrentObsSettings": {
     "source": "66f2ce2cf31015c7",
@@ -9944,17 +9984,9 @@
     "source": "902083a6f13e798b",
     "text": "{message}  (Protokoll: {path})"
   },
-  "setup.noProcessHostForObs": {
-    "source": "d21a9a94574f4ff7",
-    "text": "Für OBS {version} ist kein gemeinsamer Prozess-Host enthalten. Installiere zuerst eine unterstützte OBS-Version."
-  },
-  "setup.theSteamCopyOfObsIsVersion": {
-    "source": "fb0ec773c77886b7",
-    "text": "Die Steam-Version von OBS ist {installed}, ReplayKit braucht aber OBS {target}. Steam bestimmt, welche Version läuft, also installiere OBS {target} stattdessen von obsproject.com."
-  },
-  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
-    "source": "e6c5ea8f1b5de4d5",
-    "text": "OBS {installed} ist neuer als OBS {target}, die Version, die dieses ReplayKit unterstützt. Installiere OBS {target} von obsproject.com und starte dann den ReplayKit-Installer erneut."
+  "setup.netFrameworkInstallFailed": {
+    "source": "66627ff5b476d1d5",
+    "text": "Microsoft .NET Framework 4.8 konnte nicht installiert werden.\n\nWähle OK, um die Downloadseite von Microsoft zu öffnen. Installiere dort .NET Framework 4.8, starte den PC neu, wenn dessen Installationsprogramm danach fragt, und führe dieses Installationsprogramm dann erneut aus."
   },
   "setup.netFrameworkInstallPrompt": {
     "source": "451227b9398ebce4",
@@ -9964,9 +9996,9 @@
     "source": "80d3382bc2a44ab9",
     "text": "Microsoft .NET Framework 4.8 ist installiert, und der PC muss neu gestartet werden, um die Installation abzuschließen.\n\nStarte den PC neu und führe dieses Installationsprogramm dann erneut aus."
   },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "Microsoft .NET Framework 4.8 konnte nicht installiert werden.\n\nWähle OK, um die Downloadseite von Microsoft zu öffnen. Installiere dort .NET Framework 4.8, starte den PC neu, wenn dessen Installationsprogramm danach fragt, und führe dieses Installationsprogramm dann erneut aus."
+  "setup.noProcessHostForObs": {
+    "source": "d21a9a94574f4ff7",
+    "text": "Für OBS {version} ist kein gemeinsamer Prozess-Host enthalten. Installiere zuerst eine unterstützte OBS-Version."
   },
   "setup.obsConfigBackupsCannotFollowALink": {
     "source": "bc3d6e06a1863f30",
@@ -9983,6 +10015,10 @@
   "setup.obsDidNotExitGracefully": {
     "source": "d232068992159151",
     "text": "OBS oder einer seiner Prozesse läuft noch. Das Setup wurde beendet."
+  },
+  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
+    "source": "e6c5ea8f1b5de4d5",
+    "text": "OBS {installed} ist neuer als OBS {target}, die Version, die dieses ReplayKit unterstützt. Installiere OBS {target} von obsproject.com und starte dann den ReplayKit-Installer erneut."
   },
   "setup.obsIsStartingBackUp": {
     "source": "13a7f357aa36308e",
@@ -10459,6 +10495,10 @@
     "source": "b65bf65a5f38add6",
     "text": "das Share-Preview-Fenster"
   },
+  "setup.theSteamCopyOfObsIsVersion": {
+    "source": "fb0ec773c77886b7",
+    "text": "Die Steam-Version von OBS ist {installed}, ReplayKit braucht aber OBS {target}. Steam bestimmt, welche Version läuft, also installiere OBS {target} stattdessen von obsproject.com."
+  },
   "setup.theStreamableSignInFolderIsALink": {
     "source": "b057cc516d8adc03",
     "text": "Der Streamable-Anmeldeordner ist ein symbolischer Link oder eine Verzeichnisverbindung und wurde daher nicht angetastet."
@@ -10583,13 +10623,13 @@
     "source": "c6071353d21dc2ad",
     "text": "WebView2Loader.dll hat keine Funktion {name}."
   },
-  "setup.windowsProgramFilesWasNotFound": {
-    "source": "ae428fc60ddcbf2c",
-    "text": "Der Windows-Ordner „Programme“ wurde nicht gefunden."
-  },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",
     "text": "OBS ReplayKit Setup"
+  },
+  "setup.windowsProgramFilesWasNotFound": {
+    "source": "ae428fc60ddcbf2c",
+    "text": "Der Windows-Ordner „Programme“ wurde nicht gefunden."
   },
   "setup.wipeObsReplaykitConfig": {
     "source": "d71de79860083b8d",
@@ -11402,6 +11442,10 @@
     "source": "c238e1c988581057",
     "text": "Suche nach Updates..."
   },
+  "update.checksumFileHasNoHashFor": {
+    "source": "f87af48e9b6461c4",
+    "text": "{checksums} enthält keinen Hashwert für {file}."
+  },
   "update.closingObsToApplyFiles": {
     "source": "e5ffe3ccb145941a",
     "text": "OBS wird zum Anwenden der Dateien geschlossen"
@@ -11433,6 +11477,10 @@
   "update.downloadingReplaykitUpdate": {
     "source": "1ebef3560cf4b218",
     "text": "ReplayKit-Update wird heruntergeladen"
+  },
+  "update.githubAnsweredWithError": {
+    "source": "cca166664f451d9f",
+    "text": "GitHub hat mit Fehler {status} geantwortet."
   },
   "update.installAndUninstallInSettingsAdvanced": {
     "source": "71a369ad24541ef7",
@@ -11477,18 +11525,6 @@
   "update.latestReleaseIsMissingFile": {
     "source": "b5458347e05a8f44",
     "text": "In der neuesten Version fehlt {file}."
-  },
-  "update.versionIsNotValid": {
-    "source": "386a71c8032dcb74",
-    "text": "{version} ist keine gültige Versionsnummer."
-  },
-  "update.githubAnsweredWithError": {
-    "source": "cca166664f451d9f",
-    "text": "GitHub hat mit Fehler {status} geantwortet."
-  },
-  "update.checksumFileHasNoHashFor": {
-    "source": "f87af48e9b6461c4",
-    "text": "{checksums} enthält keinen Hashwert für {file}."
   },
   "update.missingUninstallConfirmation": {
     "source": "ef570a14262e0cc3",
@@ -11690,6 +11726,10 @@
     "source": "466d838f077cf823",
     "text": "Download wird überprüft"
   },
+  "update.versionIsNotValid": {
+    "source": "386a71c8032dcb74",
+    "text": "{version} ist keine gültige Versionsnummer."
+  },
   "update.versionVersionIsTheLatest": {
     "source": "488a2b5b6fd259e3",
     "text": "Version {version} ist aktuell."
@@ -11817,85 +11857,5 @@
   "wizard.welcomeToObsReplaykit": {
     "source": "3380809f0ee49121",
     "text": "Willkommen bei OBS ReplayKit"
-  },
-  "common.textBackgroundColor": {
-    "source": "5957df3e840c5bb7",
-    "text": "Hintergrundfarbe des Texts"
-  },
-  "settings.shareCardTextColorHex": {
-    "source": "b4174234fc238477",
-    "text": "Textfarbe Hex"
-  },
-  "settings.shareCardTextBackgroundHex": {
-    "source": "f0e584b8d92dadb7",
-    "text": "Hintergrundfarbe des Texts Hex"
-  },
-  "capture.gameOutOfFocus": {
-    "source": "b6c1a20901e645b8",
-    "text": "Spiel nicht im Fokus"
-  },
-  "settings.autoGameListOutOfFocusNote": {
-    "source": "52d1f268bc9b1e5f",
-    "text": "Zeigt ein unscharfes Bild des Spiels statt deines Desktops, wenn du das Fenster wechselst."
-  },
-  "settings.autoGameListNote": {
-    "source": "190ca5cc285e21db",
-    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spiel bleiben, sobald es gefunden wird, auch wenn du das Fenster wechselst."
-  },
-  "settings.autoGameListNoteCard": {
-    "source": "92c7ddc61885a788",
-    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spielen das Spiel zeigen und ein unscharfes Bild davon, wenn du das Fenster wechselst."
-  },
-  "settings.autoGameListNoteSwitch": {
-    "source": "6c65782093296da7",
-    "text": "Füge hier Spiele hinzu, damit deine Clips und deine Bildschirmfreigabe beim Spielen zum Spiel wechseln, auch im Fenstermodus."
-  },
-  "capture.videoUnavailable": {
-    "source": "1371e9f5bfce72a0",
-    "text": "Video nicht verfügbar"
-  },
-  "settings.autoGameListIsFull": {
-    "source": "ddf3dca3007a5da5",
-    "text": "Die Auto-Spieleliste kann keine weiteren Spiele aufnehmen."
-  },
-  "settings.inputOverlayFilesAreMissing": {
-    "source": "f76497d96b92ec86",
-    "text": "Die Dateien des Eingabe-Overlays fehlen in der ReplayKit-Installation."
-  },
-  "settings.layoutNumbers": {
-    "source": "82d69e39ea8b19f2",
-    "text": "WASD Zahlen"
-  },
-  "settings.layoutNumbersSmall": {
-    "source": "115360a295aeb980",
-    "text": "WASD Zahlen Klein"
-  },
-  "settings.layoutValorant": {
-    "source": "61e48fdf41886315",
-    "text": "Valorant"
-  },
-  "settings.layoutValorantSmall": {
-    "source": "e9eb2c49ccefcf63",
-    "text": "Valorant Klein"
-  },
-  "settings.layoutWasd": {
-    "source": "cfa35cc99d6ca28e",
-    "text": "WASD"
-  },
-  "settings.layoutWasdFull": {
-    "source": "5b0310ddfc2f0cb4",
-    "text": "WASD Voll"
-  },
-  "settings.settingMustBeBetween": {
-    "source": "5e65408ec63e27b6",
-    "text": "Die Einstellung {name} muss zwischen {min} und {max} liegen."
-  },
-  "settings.settingValueNotValid": {
-    "source": "8b8b4a3ed49f1cb2",
-    "text": "Der Wert der Einstellung {name} ist ungültig."
-  },
-  "settings.showGameOutOfFocus": {
-    "source": "abd2f59f183da4cd",
-    "text": "„Spiel nicht im Fokus“ anzeigen"
   }
 }

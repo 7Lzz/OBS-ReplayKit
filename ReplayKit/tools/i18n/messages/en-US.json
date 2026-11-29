@@ -51,6 +51,10 @@
     "context": "Text in a dialog in OBS.",
     "text": "Force re-login to Streamable?"
   },
+  "capture.gameOutOfFocus": {
+    "context": "Drawn large on the recording, the clips and the Discord stream, over the last game picture blurred and dimmed, while a game from the Auto Game List is open but another window is in front of it or it is minimized.",
+    "text": "Game Out of Focus"
+  },
   "capture.graphicsDeviceLost": {
     "context": "Windows tray notification when OBS loses its Direct3D graphics device.",
     "text": "OBS lost access to the graphics device. Video capture is interrupted."
@@ -90,6 +94,10 @@
   "capture.thisWillCloseObsAnyActive": {
     "context": "Text in a dialog in OBS.",
     "text": "This will close OBS. Any active recording or stream will be stopped. Continue?"
+  },
+  "capture.videoUnavailable": {
+    "context": "Smaller line under 'Game Out of Focus' on the recording, the clips and the Discord stream, while a game from the Auto Game List is open but not in focus.",
+    "text": "Video Unavailable"
   },
   "clips.aBufferedPieceCouldNotBe": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
@@ -210,6 +218,10 @@
   "clips.changeGame": {
     "context": "Screen reader label in the game picker of the clips library.",
     "text": "Change game"
+  },
+  "clips.chooseGameForMix": {
+    "context": "Instruction shown while the game picker is adding an assignment to the current clip's mix.",
+    "text": "Choose a game to add to this clip."
   },
   "clips.clickAgainToDeleteEverythingHere": {
     "context": "Tooltip in the deleted history of the clips library.",
@@ -351,10 +363,6 @@
     "context": "Error in the clips library, sent by the background helper.",
     "text": "Compression ended without a result."
   },
-  "clips.compressFailedError": {
-    "context": "Error in the clips library, sent by the background helper. Keep {error} as written; it is the reason, often in English.",
-    "text": "Compress failed: {error}"
-  },
   "clips.compressSelected": {
     "context": "Text in the clips library.",
     "text": "Compress selected"
@@ -396,12 +404,8 @@
     "text": "Confirm move to trash ({count})"
   },
   "clips.confirmStreamableDelete": {
-    "text": "Click again to permanently delete from Streamable",
-    "context": "Second-click confirmation tooltip and accessibility label on the Streamable delete menu item."
-  },
-  "clips.chooseGameForMix": {
-    "context": "Instruction shown while the game picker is adding an assignment to the current clip's mix.",
-    "text": "Choose a game to add to this clip."
+    "context": "Second-click confirmation tooltip and accessibility label on the Streamable delete menu item.",
+    "text": "Click again to permanently delete from Streamable"
   },
   "clips.containsGames": {
     "context": "Text in the game picker of the clips library. Keep {games} as written.",
@@ -548,8 +552,8 @@
     "text": "Delete for good"
   },
   "clips.deleteFromStreamable": {
-    "text": "Delete from Streamable",
-    "context": "Clip menu action that deletes the upload from the signed-in Streamable account."
+    "context": "Clip menu action that deletes the upload from the signed-in Streamable account.",
+    "text": "Delete from Streamable"
   },
   "clips.deleteGif": {
     "context": "Text in the screenshots and GIFs section of the clips library. Also used in the clips library.",
@@ -576,8 +580,8 @@
     "text": "Deleted for good soon"
   },
   "clips.deletedFromStreamable": {
-    "text": "Upload deleted from Streamable",
-    "context": "Success toast after deleting the uploaded video and clearing its local link."
+    "context": "Success toast after deleting the uploaded video and clearing its local link.",
+    "text": "Upload deleted from Streamable"
   },
   "clips.deletedHistoryCount": {
     "context": "Text in the deleted history of the clips library. Keep {count} as written.",
@@ -591,6 +595,10 @@
     "context": "Notice in the clips library while selected clips are deleted, counting the clip being deleted. Keep {done}, {total} as written.",
     "text": "Deleting {done} / {total}"
   },
+  "clips.deletingDraft": {
+    "context": "Status shown while Clips waits for a draft deletion to finish.",
+    "text": "Deleting draft..."
+  },
   "clips.deselectClip": {
     "context": "Tooltip in the clips library.",
     "text": "Deselect clip"
@@ -598,10 +606,6 @@
   "clips.desktop": {
     "context": "Text in a ReplayKit window, sent by the background helper. Also used in the game picker of the clips library.",
     "text": "Desktop"
-  },
-  "clips.deletingDraft": {
-    "context": "Status shown while Clips waits for a draft deletion to finish.",
-    "text": "Deleting draft..."
   },
   "clips.draftDeleted": {
     "context": "Short notice that pops up in the clips library.",
@@ -619,10 +623,6 @@
     "context": "Tooltip in the clips library.",
     "text": "Drag to resize cards, double-click to reset"
   },
-  "clips.duplicatingClip": {
-    "context": "Status shown while Clips is copying a clip on disk.",
-    "text": "Duplicating clip..."
-  },
   "clips.duplicateFailedError": {
     "context": "Short notice that pops up in the clips library. Keep {error} as written.",
     "text": "Duplicate failed: {error}"
@@ -634,6 +634,10 @@
   "clips.duplicatedName": {
     "context": "Short notice that pops up in the clips library. Keep {name} as written.",
     "text": "Duplicated {name}"
+  },
+  "clips.duplicatingClip": {
+    "context": "Status shown while Clips is copying a clip on disk.",
+    "text": "Duplicating clip..."
   },
   "clips.eachClipSOriginalFileWill": {
     "context": "Text in the clips library.",
@@ -807,13 +811,13 @@
     "context": "Error message in the game picker of the clips library.",
     "text": "Game could not be changed."
   },
-  "clips.gameMix": {
-    "context": "Expandable game picker heading where users see or create a clip's mix of game labels.",
-    "text": "Game mix"
-  },
   "clips.gameDetailsCouldNotBeRead": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Game details could not be read or updated."
+  },
+  "clips.gameMix": {
+    "context": "Expandable game picker heading where users see or create a clip's mix of game labels.",
+    "text": "Game mix"
   },
   "clips.gamePlace": {
     "context": "Text in the game picker of the clips library. Keep {game}, {place} as written.",
@@ -1079,10 +1083,6 @@
     "context": "Label in the clips library.",
     "text": "Move to trash"
   },
-  "clips.permanentlyDelete": {
-    "context": "Action in the clips library that permanently deletes a clip, screenshot, or GIF without moving it to the trash.",
-    "text": "Permanently delete"
-  },
   "clips.moved1SelectedClipToThe": {
     "context": "Text in the clips library.",
     "text": "Moved 1 selected clip to the trash."
@@ -1290,6 +1290,10 @@
   "clips.pause": {
     "context": "Tooltip in the deleted history of the clips library. Also used in the clips library.",
     "text": "Pause"
+  },
+  "clips.permanentlyDelete": {
+    "context": "Action in the clips library that permanently deletes a clip, screenshot, or GIF without moving it to the trash.",
+    "text": "Permanently delete"
   },
   "clips.pickUpYourUnsavedEdits": {
     "context": "Tooltip in the clips library.",
@@ -1631,16 +1635,12 @@
     "text": "The Streamable status check timed out after 30 minutes."
   },
   "clips.streamableDeleteFailed": {
-    "text": "Could not delete the upload. Check that the signed-in Streamable account owns it.",
-    "context": "Error after Streamable fails or refuses to confirm deletion."
-  },
-  "clips.streamableDeletedLinkRemains": {
-    "text": "Streamable deleted the upload, but ReplayKit could not clear its link.",
-    "context": "Partial success after Streamable confirms deletion and a local database write fails."
+    "context": "Error after Streamable fails or refuses to confirm deletion.",
+    "text": "Could not delete the upload. Check that the signed-in Streamable account owns it."
   },
   "clips.streamableLinkChanged": {
-    "text": "The Streamable link changed or is no longer available.",
-    "context": "Error when the clip no longer has the same upload link that the user confirmed."
+    "context": "Error when the clip no longer has the same upload link that the user confirmed.",
+    "text": "The Streamable link changed or is no longer available."
   },
   "clips.thatCouldNotBeDone": {
     "context": "Error message in the deleted history of the clips library.",
@@ -2191,6 +2191,10 @@
     "context": "Text in a ReplayKit window, sent by the background helper.",
     "text": "Images"
   },
+  "common.imagesAndVideos": {
+    "context": "Name of a file type filter in a Windows file picker that lists both images and videos.",
+    "text": "Images and videos"
+  },
   "common.increaseClipLength": {
     "context": "Screen reader label in Settings > Output > Recording. Also used in the first-run setup wizard.",
     "text": "Increase clip length"
@@ -2522,6 +2526,10 @@
   "common.text": {
     "context": "Text in Settings > Appearance. Also used in the Settings window, the tools panel of the clip editor (subtitles, elements, audio).",
     "text": "Text"
+  },
+  "common.textBackgroundColor": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the colour of the box behind the card text, shown over an own image or video; its colour picker also sets how see-through the box is.",
+    "text": "Text background color"
   },
   "common.textColor": {
     "context": "Screen reader label in Settings > Appearance. Also used in the Settings window, the tools panel of the clip editor (subtitles, elements, audio), and Settings > Screenshare for the text of the card Discord viewers see while OBS is away.",
@@ -4959,13 +4967,13 @@
     "context": "Text in the look and effects panel of the clip editor. Also used in the timeline of the clip editor, the tools panel of the clip editor (subtitles, elements, audio).",
     "text": "Subtitle"
   },
-  "editor.subtitleSizeAndRotation": {
-    "context": "Small label under a subtitle on the video editor preview while it shows its handles: its text size in pixels of a 1080p picture and its rotation in degrees. Keep {size} and {rotation} as written.",
-    "text": "{size} px · {rotation}°"
-  },
   "editor.subtitlePresets": {
     "context": "Title in the look and effects panel of the clip editor.",
     "text": "Subtitle presets"
+  },
+  "editor.subtitleSizeAndRotation": {
+    "context": "Small label under a subtitle on the video editor preview while it shows its handles: its text size in pixels of a 1080p picture and its rotation in degrees. Keep {size} and {rotation} as written.",
+    "text": "{size} px · {rotation}°"
   },
   "editor.subtitles": {
     "context": "Title in the timeline of the clip editor. Also used in the tools panel of the clip editor (subtitles, elements, audio).",
@@ -5699,21 +5707,9 @@
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Input sensitivity must be a number."
   },
-  "helper.invalidHelperHost": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "Invalid helper host."
-  },
-  "helper.invalidHostCommandLine": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "Invalid host command line."
-  },
   "helper.logFolderNotFound": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Log folder not found"
-  },
-  "helper.missingHelperRole": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "Missing helper role."
   },
   "helper.noiseSuppressionMustBe0Or": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
@@ -5722,6 +5718,10 @@
   "helper.obsCouldNotCloseSafely": {
     "context": "Title of a notification or popup in a ReplayKit window, sent by the background helper.",
     "text": "OBS could not close safely"
+  },
+  "helper.obsDidNotAnswer": {
+    "context": "Message the helper shows when an action fails because OBS did not answer a request in time, sent by the background helper.",
+    "text": "OBS did not answer in time."
   },
   "helper.obsDidNotCloseSafelyReplaykit": {
     "context": "Text in a ReplayKit window, sent by the background helper.",
@@ -5739,10 +5739,6 @@
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "OBS is closing."
   },
-  "helper.obsDidNotAnswer": {
-    "context": "Message the helper shows when an action fails because OBS did not answer a request in time, sent by the background helper.",
-    "text": "OBS did not answer in time."
-  },
   "helper.obsIsRestarting": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "OBS is restarting."
@@ -5754,10 +5750,6 @@
   "helper.operationAlreadyCompleted": {
     "context": "Error message in a ReplayKit window, sent by the background helper.",
     "text": "Operation already completed."
-  },
-  "helper.operationAlreadyStarted": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "Operation already started."
   },
   "helper.playbackMustBe0Or1": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
@@ -6095,10 +6087,6 @@
     "context": "Projector bar toggle while the preview is locked. Describes the state.",
     "text": "Locked"
   },
-  "screenshare.couldNotInspectObsStreamAudio": {
-    "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written.",
-    "text": "Could not inspect OBS Stream Audio playback endpoint: {error}"
-  },
   "screenshare.couldNotReadMonitorWorkAreas": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written.",
     "text": "Could not read monitor work areas: {error}"
@@ -6106,6 +6094,10 @@
   "screenshare.couldNotResolveAValidProjector": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Could not resolve a valid projector window size."
+  },
+  "screenshare.coverDefaultText": {
+    "context": "The text of the card Discord viewers see while OBS is closed or restarting, drawn large on the stream; also the text the card text field starts with.",
+    "text": "Be right back"
   },
   "screenshare.discordProjectorIsNotTheActive": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
@@ -6135,73 +6127,6 @@
     "context": "Text in a ReplayKit window, sent by the background helper.",
     "text": "OBS projector window was moved, but Windows rejected the taskbar-hide request."
   },
-  "screenshare.theShareWindowIsMissing": {
-    "context": "Error shown when Screenshare cannot start its share window, sent by the background helper. {path} is the file path of the missing program.",
-    "text": "The Screenshare window program is missing ({path}). Run the ReplayKit installer again."
-  },
-  "screenshare.theShareWindowCouldNotStart": {
-    "context": "Error shown when Screenshare cannot start its share window, sent by the background helper.",
-    "text": "The Screenshare window could not be started. Turn Screenshare off and on again, and check the ReplayKit logs if it keeps failing."
-  },
-  "screenshare.theShareWindowDidNotClose": {
-    "context": "Error shown when turning Screenshare off could not close its share window, sent by the background helper.",
-    "text": "The Screenshare window did not close, even after it was told to end."
-  },
-  "screenshare.theShareWindowSideIsNotValid": {
-    "context": "Error shown when Screenshare cannot place its share window because the saved side of the screen is not one it knows, sent by the background helper.",
-    "text": "The side of the screen the Screenshare window is placed on is not valid."
-  },
-  "screenshare.theCardVideoChoiceIsDamaged": {
-    "context": "Error shown in Settings when the file that remembers the video picked for the Screenshare card is damaged, sent by the background helper.",
-    "text": "The choice of card video is damaged. Pick the video again."
-  },
-  "screenshare.theShareWindowDidNotAnswer": {
-    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper.",
-    "text": "The Screenshare window did not answer."
-  },
-  "screenshare.theShareWindowIsNotRunning": {
-    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper.",
-    "text": "The Screenshare window is not running."
-  },
-  "screenshare.theConnectionToTheShareWindowFailed": {
-    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper. {error} is the reason Windows gave. Keep {error} as written.",
-    "text": "The connection to the Screenshare window failed: {error}"
-  },
-  "screenshare.coverDefaultText": {
-    "context": "The text of the card Discord viewers see while OBS is closed or restarting, drawn large on the stream; also the text the card text field starts with.",
-    "text": "Be right back"
-  },
-  "screenshare.theImageCouldNotBeUsed": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "That image could not be used. Pick a PNG, JPG, BMP or GIF file."
-  },
-  "screenshare.theSoundNeedsFfmpeg": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "A sound needs ffmpeg, which isn't installed yet. Run the ReplayKit installer again."
-  },
-  "screenshare.theVideoIsTooLong": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting. {count} is the longest allowed length of the video in seconds.",
-    "text": {
-      "one": "That video is longer than {count} second. Pick a shorter one.",
-      "other": "That video is longer than {count} seconds. Pick a shorter one."
-    }
-  },
-  "screenshare.theVideoCouldNotBeUsed": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "That video could not be used. Pick another video file."
-  },
-  "screenshare.theVideoNeedsFfmpeg": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "A video needs ffmpeg, which isn't installed yet. Run the ReplayKit installer again."
-  },
-  "screenshare.theSoundCouldNotBeUsed": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "That sound could not be used. Pick another audio file."
-  },
-  "screenshare.turnOnSharePreviewFirst": {
-    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "Turn on Screenshare first."
-  },
   "screenshare.obsStreamAudioPlaybackEndpointIs": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "OBS Stream Audio playback endpoint is not active. Install or enable VB-Audio Cable, then re-run Screenshare."
@@ -6222,6 +6147,18 @@
     "context": "Error message in a ReplayKit window, sent by the background helper.",
     "text": "Screenshare enabled must be a JSON boolean."
   },
+  "screenshare.theCardVideoChoiceIsDamaged": {
+    "context": "Error shown in Settings when the file that remembers the video picked for the Screenshare card is damaged, sent by the background helper.",
+    "text": "The choice of card video is damaged. Pick the video again."
+  },
+  "screenshare.theConnectionToTheShareWindowFailed": {
+    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper. {error} is the reason Windows gave. Keep {error} as written.",
+    "text": "The connection to the Screenshare window failed: {error}"
+  },
+  "screenshare.theImageCouldNotBeUsed": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "That image could not be used. Pick a PNG, JPG, BMP or GIF file."
+  },
   "screenshare.theObsProjectorWindowChangeDid": {
     "context": "Text in a ReplayKit window, sent by the background helper.",
     "text": "The OBS projector window change did not finish with a valid sharing window."
@@ -6229,6 +6166,57 @@
   "screenshare.thePreviousProjectorWindowChangeIs": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "The previous projector window change is still finishing."
+  },
+  "screenshare.theShareWindowCouldNotStart": {
+    "context": "Error shown when Screenshare cannot start its share window, sent by the background helper.",
+    "text": "The Screenshare window could not be started. Turn Screenshare off and on again, and check the ReplayKit logs if it keeps failing."
+  },
+  "screenshare.theShareWindowDidNotAnswer": {
+    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper.",
+    "text": "The Screenshare window did not answer."
+  },
+  "screenshare.theShareWindowDidNotClose": {
+    "context": "Error shown when turning Screenshare off could not close its share window, sent by the background helper.",
+    "text": "The Screenshare window did not close, even after it was told to end."
+  },
+  "screenshare.theShareWindowIsMissing": {
+    "context": "Error shown when Screenshare cannot start its share window, sent by the background helper. {path} is the file path of the missing program.",
+    "text": "The Screenshare window program is missing ({path}). Run the ReplayKit installer again."
+  },
+  "screenshare.theShareWindowIsNotRunning": {
+    "context": "Error shown in Settings when Screenshare cannot reach its share window, sent by the background helper.",
+    "text": "The Screenshare window is not running."
+  },
+  "screenshare.theShareWindowSideIsNotValid": {
+    "context": "Error shown when Screenshare cannot place its share window because the saved side of the screen is not one it knows, sent by the background helper.",
+    "text": "The side of the screen the Screenshare window is placed on is not valid."
+  },
+  "screenshare.theSoundCouldNotBeUsed": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "That sound could not be used. Pick another audio file."
+  },
+  "screenshare.theSoundNeedsFfmpeg": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "A sound needs ffmpeg, which isn't installed yet. Run the ReplayKit installer again."
+  },
+  "screenshare.theVideoCouldNotBeUsed": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "That video could not be used. Pick another video file."
+  },
+  "screenshare.theVideoIsTooLong": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting. {count} is the longest allowed length of the video in seconds.",
+    "text": {
+      "one": "That video is longer than {count} second. Pick a shorter one.",
+      "other": "That video is longer than {count} seconds. Pick a shorter one."
+    }
+  },
+  "screenshare.theVideoNeedsFfmpeg": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "A video needs ffmpeg, which isn't installed yet. Run the ReplayKit installer again."
+  },
+  "screenshare.turnOnSharePreviewFirst": {
+    "context": "Text in a ReplayKit window, sent by the background helper, about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "Turn on Screenshare first."
   },
   "settings.aGradientCanHaveAtMost": {
     "context": "Status line in Settings > Appearance. Also used in the Settings window. Keep {count} as written.",
@@ -6354,6 +6342,26 @@
     "context": "Name of a setting in Settings > Screenshare > Discord Screenshare.",
     "text": "Auto Game List"
   },
+  "settings.autoGameListIsFull": {
+    "context": "Error message on the Screenshare page of ReplayKit Settings, sent by the background helper when one more game is added to the Auto Game List than it can hold.",
+    "text": "The Auto Game List cannot hold more games."
+  },
+  "settings.autoGameListNote": {
+    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds.",
+    "text": "Add games here so your clips and screenshare stay focused on the game whenever it's found, even when you tab out."
+  },
+  "settings.autoGameListNoteCard": {
+    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds. Shown while Show Game Out of Focus is on.",
+    "text": "Add games here so your clips and screenshare show the game while you play, and a blurred picture of it when you tab out."
+  },
+  "settings.autoGameListNoteSwitch": {
+    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds. Shown while Keep Game Focus and Show Game Out of Focus are both off.",
+    "text": "Add games here so your clips and screenshare switch to the game while you play it, even in windowed mode."
+  },
+  "settings.autoGameListOutOfFocusNote": {
+    "context": "Note of the Show Game Out of Focus switch under the Auto Game List in Settings > Screenshare > Discord Screenshare.",
+    "text": "Shows a blurred picture of the game when you tab out, instead of your desktop."
+  },
   "settings.automaticStartup": {
     "context": "Screen reader label in Settings > Windows OS > Startup. Also used in the Settings window.",
     "text": "Automatic startup"
@@ -6377,6 +6385,18 @@
   "settings.baseColors": {
     "context": "Text in Settings > Appearance. Also used in the Settings window.",
     "text": "Base colors"
+  },
+  "settings.beRightBackSound": {
+    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting.",
+    "text": "Be Right Back Sound"
+  },
+  "settings.beRightBackSoundVolume": {
+    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting. Accessible name of the number field.",
+    "text": "Be Right Back sound volume"
+  },
+  "settings.beRightBackSoundVolumeSlider": {
+    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting. Accessible name of the slider.",
+    "text": "Be Right Back sound volume slider"
   },
   "settings.blendPixelsForSmootherZoomedIn": {
     "context": "Label in the Settings window.",
@@ -6529,6 +6549,14 @@
   "settings.chooseImage": {
     "context": "Hover title in Settings > Appearance. Also used in the Settings window.",
     "text": "Choose image"
+  },
+  "settings.chooseImageOrVideo": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button that opens a file picker for an image, GIF or video file.",
+    "text": "Choose image or video"
+  },
+  "settings.chooseSound": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button that opens a file picker for an audio file.",
+    "text": "Choose sound"
   },
   "settings.chooseWhatTheCloseButtonDoes": {
     "context": "Description under a setting in Settings > Windows OS > While OBS runs.",
@@ -7198,26 +7226,6 @@
     "context": "Explanatory text in Settings > Overlay.",
     "text": "Drag to position"
   },
-  "settings.followWindowsLanguage": {
-    "context": "Choice in the OBS and ReplayKit language picker that follows the Windows display language.",
-    "text": "Follow Windows language"
-  },
-  "settings.keepsTheObsWindowAboveOther": {
-    "context": "Description under a setting in Settings > Windows OS > While OBS runs.",
-    "text": "Keeps the OBS window and the ReplayKit windows above other windows."
-  },
-  "settings.micSettingsReverted": {
-    "context": "Warning after trying to apply microphone settings to OBS.",
-    "text": "Microphone changes OBS could not apply were reverted."
-  },
-  "settings.monitoringDeviceNotConfirmed": {
-    "context": "Warning when the native OBS plugin did not confirm the new live monitoring device. Keep {device} as written.",
-    "text": "OBS did not confirm {device} as its live monitoring device."
-  },
-  "settings.resetOverlaySizeAndRotation": {
-    "context": "Tooltip of the reset button above the overlay preview in Settings > Overlay. It puts the overlay size and rotation back to their defaults; the preview is the only place they are set.",
-    "text": "Reset the size and rotation"
-  },
   "settings.editName": {
     "context": "Screen reader label in Settings > Appearance. Also used in the Settings window. Keep {name} as written.",
     "text": "Edit {name}"
@@ -7321,6 +7329,10 @@
   "settings.flipHorizontally": {
     "context": "Screen reader label in Settings > Overlay. Also used in the Settings window.",
     "text": "Flip horizontally"
+  },
+  "settings.followWindowsLanguage": {
+    "context": "Choice in the OBS and ReplayKit language picker that follows the Windows display language.",
+    "text": "Follow Windows language"
   },
   "settings.followsHowTheMouseItselfMoves": {
     "context": "Description under a setting in Settings > Overlay > Input Overlay.",
@@ -7490,6 +7502,10 @@
     "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper.",
     "text": "Input overlay assets are missing from the ReplayKit install, so OBS could not switch that overlay live."
   },
+  "settings.inputOverlayFilesAreMissing": {
+    "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper, when the keyboard or mouse picture of the input overlay is missing from the install.",
+    "text": "The input overlay files are missing from the ReplayKit install."
+  },
   "settings.inputOverlayIsOff": {
     "context": "Text in Settings > Overlay.",
     "text": "Input overlay is off"
@@ -7554,6 +7570,26 @@
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Invalid power configuration request."
   },
+  "settings.keepCard15m": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
+    "text": "15 minutes"
+  },
+  "settings.keepCard1h": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
+    "text": "1 hour"
+  },
+  "settings.keepCard5m": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
+    "text": "5 minutes"
+  },
+  "settings.keepCardAlways": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card stays until OBS starts again.",
+    "text": "Until OBS opens again"
+  },
+  "settings.keepCardOff": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card closes together with OBS.",
+    "text": "Close it with OBS"
+  },
   "settings.keepGameFocus": {
     "context": "Screen reader label in Settings > Screenshare > Discord Screenshare. Also used in the Settings window.",
     "text": "Keep Game Focus"
@@ -7561,6 +7597,14 @@
   "settings.keepPixelsCrispWhenZoomingIn": {
     "context": "Label in the Settings window.",
     "text": "Keep pixels crisp when zooming in to see small details."
+  },
+  "settings.keepTheCardAfterObsCloses": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how long the card stays.",
+    "text": "Keep the card after OBS closes"
+  },
+  "settings.keepTheCardNote": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "Restarts and updates always keep it. This is for when you close OBS or it crashes."
   },
   "settings.keepTheObsTrayIconPinned": {
     "context": "Screen reader label in Settings > Windows OS > While OBS runs. Also used in the Settings window.",
@@ -7573,6 +7617,10 @@
   "settings.keepsTheLastMomentsOfYour": {
     "context": "Description under a setting in Settings > Output > Clipping.",
     "text": "Keeps your last moments ready to save as a clip."
+  },
+  "settings.keepsTheObsWindowAboveOther": {
+    "context": "Description under a setting in Settings > Windows OS > While OBS runs.",
+    "text": "Keeps the OBS window and the ReplayKit windows above other windows."
   },
   "settings.keepsYourScreenAndPcAwake": {
     "context": "Description under a setting in Settings > Windows OS > While OBS runs.",
@@ -7630,25 +7678,49 @@
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper.",
     "text": "Only the keyboard."
   },
+  "settings.layoutNumbers": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Numbers means the number row is shown too.",
+    "text": "WASD Numbers"
+  },
   "settings.layoutNumbersBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
     "text": "WASD with 1 to 5, Tab, Alt, R, T, F, G, Z, X, C, V and B."
+  },
+  "settings.layoutNumbersSmall": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Numbers means the number row is shown too.",
+    "text": "WASD Numbers Small"
   },
   "settings.layoutNumbersSmallBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
     "text": "WASD with 1 to 4, Tab, Alt, R, Z, X and C."
   },
+  "settings.layoutValorant": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. Valorant is the name of a game, left as it is.",
+    "text": "Valorant"
+  },
   "settings.layoutValorantBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
     "text": "WASD with Tab, F, C and 4 for agent abilities."
+  },
+  "settings.layoutValorantSmall": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. Valorant is the name of a game, left as it is.",
+    "text": "Valorant Small"
   },
   "settings.layoutValorantSmallBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
     "text": "WASD with Tab and C, and a shorter Space."
   },
+  "settings.layoutWasd": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys and is usually left as it is.",
+    "text": "WASD"
+  },
   "settings.layoutWasdBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
     "text": "W, A, S and D with Q, E, Shift, Ctrl and Space."
+  },
+  "settings.layoutWasdFull": {
+    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Full means the whole keyboard.",
+    "text": "WASD Full"
   },
   "settings.layoutWasdFullBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper. Key names stay as written.",
@@ -7774,6 +7846,10 @@
     "context": "Note beside a microphone in the device list that is saved in the settings but not plugged in now. Lowercase, it follows the device name.",
     "text": "not connected"
   },
+  "settings.micSettingsReverted": {
+    "context": "Warning after trying to apply microphone settings to OBS.",
+    "text": "Microphone changes OBS could not apply were reverted."
+  },
   "settings.micTest": {
     "context": "Button label in the microphone settings.",
     "text": "Mic Test"
@@ -7837,6 +7913,10 @@
   "settings.monitorStateChangedButTheObs": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written.",
     "text": "monitor state changed, but the OBS mixer icon could not be refreshed: {error}"
+  },
+  "settings.monitoringDeviceNotConfirmed": {
+    "context": "Warning when the native OBS plugin did not confirm the new live monitoring device. Keep {device} as written.",
+    "text": "OBS did not confirm {device} as its live monitoring device."
   },
   "settings.motionBlurStrength": {
     "context": "Screen reader label in Settings > Overlay > Capture Effects.",
@@ -8390,6 +8470,10 @@
     "context": "Text in Settings > Account > Upload details.",
     "text": "Plan"
   },
+  "settings.playTheSoundOfTheVideo": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Checkbox: the picked video plays its own sound on the stream in place of the card sound.",
+    "text": "Play the sound of the video"
+  },
   "settings.playVideosWithoutExtraEdgeSmoothing": {
     "context": "Label in the Settings window.",
     "text": "Play videos without extra edge smoothing."
@@ -8433,6 +8517,10 @@
   "settings.powercfgTimedOut": {
     "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper.",
     "text": "powercfg timed out."
+  },
+  "settings.preparingTheBackground": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Status while ReplayKit converts the picked image, GIF or video.",
+    "text": "Preparing the background..."
   },
   "settings.presetBalancedBlurb": {
     "context": "Line under an option in a dropdown of the Settings window, sent by the background helper.",
@@ -8646,169 +8734,6 @@
     "context": "Button label in Settings > Screenshare > Discord Screenshare. Also used in the Settings window.",
     "text": "Repark"
   },
-  "settings.unknownSettingName": {
-    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting it does not have. {name} is the internal name of the setting, left as it is.",
-    "text": "The setting {name} is not known."
-  },
-  "settings.whileObsIsAway": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Box title.",
-    "text": "While OBS is away"
-  },
-  "settings.shareCardPreview": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the card preview image.",
-    "text": "Card preview"
-  },
-  "settings.shareCardPreviewNote": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "What Discord viewers see while OBS is closed, restarting or updating."
-  },
-  "settings.shareCardBackground": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice.",
-    "text": "Background"
-  },
-  "settings.shareCardBackgroundTheme": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the theme colour of ReplayKit as the card background.",
-    "text": "Theme color"
-  },
-  "settings.shareCardBackgroundMedia": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: an image, GIF or short video the user picks as the card background; a video or GIF plays on a loop.",
-    "text": "My own image or video"
-  },
-  "settings.shareCardMedia": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the button that picks the image or video.",
-    "text": "Image or video"
-  },
-  "settings.shareCardMediaNote": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Note under the image or video label; {count} is the longest allowed length of a video or animated GIF in seconds.",
-    "text": {
-      "one": "A video or GIF can be up to {count} second. It plays on a loop while the card shows.",
-      "other": "A video or GIF can be up to {count} seconds. It plays on a loop while the card shows."
-    }
-  },
-  "settings.chooseImageOrVideo": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button that opens a file picker for an image, GIF or video file.",
-    "text": "Choose image or video"
-  },
-  "settings.preparingTheBackground": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Status while ReplayKit converts the picked image, GIF or video.",
-    "text": "Preparing the background..."
-  },
-  "common.imagesAndVideos": {
-    "context": "Name of a file type filter in a Windows file picker that lists both images and videos.",
-    "text": "Images and videos"
-  },
-  "settings.shareCardBackgroundLastFrame": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the last picture of the stream, frozen and darkened, as the card background.",
-    "text": "Last game frame, dimmed"
-  },
-  "settings.shareCardImageFit": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how the image fills the card.",
-    "text": "Image fit"
-  },
-  "settings.shareCardVideoFit": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how the video fills the card.",
-    "text": "Video fit"
-  },
-  "settings.shareCardFitWhole": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the whole image shows, with bars where it does not fill the card.",
-    "text": "Show the whole image"
-  },
-  "settings.shareCardFitWholeVideo": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the whole video shows, with bars where it does not match the shape of the card.",
-    "text": "Show the whole video"
-  },
-  "settings.shareCardFitFill": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the image covers the whole card and its edges are cut off.",
-    "text": "Fill the card"
-  },
-  "settings.shareCardText": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the text field for the card text.",
-    "text": "Text"
-  },
-  "settings.playTheSoundOfTheVideo": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Checkbox: the picked video plays its own sound on the stream in place of the card sound.",
-    "text": "Play the sound of the video"
-  },
-  "settings.shareCardSound": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice.",
-    "text": "Sound"
-  },
-  "settings.shareCardSoundNote": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "Plays on the stream while the card shows. You don't hear it yourself."
-  },
-  "settings.shareCardSoundDefault": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the sound that comes with ReplayKit.",
-    "text": "Default sound"
-  },
-  "settings.shareCardSoundCustom": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: a sound file the user picks.",
-    "text": "My own sound"
-  },
-  "settings.shareCardSoundOff": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card plays no sound.",
-    "text": "No sound"
-  },
-  "settings.shareCardSoundFile": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the sound file buttons.",
-    "text": "Sound file"
-  },
-  "settings.chooseSound": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button that opens a file picker for an audio file.",
-    "text": "Choose sound"
-  },
-  "settings.beRightBackSound": {
-    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting.",
-    "text": "Be Right Back Sound"
-  },
-  "settings.beRightBackSoundVolume": {
-    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting. Accessible name of the number field.",
-    "text": "Be Right Back sound volume"
-  },
-  "settings.beRightBackSoundVolumeSlider": {
-    "context": "Name of a setting in Settings > Audio > Sounds: the volume of the sound the Screenshare \"be right back\" card plays to Discord viewers while OBS is closed or restarting. Accessible name of the slider.",
-    "text": "Be Right Back sound volume slider"
-  },
-  "settings.keepTheCardAfterObsCloses": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how long the card stays.",
-    "text": "Keep the card after OBS closes"
-  },
-  "settings.keepTheCardNote": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
-    "text": "Restarts and updates always keep it. This is for when you close OBS or it crashes."
-  },
-  "settings.keepCardOff": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card closes together with OBS.",
-    "text": "Close it with OBS"
-  },
-  "settings.keepCard5m": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
-    "text": "5 minutes"
-  },
-  "settings.keepCard15m": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
-    "text": "15 minutes"
-  },
-  "settings.keepCard1h": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice of a duration.",
-    "text": "1 hour"
-  },
-  "settings.keepCardAlways": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card stays until OBS starts again.",
-    "text": "Until OBS opens again"
-  },
-  "settings.tryTheCard": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the button that shows the card now.",
-    "text": "Try it"
-  },
-  "settings.showTheCardNow": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button.",
-    "text": "Show the card now"
-  },
-  "settings.shareCardShown": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Status after the button showed the card.",
-    "text": "The card shows on the stream for 10 seconds."
-  },
   "settings.reparkingProjector": {
     "context": "Text in the Settings window.",
     "text": "Reparking projector..."
@@ -8844,6 +8769,10 @@
   "settings.replaykitSettingsWereReset": {
     "context": "Title of a notification or popup in a ReplayKit window, sent by the background helper.",
     "text": "ReplayKit settings were reset"
+  },
+  "settings.resetOverlaySizeAndRotation": {
+    "context": "Tooltip of the reset button above the overlay preview in Settings > Overlay. It puts the overlay size and rotation back to their defaults; the preview is the only place they are set.",
+    "text": "Reset the size and rotation"
   },
   "settings.resetSignIn": {
     "context": "Button label in Settings > Account > Streamable account.",
@@ -8941,6 +8870,14 @@
     "context": "Text in the Settings window.",
     "text": "Set shortcuts for saving clips, recording, and opening your library."
   },
+  "settings.settingMustBeBetween": {
+    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting. {name} is the internal name of the setting, left as it is. Keep {min} and {max} as written.",
+    "text": "The setting {name} must be between {min} and {max}."
+  },
+  "settings.settingValueNotValid": {
+    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting. {name} is the internal name of the setting, left as it is.",
+    "text": "The value of the setting {name} is not valid."
+  },
   "settings.settingsChanged": {
     "context": "Status line in the Settings window.",
     "text": "Settings changed"
@@ -9001,6 +8938,101 @@
     "context": "Error in Settings when the setup file for Install and Uninstall is repaired, sent by the background helper.",
     "text": "The setup file is still not usable after downloading it again."
   },
+  "settings.shareCardBackground": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice.",
+    "text": "Background"
+  },
+  "settings.shareCardBackgroundLastFrame": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the last picture of the stream, frozen and darkened, as the card background.",
+    "text": "Last game frame, dimmed"
+  },
+  "settings.shareCardBackgroundMedia": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: an image, GIF or short video the user picks as the card background; a video or GIF plays on a loop.",
+    "text": "My own image or video"
+  },
+  "settings.shareCardBackgroundTheme": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the theme colour of ReplayKit as the card background.",
+    "text": "Theme color"
+  },
+  "settings.shareCardFitFill": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the image covers the whole card and its edges are cut off.",
+    "text": "Fill the card"
+  },
+  "settings.shareCardFitWhole": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the whole image shows, with bars where it does not fill the card.",
+    "text": "Show the whole image"
+  },
+  "settings.shareCardFitWholeVideo": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the whole video shows, with bars where it does not match the shape of the card.",
+    "text": "Show the whole video"
+  },
+  "settings.shareCardImageFit": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how the image fills the card.",
+    "text": "Image fit"
+  },
+  "settings.shareCardMedia": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the button that picks the image or video.",
+    "text": "Image or video"
+  },
+  "settings.shareCardMediaNote": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Note under the image or video label; {count} is the longest allowed length of a video or animated GIF in seconds.",
+    "text": {
+      "one": "A video or GIF can be up to {count} second. It plays on a loop while the card shows.",
+      "other": "A video or GIF can be up to {count} seconds. It plays on a loop while the card shows."
+    }
+  },
+  "settings.shareCardPreview": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the card preview image.",
+    "text": "Card preview"
+  },
+  "settings.shareCardPreviewNote": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "What Discord viewers see while OBS is closed, restarting or updating."
+  },
+  "settings.shareCardShown": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Status after the button showed the card.",
+    "text": "The card shows on the stream for 10 seconds."
+  },
+  "settings.shareCardSound": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice.",
+    "text": "Sound"
+  },
+  "settings.shareCardSoundCustom": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: a sound file the user picks.",
+    "text": "My own sound"
+  },
+  "settings.shareCardSoundDefault": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the sound that comes with ReplayKit.",
+    "text": "Default sound"
+  },
+  "settings.shareCardSoundFile": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the sound file buttons.",
+    "text": "Sound file"
+  },
+  "settings.shareCardSoundNote": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting.",
+    "text": "Plays on the stream while the card shows. You don't hear it yourself."
+  },
+  "settings.shareCardSoundOff": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Choice: the card plays no sound.",
+    "text": "No sound"
+  },
+  "settings.shareCardText": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the text field for the card text.",
+    "text": "Text"
+  },
+  "settings.shareCardTextBackgroundHex": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Screen reader label of the hex field of the colour of the box behind the card text.",
+    "text": "Text background color hex"
+  },
+  "settings.shareCardTextColorHex": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Screen reader label of the hex field of the card text colour.",
+    "text": "Text color hex"
+  },
+  "settings.shareCardVideoFit": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of a choice of how the video fills the card.",
+    "text": "Video fit"
+  },
   "settings.sharePreviewAudio": {
     "context": "Heading in Settings > Screenshare.",
     "text": "Screenshare audio"
@@ -9037,6 +9069,10 @@
     "context": "Screen reader label in Settings > Advanced > General. Also used in the Settings window.",
     "text": "Show codec tags on clips"
   },
+  "settings.showGameOutOfFocus": {
+    "context": "Switch in Settings > Screenshare > Discord Screenshare, under the Auto Game List. 'Game Out of Focus' is the card the stream and clips show, translated the way that card is.",
+    "text": "Show Game Out of Focus"
+  },
   "settings.showProjector": {
     "context": "Button label in Settings > Screenshare > Discord Screenshare. Also used in the Settings window.",
     "text": "Show Projector"
@@ -9048,6 +9084,10 @@
   "settings.showRecordingStartedStoppedPopup": {
     "context": "Screen reader label in Settings > Notifications > Popups. Also used in the Settings window.",
     "text": "Show recording started/stopped popup"
+  },
+  "settings.showTheCardNow": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Button.",
+    "text": "Show the card now"
   },
   "settings.showTheObsProjectorAsA": {
     "context": "Text in the Settings window.",
@@ -9277,18 +9317,6 @@
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "The microphone test is not running."
   },
-  "settings.theNoiseSuppressionModelDidNot": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "The noise suppression model did not parse cleanly."
-  },
-  "settings.theNoiseSuppressionModelIsMissing": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "The noise suppression model is missing from this build."
-  },
-  "settings.theNoiseSuppressionModelIsThe": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "The noise suppression model is the wrong size."
-  },
   "settings.thePlanUsedForNewUploads": {
     "context": "Explanatory text in Settings > Account > Upload details.",
     "text": "The plan used for new uploads."
@@ -9361,6 +9389,10 @@
     "context": "Heading in Settings > Video Editor.",
     "text": "Trimming"
   },
+  "settings.tryTheCard": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the row with the button that shows the card now.",
+    "text": "Try it"
+  },
   "settings.turnThisOffIfYourTheme": {
     "context": "Description under a setting in Settings > Appearance. Also used in the Settings window.",
     "text": "Turn this off if your theme is light. It switches the icons, menus, and OBS's own controls between dark and light."
@@ -9396,6 +9428,10 @@
   "settings.uninstallStartedObsWillClose": {
     "context": "Status line in the Settings window.",
     "text": "Uninstall started. OBS will close."
+  },
+  "settings.unknownSettingName": {
+    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting it does not have. {name} is the internal name of the setting, left as it is.",
+    "text": "The setting {name} is not known."
   },
   "settings.unlimited": {
     "context": "Text in the Settings window.",
@@ -9513,6 +9549,10 @@
     "context": "Screen reader label in Settings > Appearance. Also used in the Settings window.",
     "text": "Which surface to give a gradient"
   },
+  "settings.whileObsIsAway": {
+    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Box title.",
+    "text": "While OBS is away"
+  },
   "settings.whileObsRuns": {
     "context": "Heading in Settings > Windows OS > Startup.",
     "text": "While OBS runs"
@@ -9573,6 +9613,62 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {file} is a file name.",
     "text": "{file} is missing from this setup."
   },
+  "setup.aPreparedObsConfigFileFailedItsCheck": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
+    "text": "A file prepared to restore the OBS settings failed its check: {path}"
+  },
+  "setup.aProcessHostPathEscapesIts": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
+    "text": "A process host path escapes its folder."
+  },
+  "setup.aReadOnlyHardLinkWasNotRemoved": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
+    "text": "A read-only file shares its attributes with another file through a hard link, so it was not removed."
+  },
+  "setup.aReplaykitFileChangedOutsideTheUpdate": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
+    "text": "A ReplayKit file changed outside the update: {path}"
+  },
+  "setup.aReplaykitFilePathEscapesItsFolder": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
+    "text": "A ReplayKit file path escapes its folder."
+  },
+  "setup.aReplaykitFilePathIsInvalid": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
+    "text": "A ReplayKit file path is invalid."
+  },
+  "setup.aStagedFileDoesNotMatchTheBundle": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
+    "text": "A ReplayKit file prepared for the update does not match the one in the setup: {path}"
+  },
+  "setup.addsDesktopAudioCapture": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds desktop audio capture."
+  },
+  "setup.addsObsToWindowsStartup": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds OBS to Windows startup."
+  },
+  "setup.addsTheDockAndClipsFiles": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds the dock and Clips files."
+  },
+  "setup.addsTheMotionBlurFilter": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds the motion blur filter."
+  },
+  "setup.addsTheReplaykitWindowNotificationsAnd": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds the ReplayKit window, notifications and tray menu."
+  },
+  "setup.addsTheWasdMouseOverlayPlugin": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Adds the WASD/mouse overlay plugin."
+  },
+  "setup.allowMonitorAndPcSleep": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Allow monitor and PC sleep"
+  },
   "setup.anArchiveEntryIsOutsideItsFolder": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
     "text": "An archive in this setup has a file that would land outside its folder: {path}"
@@ -9617,42 +9713,6 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
     "text": "An OBS process host file was changed outside ReplayKit: {path}"
   },
-  "setup.aPreparedObsConfigFileFailedItsCheck": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
-    "text": "A file prepared to restore the OBS settings failed its check: {path}"
-  },
-  "setup.aProcessHostPathEscapesIts": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "A process host path escapes its folder."
-  },
-  "setup.addsDesktopAudioCapture": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds desktop audio capture."
-  },
-  "setup.addsObsToWindowsStartup": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds OBS to Windows startup."
-  },
-  "setup.addsTheDockAndClipsFiles": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds the dock and Clips files."
-  },
-  "setup.addsTheMotionBlurFilter": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds the motion blur filter."
-  },
-  "setup.addsTheReplaykitWindowNotificationsAnd": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds the ReplayKit window, notifications and tray menu."
-  },
-  "setup.addsTheWasdMouseOverlayPlugin": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Adds the WASD/mouse overlay plugin."
-  },
-  "setup.allowMonitorAndPcSleep": {
-    "context": "Title or description of an installer step in the installer and uninstaller.",
-    "text": "Allow monitor and PC sleep"
-  },
   "setup.anotherReplaykitUpdateIsAlready": {
     "context": "Setup error when an installation change or OBS restart already holds the shared operation lock.",
     "text": "ReplayKit is already changing the OBS installation or restarting OBS."
@@ -9664,26 +9724,6 @@
   "setup.applyDefaultSettings": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Apply default settings"
-  },
-  "setup.aReadOnlyHardLinkWasNotRemoved": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "A read-only file shares its attributes with another file through a hard link, so it was not removed."
-  },
-  "setup.aReplaykitFileChangedOutsideTheUpdate": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
-    "text": "A ReplayKit file changed outside the update: {path}"
-  },
-  "setup.aReplaykitFilePathEscapesItsFolder": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "A ReplayKit file path escapes its folder."
-  },
-  "setup.aReplaykitFilePathIsInvalid": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "A ReplayKit file path is invalid."
-  },
-  "setup.aStagedFileDoesNotMatchTheBundle": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
-    "text": "A ReplayKit file prepared for the update does not match the one in the setup: {path}"
   },
   "setup.backUpCurrentObsSettings": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
@@ -9945,17 +9985,9 @@
     "context": "Text in the installer and uninstaller. Keep {message}, {path} as written.",
     "text": "{message}  (log: {path})"
   },
-  "setup.noProcessHostForObs": {
-    "context": "Reason a step of the installer stopped, shown in the installer window. Keep {version} as written; it is an OBS version.",
-    "text": "No shared process host is bundled for OBS {version}. Install a supported OBS version first."
-  },
-  "setup.theSteamCopyOfObsIsVersion": {
-    "context": "Reason an update stopped before anything was changed, shown in the update result and the installer window. Keep {installed} and {target} as written; they are OBS versions. obsproject.com is a website and stays as it is.",
-    "text": "The Steam copy of OBS is version {installed} and ReplayKit needs OBS {target}. Steam decides which version it runs, so install OBS {target} from obsproject.com instead."
-  },
-  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
-    "context": "Reason an update stopped before anything was changed, shown in the update result and the installer window. Keep {installed} and {target} as written; they are OBS versions. obsproject.com is a website and stays as it is.",
-    "text": "OBS {installed} is newer than OBS {target}, the version this ReplayKit supports. Install OBS {target} from obsproject.com, then run the ReplayKit installer again."
+  "setup.netFrameworkInstallFailed": {
+    "context": "Windows dialog shown when the Microsoft .NET Framework 4.8 installer could not be downloaded, was not signed by Microsoft or ended with an error. OK opens the Microsoft download page in the browser; use the label Windows gives the OK button in your language. Keep product names as written.",
+    "text": "Microsoft .NET Framework 4.8 could not be installed.\n\nChoose OK to open the Microsoft download page. Install .NET Framework 4.8 from there, restart the PC if its installer asks you to, then run this installer again."
   },
   "setup.netFrameworkInstallPrompt": {
     "context": "Windows dialog the installer shows first, before anything else, when Microsoft .NET Framework 4.8 is missing. OK downloads the .NET Framework 4.8 installer from Microsoft and opens it; use the label Windows gives the OK button in your language. Keep product names as written.",
@@ -9965,9 +9997,9 @@
     "context": "Windows dialog shown after the Microsoft .NET Framework 4.8 installer finished and asked for a restart of the PC. Keep product names as written.",
     "text": "Microsoft .NET Framework 4.8 is installed, and the PC needs a restart to finish it.\n\nRestart the PC, then run this installer again."
   },
-  "setup.netFrameworkInstallFailed": {
-    "context": "Windows dialog shown when the Microsoft .NET Framework 4.8 installer could not be downloaded, was not signed by Microsoft or ended with an error. OK opens the Microsoft download page in the browser; use the label Windows gives the OK button in your language. Keep product names as written.",
-    "text": "Microsoft .NET Framework 4.8 could not be installed.\n\nChoose OK to open the Microsoft download page. Install .NET Framework 4.8 from there, restart the PC if its installer asks you to, then run this installer again."
+  "setup.noProcessHostForObs": {
+    "context": "Reason a step of the installer stopped, shown in the installer window. Keep {version} as written; it is an OBS version.",
+    "text": "No shared process host is bundled for OBS {version}. Install a supported OBS version first."
   },
   "setup.obsConfigBackupsCannotFollowALink": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
@@ -9984,6 +10016,10 @@
   "setup.obsDidNotExitGracefully": {
     "context": "Setup error when OBS or a related process is still running after setup requested an ordinary close.",
     "text": "OBS or one of its processes is still running. Setup stopped."
+  },
+  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
+    "context": "Reason an update stopped before anything was changed, shown in the update result and the installer window. Keep {installed} and {target} as written; they are OBS versions. obsproject.com is a website and stays as it is.",
+    "text": "OBS {installed} is newer than OBS {target}, the version this ReplayKit supports. Install OBS {target} from obsproject.com, then run the ReplayKit installer again."
   },
   "setup.obsIsStartingBackUp": {
     "context": "Text in the installer window. Also used in the uninstall window.",
@@ -10460,6 +10496,10 @@
     "context": "Part of ReplayKit named in the update window when an update could not repair it; it fills {parts} of the message that lists what was not repaired.",
     "text": "the Share Preview window"
   },
+  "setup.theSteamCopyOfObsIsVersion": {
+    "context": "Reason an update stopped before anything was changed, shown in the update result and the installer window. Keep {installed} and {target} as written; they are OBS versions. obsproject.com is a website and stays as it is.",
+    "text": "The Steam copy of OBS is version {installed} and ReplayKit needs OBS {target}. Steam decides which version it runs, so install OBS {target} from obsproject.com instead."
+  },
   "setup.theStreamableSignInFolderIsALink": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "The Streamable sign-in folder is a link or junction, so it was left alone."
@@ -10584,13 +10624,13 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {name} is the name of a function in the dll.",
     "text": "WebView2Loader.dll has no {name} function."
   },
-  "setup.windowsProgramFilesWasNotFound": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "The Windows Program Files folder was not found."
-  },
   "setup.windowTitle": {
     "context": "Windows installer caption.",
     "text": "OBS ReplayKit Setup"
+  },
+  "setup.windowsProgramFilesWasNotFound": {
+    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
+    "text": "The Windows Program Files folder was not found."
   },
   "setup.wipeObsReplaykitConfig": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
@@ -11403,6 +11443,10 @@
     "context": "Text in the update prompt.",
     "text": "Checking for updates..."
   },
+  "update.checksumFileHasNoHashFor": {
+    "context": "Error message in a ReplayKit window, sent by the background helper. {checksums} and {file} are file names of the release. Keep {checksums}, {file} as written.",
+    "text": "{checksums} has no hash for {file}."
+  },
   "update.closingObsToApplyFiles": {
     "context": "Status line in the update prompt.",
     "text": "Closing OBS to apply files"
@@ -11434,6 +11478,10 @@
   "update.downloadingReplaykitUpdate": {
     "context": "Status line in the update prompt.",
     "text": "Downloading ReplayKit update"
+  },
+  "update.githubAnsweredWithError": {
+    "context": "Error shown when checking for or downloading a ReplayKit update fails, sent by the background helper. {status} is an HTTP status number such as 403. Keep {status} as written.",
+    "text": "GitHub answered with error {status}."
   },
   "update.installAndUninstallInSettingsAdvanced": {
     "context": "Title of a notification or popup in a ReplayKit window, sent by the background helper.",
@@ -11478,18 +11526,6 @@
   "update.latestReleaseIsMissingFile": {
     "context": "Error message in a ReplayKit window, sent by the background helper. Keep {file} as written.",
     "text": "Latest release is missing {file}."
-  },
-  "update.versionIsNotValid": {
-    "context": "Error message in a ReplayKit window, sent by the background helper. {version} is a version number as GitHub or the installed version file wrote it. Keep {version} as written.",
-    "text": "{version} is not a valid version number."
-  },
-  "update.githubAnsweredWithError": {
-    "context": "Error shown when checking for or downloading a ReplayKit update fails, sent by the background helper. {status} is an HTTP status number such as 403. Keep {status} as written.",
-    "text": "GitHub answered with error {status}."
-  },
-  "update.checksumFileHasNoHashFor": {
-    "context": "Error message in a ReplayKit window, sent by the background helper. {checksums} and {file} are file names of the release. Keep {checksums}, {file} as written.",
-    "text": "{checksums} has no hash for {file}."
   },
   "update.missingUninstallConfirmation": {
     "context": "Error message in a ReplayKit window, sent by the background helper.",
@@ -11691,6 +11727,10 @@
     "context": "Status line in the update prompt.",
     "text": "Verifying download"
   },
+  "update.versionIsNotValid": {
+    "context": "Error message in a ReplayKit window, sent by the background helper. {version} is a version number as GitHub or the installed version file wrote it. Keep {version} as written.",
+    "text": "{version} is not a valid version number."
+  },
   "update.versionVersionIsTheLatest": {
     "context": "Text in the update prompt. Keep {version} as written.",
     "text": "Version {version} is the latest."
@@ -11818,85 +11858,5 @@
   "wizard.welcomeToObsReplaykit": {
     "context": "Heading in the first-run setup wizard.",
     "text": "Welcome to OBS ReplayKit"
-  },
-  "common.textBackgroundColor": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Label of the colour of the box behind the card text, shown over an own image or video; its colour picker also sets how see-through the box is.",
-    "text": "Text background color"
-  },
-  "settings.shareCardTextColorHex": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Screen reader label of the hex field of the card text colour.",
-    "text": "Text color hex"
-  },
-  "settings.shareCardTextBackgroundHex": {
-    "context": "On the Screenshare page of ReplayKit Settings, in the box about the card Discord viewers see while OBS is closed or restarting. Screen reader label of the hex field of the colour of the box behind the card text.",
-    "text": "Text background color hex"
-  },
-  "capture.gameOutOfFocus": {
-    "context": "Drawn large on the recording, the clips and the Discord stream, over the last game picture blurred and dimmed, while a game from the Auto Game List is open but another window is in front of it or it is minimized.",
-    "text": "Game Out of Focus"
-  },
-  "settings.autoGameListOutOfFocusNote": {
-    "context": "Note of the Show Game Out of Focus switch under the Auto Game List in Settings > Screenshare > Discord Screenshare.",
-    "text": "Shows a blurred picture of the game when you tab out, instead of your desktop."
-  },
-  "settings.autoGameListNote": {
-    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds.",
-    "text": "Add games here so your clips and screenshare stay focused on the game whenever it's found, even when you tab out."
-  },
-  "settings.autoGameListNoteCard": {
-    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds. Shown while Show Game Out of Focus is on.",
-    "text": "Add games here so your clips and screenshare show the game while you play, and a blurred picture of it when you tab out."
-  },
-  "settings.autoGameListNoteSwitch": {
-    "context": "Description under the Auto Game List setting in Settings > Screenshare > Discord Screenshare, a list of games the user adds. Shown while Keep Game Focus and Show Game Out of Focus are both off.",
-    "text": "Add games here so your clips and screenshare switch to the game while you play it, even in windowed mode."
-  },
-  "capture.videoUnavailable": {
-    "context": "Smaller line under 'Game Out of Focus' on the recording, the clips and the Discord stream, while a game from the Auto Game List is open but not in focus.",
-    "text": "Video Unavailable"
-  },
-  "settings.autoGameListIsFull": {
-    "context": "Error message on the Screenshare page of ReplayKit Settings, sent by the background helper when one more game is added to the Auto Game List than it can hold.",
-    "text": "The Auto Game List cannot hold more games."
-  },
-  "settings.inputOverlayFilesAreMissing": {
-    "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper, when the keyboard or mouse picture of the input overlay is missing from the install.",
-    "text": "The input overlay files are missing from the ReplayKit install."
-  },
-  "settings.layoutNumbers": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Numbers means the number row is shown too.",
-    "text": "WASD Numbers"
-  },
-  "settings.layoutNumbersSmall": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Numbers means the number row is shown too.",
-    "text": "WASD Numbers Small"
-  },
-  "settings.layoutValorant": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. Valorant is the name of a game, left as it is.",
-    "text": "Valorant"
-  },
-  "settings.layoutValorantSmall": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. Valorant is the name of a game, left as it is.",
-    "text": "Valorant Small"
-  },
-  "settings.layoutWasd": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys and is usually left as it is.",
-    "text": "WASD"
-  },
-  "settings.layoutWasdFull": {
-    "context": "Option in a dropdown of the Settings window, the name of a keyboard layout of the input overlay, sent by the background helper. WASD names the keys; Full means the whole keyboard.",
-    "text": "WASD Full"
-  },
-  "settings.settingMustBeBetween": {
-    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting. {name} is the internal name of the setting, left as it is. Keep {min} and {max} as written.",
-    "text": "The setting {name} must be between {min} and {max}."
-  },
-  "settings.settingValueNotValid": {
-    "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting. {name} is the internal name of the setting, left as it is.",
-    "text": "The value of the setting {name} is not valid."
-  },
-  "settings.showGameOutOfFocus": {
-    "context": "Switch in Settings > Screenshare > Discord Screenshare, under the Auto Game List. 'Game Out of Focus' is the card the stream and clips show, translated the way that card is.",
-    "text": "Show Game Out of Focus"
   }
 }

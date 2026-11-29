@@ -1,3 +1,0 @@
-<Project>
-  <!-- Merge only after publishing, in ReplayKitHelper.csproj. The native WebView2Loader.dll remains separate. -->
-</Project>

@@ -26,7 +26,7 @@ function Read-Constant([string]$relativePath, [string]$pattern, [string]$what) {
 $helper = 'http://' + (Read-Constant 'shared\HelperEndpoint.cs' 'const\s+string\s+Host\s*=\s*"([^"]+)"' 'the helper host') + ':' + (Read-Constant 'shared\HelperEndpoint.cs' 'const\s+int\s+Port\s*=\s*(\d+)\s*;' 'the helper port')
 $tempRoot = Join-Path $env:TEMP (Read-Constant 'shared\TempLayout.cs' 'const\s+string\s+Folder\s*=\s*"([^"]+)"' 'the temp folder')
 # the name obs gives every audio track, which tells the helper the tracks are the mix, desktop, discord and microphone
-$obsAudioHandler = Read-Constant 'apps\helper\SavedClipAudio.cs' 'const\s+string\s+ObsAudioHandler\s*=\s*"([^"]+)"' 'the obs audio track name'
+$obsAudioHandler = Read-Constant 'apps\helper\crates\replaykit-helper\src\clips\saved_clip_audio.rs' 'const\s+OBS_AUDIO_HANDLER:\s*&str\s*=\s*"([^"]+)"' 'the obs audio track name'
 $demoDir = Join-Path $tempRoot 'readme-demo'
 $shotsDir = Join-Path $demoDir 'readme-shots'
 # the downloaded game pictures are kept between runs and checked against their hashes each time

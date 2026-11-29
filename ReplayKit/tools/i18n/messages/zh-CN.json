@@ -51,6 +51,10 @@
     "source": "879ad747764bbbda",
     "text": "是否强制重新登录 Streamable？"
   },
+  "capture.gameOutOfFocus": {
+    "source": "b6c1a20901e645b8",
+    "text": "游戏不在焦点上"
+  },
   "capture.graphicsDeviceLost": {
     "source": "ee5556a1cd8bbd5a",
     "text": "OBS 已失去对图形设备的访问权限。视频捕获已中断。"
@@ -90,6 +94,10 @@
   "capture.thisWillCloseObsAnyActive": {
     "source": "7ffc08762da5d9b3",
     "text": "这将关闭 OBS。所有正在进行的录制或直播都会停止。是否继续？"
+  },
+  "capture.videoUnavailable": {
+    "source": "1371e9f5bfce72a0",
+    "text": "视频不可用"
   },
   "clips.aBufferedPieceCouldNotBe": {
     "source": "46e2a8b8880e3ef7",
@@ -355,10 +363,6 @@
     "source": "e6c6b4d530338e11",
     "text": "压缩结束，但没有结果。"
   },
-  "clips.compressFailedError": {
-    "source": "6ae51ecbff197e2f",
-    "text": "压缩失败：{error}"
-  },
   "clips.compressSelected": {
     "source": "d102549e77c9439e",
     "text": "压缩所选"
@@ -591,6 +595,10 @@
     "source": "395294d5838b9da3",
     "text": "正在删除 {done} / {total}"
   },
+  "clips.deletingDraft": {
+    "source": "49ea7967003c1156",
+    "text": "正在删除草稿…"
+  },
   "clips.deselectClip": {
     "source": "0f2176b7c25a7606",
     "text": "取消选择片段"
@@ -598,10 +606,6 @@
   "clips.desktop": {
     "source": "2f28f51974465aa4",
     "text": "桌面"
-  },
-  "clips.deletingDraft": {
-    "source": "49ea7967003c1156",
-    "text": "正在删除草稿…"
   },
   "clips.draftDeleted": {
     "source": "f21ddd4fdd50fc53",
@@ -619,10 +623,6 @@
     "source": "96a8558cd8d63741",
     "text": "拖动即可调整卡片大小，双击可重置"
   },
-  "clips.duplicatingClip": {
-    "source": "2dcdc220a9a78fab",
-    "text": "正在复制剪辑…"
-  },
   "clips.duplicateFailedError": {
     "source": "6f966f2f9135fd1d",
     "text": "复制失败：{error}"
@@ -634,6 +634,10 @@
   "clips.duplicatedName": {
     "source": "44697d1248022e93",
     "text": "已复制 {name}"
+  },
+  "clips.duplicatingClip": {
+    "source": "2dcdc220a9a78fab",
+    "text": "正在复制剪辑…"
   },
   "clips.eachClipSOriginalFileWill": {
     "source": "861d37ed0582594b",
@@ -1079,10 +1083,6 @@
     "source": "d797d4b93afa80dc",
     "text": "移到回收站"
   },
-  "clips.permanentlyDelete": {
-    "source": "308dcf89a243a4bb",
-    "text": "永久删除"
-  },
   "clips.moved1SelectedClipToThe": {
     "source": "30a8abe7b72cf543",
     "text": "已将所选的 1 个片段移到回收站。"
@@ -1290,6 +1290,10 @@
   "clips.pause": {
     "source": "1550d72740e66f77",
     "text": "暂停"
+  },
+  "clips.permanentlyDelete": {
+    "source": "308dcf89a243a4bb",
+    "text": "永久删除"
   },
   "clips.pickUpYourUnsavedEdits": {
     "source": "79448dee487d9f1a",
@@ -1632,10 +1636,6 @@
   "clips.streamableDeleteFailed": {
     "source": "60a24d0a0f5989bf",
     "text": "无法删除上传的视频。请确认该视频属于当前登录的 Streamable 账号。"
-  },
-  "clips.streamableDeletedLinkRemains": {
-    "source": "708eb10ac780b0b1",
-    "text": "Streamable 已删除视频，但 ReplayKit 无法清除其链接。"
   },
   "clips.streamableLinkChanged": {
     "source": "48be168a85ec73c7",
@@ -2189,6 +2189,10 @@
     "source": "941b085d3176f81f",
     "text": "图片"
   },
+  "common.imagesAndVideos": {
+    "source": "90f2284ffca1f18c",
+    "text": "图片和视频"
+  },
   "common.increaseClipLength": {
     "source": "08071906d557c534",
     "text": "增加片段时长"
@@ -2520,6 +2524,10 @@
   "common.text": {
     "source": "c028d4bda5c6fda7",
     "text": "文字"
+  },
+  "common.textBackgroundColor": {
+    "source": "5957df3e840c5bb7",
+    "text": "文字背景颜色"
   },
   "common.textColor": {
     "source": "6cd3c310afca1b0d",
@@ -4957,13 +4965,13 @@
     "source": "9e31e252b6d49609",
     "text": "字幕"
   },
-  "editor.subtitleSizeAndRotation": {
-    "source": "0ace000910f8813b",
-    "text": "{size} px · {rotation}°"
-  },
   "editor.subtitlePresets": {
     "source": "f704f42f6e0091fa",
     "text": "字幕预设"
+  },
+  "editor.subtitleSizeAndRotation": {
+    "source": "0ace000910f8813b",
+    "text": "{size} px · {rotation}°"
   },
   "editor.subtitles": {
     "source": "5e3802cd55a53944",
@@ -5697,21 +5705,9 @@
     "source": "7417859e8301e6a4",
     "text": "输入灵敏度必须是数字。"
   },
-  "helper.invalidHelperHost": {
-    "source": "0c65fe2c4b977686",
-    "text": "辅助宿主无效。"
-  },
-  "helper.invalidHostCommandLine": {
-    "source": "79fcd596d080f8fe",
-    "text": "宿主命令行无效。"
-  },
   "helper.logFolderNotFound": {
     "source": "3557f8cb8bb92a3c",
     "text": "未找到日志文件夹"
-  },
-  "helper.missingHelperRole": {
-    "source": "406358587f02767d",
-    "text": "缺少辅助程序角色。"
   },
   "helper.noiseSuppressionMustBe0Or": {
     "source": "2ba4dec793b56033",
@@ -5720,6 +5716,10 @@
   "helper.obsCouldNotCloseSafely": {
     "source": "f24dbc6872a46d7d",
     "text": "OBS 无法安全关闭"
+  },
+  "helper.obsDidNotAnswer": {
+    "source": "72846df69e4d4c09",
+    "text": "OBS 未及时响应。"
   },
   "helper.obsDidNotCloseSafelyReplaykit": {
     "source": "b6d41f5fee7bb178",
@@ -5737,10 +5737,6 @@
     "source": "2b2976e894c7b252",
     "text": "OBS 正在关闭。"
   },
-  "helper.obsDidNotAnswer": {
-    "source": "72846df69e4d4c09",
-    "text": "OBS 未及时响应。"
-  },
   "helper.obsIsRestarting": {
     "source": "ce94acd699eee3b2",
     "text": "OBS 正在重启。"
@@ -5752,10 +5748,6 @@
   "helper.operationAlreadyCompleted": {
     "source": "d2cffbe7cc3272be",
     "text": "操作已完成。"
-  },
-  "helper.operationAlreadyStarted": {
-    "source": "457c8c792cf1e280",
-    "text": "操作已开始。"
   },
   "helper.playbackMustBe0Or1": {
     "source": "aa8fc43405e6644a",
@@ -6093,10 +6085,6 @@
     "source": "3cf0b3a0f9456702",
     "text": "已锁定"
   },
-  "screenshare.couldNotInspectObsStreamAudio": {
-    "source": "f2238dc0d9614be3",
-    "text": "无法检查 OBS Stream Audio 播放端点：{error}"
-  },
   "screenshare.couldNotReadMonitorWorkAreas": {
     "source": "4b4bbef33f25401d",
     "text": "无法读取显示器工作区：{error}"
@@ -6104,6 +6092,10 @@
   "screenshare.couldNotResolveAValidProjector": {
     "source": "c7291913b573e05e",
     "text": "无法确定有效的投影窗口大小。"
+  },
+  "screenshare.coverDefaultText": {
+    "source": "a99e83da4583ab31",
+    "text": "马上回来"
   },
   "screenshare.discordProjectorIsNotTheActive": {
     "source": "4d1e936bb23ae0c4",
@@ -6133,72 +6125,6 @@
     "source": "513efdfb320a0fb8",
     "text": "OBS 投影窗口已移动，但 Windows 拒绝了隐藏任务栏的请求。"
   },
-  "screenshare.theShareWindowIsMissing": {
-    "source": "614721c15e3ab526",
-    "text": "缺少屏幕共享窗口程序（{path}）。请重新运行 ReplayKit 安装程序。"
-  },
-  "screenshare.theShareWindowCouldNotStart": {
-    "source": "c6fdf63ee4646d3f",
-    "text": "无法启动屏幕共享窗口。请关闭再打开屏幕共享，如果仍然失败，请查看 ReplayKit 日志。"
-  },
-  "screenshare.theShareWindowDidNotClose": {
-    "source": "6753d9127bc1caff",
-    "text": "即使已要求结束，屏幕共享窗口仍未关闭。"
-  },
-  "screenshare.theShareWindowSideIsNotValid": {
-    "source": "22165b3b95acbc66",
-    "text": "放置屏幕共享窗口的屏幕边缘无效。"
-  },
-  "screenshare.theCardVideoChoiceIsDamaged": {
-    "source": "f11f04351edff948",
-    "text": "卡片视频的选择已损坏。请重新选择视频。"
-  },
-  "screenshare.theShareWindowDidNotAnswer": {
-    "source": "323f9360032987b3",
-    "text": "屏幕共享窗口没有响应。"
-  },
-  "screenshare.theShareWindowIsNotRunning": {
-    "source": "e85e518b4741ae3e",
-    "text": "屏幕共享窗口未运行。"
-  },
-  "screenshare.theConnectionToTheShareWindowFailed": {
-    "source": "750b041c9a9834d6",
-    "text": "连接屏幕共享窗口失败：{error}"
-  },
-  "screenshare.coverDefaultText": {
-    "source": "a99e83da4583ab31",
-    "text": "马上回来"
-  },
-  "screenshare.theImageCouldNotBeUsed": {
-    "source": "5807af0d4a5d3ff9",
-    "text": "无法使用该图片。请选择 PNG、JPG、BMP 或 GIF 文件。"
-  },
-  "screenshare.theSoundNeedsFfmpeg": {
-    "source": "4559f79ab94267d6",
-    "text": "声音需要 ffmpeg，但尚未安装。请重新运行 ReplayKit 安装程序。"
-  },
-  "screenshare.theVideoIsTooLong": {
-    "source": "3d245419aed40b15",
-    "text": {
-      "other": "该视频超过 {count} 秒。请选择更短的视频。"
-    }
-  },
-  "screenshare.theVideoCouldNotBeUsed": {
-    "source": "eadbff70ac6dd77b",
-    "text": "无法使用该视频。请选择其他视频文件。"
-  },
-  "screenshare.theVideoNeedsFfmpeg": {
-    "source": "39f205a8ccbf40fa",
-    "text": "视频需要 ffmpeg，但尚未安装。请重新运行 ReplayKit 安装程序。"
-  },
-  "screenshare.theSoundCouldNotBeUsed": {
-    "source": "9e4fb0659b9c288b",
-    "text": "无法使用该声音。请选择其他音频文件。"
-  },
-  "screenshare.turnOnSharePreviewFirst": {
-    "source": "a110f4ef767f5aea",
-    "text": "请先打开屏幕共享。"
-  },
   "screenshare.obsStreamAudioPlaybackEndpointIs": {
     "source": "a945afc4f6856138",
     "text": "OBS Stream Audio 播放端点未启用。请安装或启用 VB-Audio Cable，然后重新运行屏幕共享。"
@@ -6219,6 +6145,18 @@
     "source": "cb28470ed021d2d5",
     "text": "屏幕共享是否启用必须是 JSON 布尔值。"
   },
+  "screenshare.theCardVideoChoiceIsDamaged": {
+    "source": "f11f04351edff948",
+    "text": "卡片视频的选择已损坏。请重新选择视频。"
+  },
+  "screenshare.theConnectionToTheShareWindowFailed": {
+    "source": "750b041c9a9834d6",
+    "text": "连接屏幕共享窗口失败：{error}"
+  },
+  "screenshare.theImageCouldNotBeUsed": {
+    "source": "5807af0d4a5d3ff9",
+    "text": "无法使用该图片。请选择 PNG、JPG、BMP 或 GIF 文件。"
+  },
   "screenshare.theObsProjectorWindowChangeDid": {
     "source": "243400152e4ba38f",
     "text": "OBS 投影窗口的更改未以有效的共享窗口完成。"
@@ -6226,6 +6164,56 @@
   "screenshare.thePreviousProjectorWindowChangeIs": {
     "source": "e6ca2f0e117d83de",
     "text": "上一次投影窗口的更改仍在完成中。"
+  },
+  "screenshare.theShareWindowCouldNotStart": {
+    "source": "c6fdf63ee4646d3f",
+    "text": "无法启动屏幕共享窗口。请关闭再打开屏幕共享，如果仍然失败，请查看 ReplayKit 日志。"
+  },
+  "screenshare.theShareWindowDidNotAnswer": {
+    "source": "323f9360032987b3",
+    "text": "屏幕共享窗口没有响应。"
+  },
+  "screenshare.theShareWindowDidNotClose": {
+    "source": "6753d9127bc1caff",
+    "text": "即使已要求结束，屏幕共享窗口仍未关闭。"
+  },
+  "screenshare.theShareWindowIsMissing": {
+    "source": "614721c15e3ab526",
+    "text": "缺少屏幕共享窗口程序（{path}）。请重新运行 ReplayKit 安装程序。"
+  },
+  "screenshare.theShareWindowIsNotRunning": {
+    "source": "e85e518b4741ae3e",
+    "text": "屏幕共享窗口未运行。"
+  },
+  "screenshare.theShareWindowSideIsNotValid": {
+    "source": "22165b3b95acbc66",
+    "text": "放置屏幕共享窗口的屏幕边缘无效。"
+  },
+  "screenshare.theSoundCouldNotBeUsed": {
+    "source": "9e4fb0659b9c288b",
+    "text": "无法使用该声音。请选择其他音频文件。"
+  },
+  "screenshare.theSoundNeedsFfmpeg": {
+    "source": "4559f79ab94267d6",
+    "text": "声音需要 ffmpeg，但尚未安装。请重新运行 ReplayKit 安装程序。"
+  },
+  "screenshare.theVideoCouldNotBeUsed": {
+    "source": "eadbff70ac6dd77b",
+    "text": "无法使用该视频。请选择其他视频文件。"
+  },
+  "screenshare.theVideoIsTooLong": {
+    "source": "3d245419aed40b15",
+    "text": {
+      "other": "该视频超过 {count} 秒。请选择更短的视频。"
+    }
+  },
+  "screenshare.theVideoNeedsFfmpeg": {
+    "source": "39f205a8ccbf40fa",
+    "text": "视频需要 ffmpeg，但尚未安装。请重新运行 ReplayKit 安装程序。"
+  },
+  "screenshare.turnOnSharePreviewFirst": {
+    "source": "a110f4ef767f5aea",
+    "text": "请先打开屏幕共享。"
   },
   "settings.aGradientCanHaveAtMost": {
     "source": "58b5e9605468d5fa",
@@ -6351,6 +6339,26 @@
     "source": "e010fd07ea21cdba",
     "text": "自动游戏列表"
   },
+  "settings.autoGameListIsFull": {
+    "source": "ddf3dca3007a5da5",
+    "text": "自动游戏列表无法再添加更多游戏。"
+  },
+  "settings.autoGameListNote": {
+    "source": "190ca5cc285e21db",
+    "text": "在此添加游戏后，只要找到该游戏，即使你切换到其他窗口，片段和屏幕共享也会一直停留在游戏上。"
+  },
+  "settings.autoGameListNoteCard": {
+    "source": "92c7ddc61885a788",
+    "text": "在此添加游戏后，玩游戏时片段和屏幕共享会显示游戏，切换到其他窗口时则显示模糊的游戏画面。"
+  },
+  "settings.autoGameListNoteSwitch": {
+    "source": "6c65782093296da7",
+    "text": "在此添加游戏后，玩游戏时片段和屏幕共享会切换到该游戏，即使在窗口模式下也是如此。"
+  },
+  "settings.autoGameListOutOfFocusNote": {
+    "source": "52d1f268bc9b1e5f",
+    "text": "切换到其他窗口时，显示模糊的游戏画面，而不是你的桌面。"
+  },
   "settings.automaticStartup": {
     "source": "61724ac785f56877",
     "text": "自动启动"
@@ -6374,6 +6382,18 @@
   "settings.baseColors": {
     "source": "1a552527cc0e937d",
     "text": "基础颜色"
+  },
+  "settings.beRightBackSound": {
+    "source": "8fae6c071ccdf2dc",
+    "text": "“马上回来”声音"
+  },
+  "settings.beRightBackSoundVolume": {
+    "source": "ccb51d3a82f0ebc7",
+    "text": "“马上回来”声音音量"
+  },
+  "settings.beRightBackSoundVolumeSlider": {
+    "source": "af47f39f31935609",
+    "text": "“马上回来”声音音量滑块"
   },
   "settings.blendPixelsForSmootherZoomedIn": {
     "source": "9f931726933ed17c",
@@ -6526,6 +6546,14 @@
   "settings.chooseImage": {
     "source": "3edfe4db1c1c89a3",
     "text": "选择图片"
+  },
+  "settings.chooseImageOrVideo": {
+    "source": "79ac8ed8ac69d611",
+    "text": "选择图片或视频"
+  },
+  "settings.chooseSound": {
+    "source": "a0ff61dc6aea6e4e",
+    "text": "选择声音"
   },
   "settings.chooseWhatTheCloseButtonDoes": {
     "source": "aaeaab1f8b52677c",
@@ -7195,26 +7223,6 @@
     "source": "43ddd66cdc6eb3f4",
     "text": "拖动以定位"
   },
-  "settings.followWindowsLanguage": {
-    "source": "4611df7bceeadea6",
-    "text": "跟随 Windows 语言"
-  },
-  "settings.keepsTheObsWindowAboveOther": {
-    "source": "391075a8c85a7d72",
-    "text": "让 OBS 窗口和 ReplayKit 窗口始终显示在其他窗口之上。"
-  },
-  "settings.micSettingsReverted": {
-    "source": "8090a6cb1a20a12d",
-    "text": "已撤销 OBS 未能应用的麦克风更改。"
-  },
-  "settings.monitoringDeviceNotConfirmed": {
-    "source": "3ebdf5a7cab0f4b6",
-    "text": "OBS 未确认 {device} 为当前音频监听设备。"
-  },
-  "settings.resetOverlaySizeAndRotation": {
-    "source": "910d03d1f3f121c3",
-    "text": "重置大小和旋转"
-  },
   "settings.editName": {
     "source": "70d7cc5a6422feaa",
     "text": "编辑 {name}"
@@ -7318,6 +7326,10 @@
   "settings.flipHorizontally": {
     "source": "3a4742ead8875039",
     "text": "水平翻转"
+  },
+  "settings.followWindowsLanguage": {
+    "source": "4611df7bceeadea6",
+    "text": "跟随 Windows 语言"
   },
   "settings.followsHowTheMouseItselfMoves": {
     "source": "4dd44a4426fc0ca9",
@@ -7487,6 +7499,10 @@
     "source": "22f428e1c5b01e30",
     "text": "ReplayKit 安装中缺少输入叠加层资源，因此 OBS 无法实时切换该叠加层。"
   },
+  "settings.inputOverlayFilesAreMissing": {
+    "source": "f76497d96b92ec86",
+    "text": "ReplayKit 安装中缺少输入叠加层的文件。"
+  },
   "settings.inputOverlayIsOff": {
     "source": "bc8e8bd2781f2776",
     "text": "输入叠加层已关闭"
@@ -7551,6 +7567,26 @@
     "source": "ce5d8715f66fd10a",
     "text": "电源配置请求无效。"
   },
+  "settings.keepCard15m": {
+    "source": "d356929940f32942",
+    "text": "15 分钟"
+  },
+  "settings.keepCard1h": {
+    "source": "d47049285cae9ef7",
+    "text": "1 小时"
+  },
+  "settings.keepCard5m": {
+    "source": "1f40f7a5fa15caa1",
+    "text": "5 分钟"
+  },
+  "settings.keepCardAlways": {
+    "source": "7a86c86d4ec7c752",
+    "text": "直到 OBS 再次打开"
+  },
+  "settings.keepCardOff": {
+    "source": "271e707aebb8c461",
+    "text": "随 OBS 一起关闭"
+  },
   "settings.keepGameFocus": {
     "source": "09a5db2dbc9a36e5",
     "text": "保持游戏焦点"
@@ -7558,6 +7594,14 @@
   "settings.keepPixelsCrispWhenZoomingIn": {
     "source": "33329f5d64c75416",
     "text": "放大查看细节时保持像素清晰。"
+  },
+  "settings.keepTheCardAfterObsCloses": {
+    "source": "60dabedaae281b48",
+    "text": "OBS 关闭后保留卡片"
+  },
+  "settings.keepTheCardNote": {
+    "source": "2f179e7287ce29de",
+    "text": "重启和更新时始终保留。此项用于你关闭 OBS 或 OBS 崩溃时。"
   },
   "settings.keepTheObsTrayIconPinned": {
     "source": "33b0be9a2ddaff27",
@@ -7570,6 +7614,10 @@
   "settings.keepsTheLastMomentsOfYour": {
     "source": "cd549c721918e9aa",
     "text": "保留你最近的画面，随时保存为片段。"
+  },
+  "settings.keepsTheObsWindowAboveOther": {
+    "source": "391075a8c85a7d72",
+    "text": "让 OBS 窗口和 ReplayKit 窗口始终显示在其他窗口之上。"
   },
   "settings.keepsYourScreenAndPcAwake": {
     "source": "0b5068e28908a131",
@@ -7627,25 +7675,49 @@
     "source": "9c355d0836aa614c",
     "text": "仅键盘。"
   },
+  "settings.layoutNumbers": {
+    "source": "82d69e39ea8b19f2",
+    "text": "WASD 数字"
+  },
   "settings.layoutNumbersBlurb": {
     "source": "9b9f4250ff34b72a",
     "text": "WASD，外加 1 到 5、Tab、Alt、R、T、F、G、Z、X、C、V 和 B。"
+  },
+  "settings.layoutNumbersSmall": {
+    "source": "115360a295aeb980",
+    "text": "WASD 数字 小"
   },
   "settings.layoutNumbersSmallBlurb": {
     "source": "26d54749880de356",
     "text": "WASD，外加 1 到 4、Tab、Alt、R、Z、X 和 C。"
   },
+  "settings.layoutValorant": {
+    "source": "61e48fdf41886315",
+    "text": "Valorant"
+  },
   "settings.layoutValorantBlurb": {
     "source": "58102785e4b70c46",
     "text": "WASD，外加用于特工技能的 Tab、F、C 和 4。"
+  },
+  "settings.layoutValorantSmall": {
+    "source": "e9eb2c49ccefcf63",
+    "text": "Valorant 小"
   },
   "settings.layoutValorantSmallBlurb": {
     "source": "e9f8669e27214012",
     "text": "WASD，外加 Tab 和 C，以及较短的 Space。"
   },
+  "settings.layoutWasd": {
+    "source": "cfa35cc99d6ca28e",
+    "text": "WASD"
+  },
   "settings.layoutWasdBlurb": {
     "source": "39c826f1372200ec",
     "text": "W、A、S、D，外加 Q、E、Shift、Ctrl 和 Space。"
+  },
+  "settings.layoutWasdFull": {
+    "source": "5b0310ddfc2f0cb4",
+    "text": "WASD 完整"
   },
   "settings.layoutWasdFullBlurb": {
     "source": "e4c940c1e4a19bb3",
@@ -7771,6 +7843,10 @@
     "source": "70a16104625a4dff",
     "text": "未连接"
   },
+  "settings.micSettingsReverted": {
+    "source": "8090a6cb1a20a12d",
+    "text": "已撤销 OBS 未能应用的麦克风更改。"
+  },
   "settings.micTest": {
     "source": "9cf91eac71aaad41",
     "text": "麦克风测试"
@@ -7834,6 +7910,10 @@
   "settings.monitorStateChangedButTheObs": {
     "source": "c33328c730eb2101",
     "text": "监听状态已更改，但无法刷新 OBS 混音器图标：{error}"
+  },
+  "settings.monitoringDeviceNotConfirmed": {
+    "source": "3ebdf5a7cab0f4b6",
+    "text": "OBS 未确认 {device} 为当前音频监听设备。"
   },
   "settings.motionBlurStrength": {
     "source": "9bcb2cd06cbe51d9",
@@ -8387,6 +8467,10 @@
     "source": "007a63bd7c1e2b55",
     "text": "计划"
   },
+  "settings.playTheSoundOfTheVideo": {
+    "source": "61a5acb3c6f9c5e5",
+    "text": "播放视频的声音"
+  },
   "settings.playVideosWithoutExtraEdgeSmoothing": {
     "source": "4509a8cbd0a3f057",
     "text": "在视频中不额外平滑边缘地播放。"
@@ -8430,6 +8514,10 @@
   "settings.powercfgTimedOut": {
     "source": "24199fe22090eace",
     "text": "powercfg 超时。"
+  },
+  "settings.preparingTheBackground": {
+    "source": "41fe6cee11ce9261",
+    "text": "正在准备背景…"
   },
   "settings.presetBalancedBlurb": {
     "source": "cf2fdb6b6603dd4e",
@@ -8643,168 +8731,6 @@
     "source": "40c2985c92ed985e",
     "text": "重新停放"
   },
-  "settings.unknownSettingName": {
-    "source": "3e39c9e6dada019a",
-    "text": "未知的设置 {name}。"
-  },
-  "settings.whileObsIsAway": {
-    "source": "ff7f616253d9151a",
-    "text": "OBS 关闭期间"
-  },
-  "settings.shareCardPreview": {
-    "source": "3af72fd745b3989d",
-    "text": "卡片预览"
-  },
-  "settings.shareCardPreviewNote": {
-    "source": "45b0ab019c17e4a4",
-    "text": "OBS 关闭、重启或更新时 Discord 观众看到的画面。"
-  },
-  "settings.shareCardBackground": {
-    "source": "7d67b6c9f37716ad",
-    "text": "背景"
-  },
-  "settings.shareCardBackgroundTheme": {
-    "source": "8fd954f2b25eb2ab",
-    "text": "主题颜色"
-  },
-  "settings.shareCardBackgroundMedia": {
-    "source": "393c30d03708379c",
-    "text": "我自己的图片或视频"
-  },
-  "settings.shareCardMedia": {
-    "source": "99cdace4baf59e2c",
-    "text": "图片或视频"
-  },
-  "settings.shareCardMediaNote": {
-    "source": "a1f8f310e1037f59",
-    "text": {
-      "other": "视频或 GIF 最长 {count} 秒。卡片显示时会循环播放。"
-    }
-  },
-  "settings.chooseImageOrVideo": {
-    "source": "79ac8ed8ac69d611",
-    "text": "选择图片或视频"
-  },
-  "settings.preparingTheBackground": {
-    "source": "41fe6cee11ce9261",
-    "text": "正在准备背景…"
-  },
-  "common.imagesAndVideos": {
-    "source": "90f2284ffca1f18c",
-    "text": "图片和视频"
-  },
-  "settings.shareCardBackgroundLastFrame": {
-    "source": "97a18995a9e7d1ac",
-    "text": "最后一帧游戏画面（调暗）"
-  },
-  "settings.shareCardImageFit": {
-    "source": "32cc0d85750055d1",
-    "text": "图片适配"
-  },
-  "settings.shareCardVideoFit": {
-    "source": "872697c2c171e6d6",
-    "text": "视频适配"
-  },
-  "settings.shareCardFitWhole": {
-    "source": "369293a21deb39b2",
-    "text": "显示整张图片"
-  },
-  "settings.shareCardFitWholeVideo": {
-    "source": "fb3382668480d331",
-    "text": "显示整个视频"
-  },
-  "settings.shareCardFitFill": {
-    "source": "06a81292f8359d12",
-    "text": "填满卡片"
-  },
-  "settings.shareCardText": {
-    "source": "c028d4bda5c6fda7",
-    "text": "文字"
-  },
-  "settings.playTheSoundOfTheVideo": {
-    "source": "61a5acb3c6f9c5e5",
-    "text": "播放视频的声音"
-  },
-  "settings.shareCardSound": {
-    "source": "4e1288ba9755d7cd",
-    "text": "声音"
-  },
-  "settings.shareCardSoundNote": {
-    "source": "f78575f6ccf1b16a",
-    "text": "卡片显示时会在直播中播放，你自己听不到。"
-  },
-  "settings.shareCardSoundDefault": {
-    "source": "3c1a0cdbcfd6cc9a",
-    "text": "默认声音"
-  },
-  "settings.shareCardSoundCustom": {
-    "source": "dd90af84e22187ee",
-    "text": "我自己的声音"
-  },
-  "settings.shareCardSoundOff": {
-    "source": "40aab9dfcc6a214b",
-    "text": "无声音"
-  },
-  "settings.shareCardSoundFile": {
-    "source": "c57864b74a1a98f1",
-    "text": "声音文件"
-  },
-  "settings.chooseSound": {
-    "source": "a0ff61dc6aea6e4e",
-    "text": "选择声音"
-  },
-  "settings.beRightBackSound": {
-    "source": "8fae6c071ccdf2dc",
-    "text": "“马上回来”声音"
-  },
-  "settings.beRightBackSoundVolume": {
-    "source": "ccb51d3a82f0ebc7",
-    "text": "“马上回来”声音音量"
-  },
-  "settings.beRightBackSoundVolumeSlider": {
-    "source": "af47f39f31935609",
-    "text": "“马上回来”声音音量滑块"
-  },
-  "settings.keepTheCardAfterObsCloses": {
-    "source": "60dabedaae281b48",
-    "text": "OBS 关闭后保留卡片"
-  },
-  "settings.keepTheCardNote": {
-    "source": "2f179e7287ce29de",
-    "text": "重启和更新时始终保留。此项用于你关闭 OBS 或 OBS 崩溃时。"
-  },
-  "settings.keepCardOff": {
-    "source": "271e707aebb8c461",
-    "text": "随 OBS 一起关闭"
-  },
-  "settings.keepCard5m": {
-    "source": "1f40f7a5fa15caa1",
-    "text": "5 分钟"
-  },
-  "settings.keepCard15m": {
-    "source": "d356929940f32942",
-    "text": "15 分钟"
-  },
-  "settings.keepCard1h": {
-    "source": "d47049285cae9ef7",
-    "text": "1 小时"
-  },
-  "settings.keepCardAlways": {
-    "source": "7a86c86d4ec7c752",
-    "text": "直到 OBS 再次打开"
-  },
-  "settings.tryTheCard": {
-    "source": "170978231e15a41b",
-    "text": "试一下"
-  },
-  "settings.showTheCardNow": {
-    "source": "b674b42006bf7930",
-    "text": "立即显示卡片"
-  },
-  "settings.shareCardShown": {
-    "source": "e2599c18a54a52da",
-    "text": "卡片会在直播中显示 10 秒。"
-  },
   "settings.reparkingProjector": {
     "source": "1487536689800d09",
     "text": "正在重新停放投影..."
@@ -8840,6 +8766,10 @@
   "settings.replaykitSettingsWereReset": {
     "source": "05b93aa22dc02ff5",
     "text": "ReplayKit 设置已重置"
+  },
+  "settings.resetOverlaySizeAndRotation": {
+    "source": "910d03d1f3f121c3",
+    "text": "重置大小和旋转"
   },
   "settings.resetSignIn": {
     "source": "84ea3ba805e067b7",
@@ -8937,6 +8867,14 @@
     "source": "5cdbf8597c6ecc58",
     "text": "设置保存剪辑、录制和打开剪辑库的快捷键。"
   },
+  "settings.settingMustBeBetween": {
+    "source": "5e65408ec63e27b6",
+    "text": "设置 {name} 必须介于 {min} 和 {max} 之间。"
+  },
+  "settings.settingValueNotValid": {
+    "source": "8b8b4a3ed49f1cb2",
+    "text": "设置 {name} 的值无效。"
+  },
   "settings.settingsChanged": {
     "source": "735553f4b318a7bb",
     "text": "设置已更改"
@@ -8997,6 +8935,100 @@
     "source": "3907b427dc44ccaa",
     "text": "重新下载后，安装文件仍无法使用。"
   },
+  "settings.shareCardBackground": {
+    "source": "7d67b6c9f37716ad",
+    "text": "背景"
+  },
+  "settings.shareCardBackgroundLastFrame": {
+    "source": "97a18995a9e7d1ac",
+    "text": "最后一帧游戏画面（调暗）"
+  },
+  "settings.shareCardBackgroundMedia": {
+    "source": "393c30d03708379c",
+    "text": "我自己的图片或视频"
+  },
+  "settings.shareCardBackgroundTheme": {
+    "source": "8fd954f2b25eb2ab",
+    "text": "主题颜色"
+  },
+  "settings.shareCardFitFill": {
+    "source": "06a81292f8359d12",
+    "text": "填满卡片"
+  },
+  "settings.shareCardFitWhole": {
+    "source": "369293a21deb39b2",
+    "text": "显示整张图片"
+  },
+  "settings.shareCardFitWholeVideo": {
+    "source": "fb3382668480d331",
+    "text": "显示整个视频"
+  },
+  "settings.shareCardImageFit": {
+    "source": "32cc0d85750055d1",
+    "text": "图片适配"
+  },
+  "settings.shareCardMedia": {
+    "source": "99cdace4baf59e2c",
+    "text": "图片或视频"
+  },
+  "settings.shareCardMediaNote": {
+    "source": "a1f8f310e1037f59",
+    "text": {
+      "other": "视频或 GIF 最长 {count} 秒。卡片显示时会循环播放。"
+    }
+  },
+  "settings.shareCardPreview": {
+    "source": "3af72fd745b3989d",
+    "text": "卡片预览"
+  },
+  "settings.shareCardPreviewNote": {
+    "source": "45b0ab019c17e4a4",
+    "text": "OBS 关闭、重启或更新时 Discord 观众看到的画面。"
+  },
+  "settings.shareCardShown": {
+    "source": "e2599c18a54a52da",
+    "text": "卡片会在直播中显示 10 秒。"
+  },
+  "settings.shareCardSound": {
+    "source": "4e1288ba9755d7cd",
+    "text": "声音"
+  },
+  "settings.shareCardSoundCustom": {
+    "source": "dd90af84e22187ee",
+    "text": "我自己的声音"
+  },
+  "settings.shareCardSoundDefault": {
+    "source": "3c1a0cdbcfd6cc9a",
+    "text": "默认声音"
+  },
+  "settings.shareCardSoundFile": {
+    "source": "c57864b74a1a98f1",
+    "text": "声音文件"
+  },
+  "settings.shareCardSoundNote": {
+    "source": "f78575f6ccf1b16a",
+    "text": "卡片显示时会在直播中播放，你自己听不到。"
+  },
+  "settings.shareCardSoundOff": {
+    "source": "40aab9dfcc6a214b",
+    "text": "无声音"
+  },
+  "settings.shareCardText": {
+    "source": "c028d4bda5c6fda7",
+    "text": "文字"
+  },
+  "settings.shareCardTextBackgroundHex": {
+    "source": "f0e584b8d92dadb7",
+    "text": "文字背景颜色十六进制"
+  },
+  "settings.shareCardTextColorHex": {
+    "source": "b4174234fc238477",
+    "text": "文字颜色十六进制"
+  },
+  "settings.shareCardVideoFit": {
+    "source": "872697c2c171e6d6",
+    "text": "视频适配"
+  },
   "settings.sharePreviewAudio": {
     "source": "e6c6493cb22443f6",
     "text": "屏幕共享音频"
@@ -9033,6 +9065,10 @@
     "source": "bc493ee4505349d2",
     "text": "在剪辑上显示编解码器标签"
   },
+  "settings.showGameOutOfFocus": {
+    "source": "abd2f59f183da4cd",
+    "text": "显示“游戏不在焦点上”"
+  },
   "settings.showProjector": {
     "source": "72abb2ae7f94b5ff",
     "text": "显示投影"
@@ -9044,6 +9080,10 @@
   "settings.showRecordingStartedStoppedPopup": {
     "source": "5d3989f35c2f5af2",
     "text": "显示开始或停止录制弹窗"
+  },
+  "settings.showTheCardNow": {
+    "source": "b674b42006bf7930",
+    "text": "立即显示卡片"
   },
   "settings.showTheObsProjectorAsA": {
     "source": "c96301fc9d271d25",
@@ -9273,18 +9313,6 @@
     "source": "266d5e452a69ec38",
     "text": "麦克风测试未在运行。"
   },
-  "settings.theNoiseSuppressionModelDidNot": {
-    "source": "a2a870c277915d5d",
-    "text": "噪声抑制模型解析不完整。"
-  },
-  "settings.theNoiseSuppressionModelIsMissing": {
-    "source": "fae8aba358d212db",
-    "text": "此版本中缺少噪声抑制模型。"
-  },
-  "settings.theNoiseSuppressionModelIsThe": {
-    "source": "34118ad415a7745e",
-    "text": "噪声抑制模型大小错误。"
-  },
   "settings.thePlanUsedForNewUploads": {
     "source": "a44ba50a04e34999",
     "text": "用于新上传的计划。"
@@ -9357,6 +9385,10 @@
     "source": "4c51fe04eeeadd40",
     "text": "正在裁剪"
   },
+  "settings.tryTheCard": {
+    "source": "170978231e15a41b",
+    "text": "试一下"
+  },
   "settings.turnThisOffIfYourTheme": {
     "source": "0d989f86b19a5961",
     "text": "如果主题为浅色，请关闭此选项。它会在深色和浅色之间切换图标、菜单以及 OBS 自身的控件。"
@@ -9392,6 +9424,10 @@
   "settings.uninstallStartedObsWillClose": {
     "source": "2421ae8ea0eb713f",
     "text": "卸载已开始。OBS 将关闭。"
+  },
+  "settings.unknownSettingName": {
+    "source": "3e39c9e6dada019a",
+    "text": "未知的设置 {name}。"
   },
   "settings.unlimited": {
     "source": "b16d021e8f3130c8",
@@ -9509,6 +9545,10 @@
     "source": "400897802e4a1bd2",
     "text": "为哪个区域应用渐变"
   },
+  "settings.whileObsIsAway": {
+    "source": "ff7f616253d9151a",
+    "text": "OBS 关闭期间"
+  },
   "settings.whileObsRuns": {
     "source": "f9f0ff47212713fc",
     "text": "在 OBS 运行时"
@@ -9569,6 +9609,62 @@
     "source": "029bb2b88108fd44",
     "text": "此安装程序中缺少 {file}。"
   },
+  "setup.aPreparedObsConfigFileFailedItsCheck": {
+    "source": "c623c081e7a2e13f",
+    "text": "为恢复 OBS 设置准备的一个文件未通过检查：{path}"
+  },
+  "setup.aProcessHostPathEscapesIts": {
+    "source": "330500722fa73ec0",
+    "text": "进程宿主路径超出了其文件夹。"
+  },
+  "setup.aReadOnlyHardLinkWasNotRemoved": {
+    "source": "b4035bd58e3e17a6",
+    "text": "一个只读文件通过硬链接与另一个文件共享属性，因此未将其删除。"
+  },
+  "setup.aReplaykitFileChangedOutsideTheUpdate": {
+    "source": "ca32ecd29bec6cb9",
+    "text": "有一个 ReplayKit 文件在更新之外被更改：{path}"
+  },
+  "setup.aReplaykitFilePathEscapesItsFolder": {
+    "source": "42bbed43c78601fa",
+    "text": "ReplayKit 文件路径超出了其文件夹。"
+  },
+  "setup.aReplaykitFilePathIsInvalid": {
+    "source": "dfdbb7c483b4528e",
+    "text": "ReplayKit 文件路径无效。"
+  },
+  "setup.aStagedFileDoesNotMatchTheBundle": {
+    "source": "07045c5aeb3bda70",
+    "text": "为更新准备的 ReplayKit 文件与安装程序中的文件不一致：{path}"
+  },
+  "setup.addsDesktopAudioCapture": {
+    "source": "8879059ffc949ffa",
+    "text": "添加桌面音频采集。"
+  },
+  "setup.addsObsToWindowsStartup": {
+    "source": "c66cfcfa39888527",
+    "text": "将 OBS 添加到 Windows 开机启动项。"
+  },
+  "setup.addsTheDockAndClipsFiles": {
+    "source": "81dbfac3c7e7373b",
+    "text": "添加停靠窗口和片段文件。"
+  },
+  "setup.addsTheMotionBlurFilter": {
+    "source": "1c6af00f17c566e3",
+    "text": "添加动态模糊滤镜。"
+  },
+  "setup.addsTheReplaykitWindowNotificationsAnd": {
+    "source": "b3390b164d58e2fe",
+    "text": "添加 ReplayKit 窗口、通知和托盘菜单。"
+  },
+  "setup.addsTheWasdMouseOverlayPlugin": {
+    "source": "4c6135a0f134fb62",
+    "text": "添加 WASD/鼠标叠加插件。"
+  },
+  "setup.allowMonitorAndPcSleep": {
+    "source": "83edf867edc566c9",
+    "text": "允许显示器和电脑休眠"
+  },
   "setup.anArchiveEntryIsOutsideItsFolder": {
     "source": "5c34af0b62166c8e",
     "text": "此安装程序中的一个压缩包里有会解压到其文件夹之外的文件：{path}"
@@ -9613,42 +9709,6 @@
     "source": "5b79cce98daeac44",
     "text": "OBS 进程宿主的一个文件在 ReplayKit 之外被更改：{path}"
   },
-  "setup.aPreparedObsConfigFileFailedItsCheck": {
-    "source": "c623c081e7a2e13f",
-    "text": "为恢复 OBS 设置准备的一个文件未通过检查：{path}"
-  },
-  "setup.aProcessHostPathEscapesIts": {
-    "source": "330500722fa73ec0",
-    "text": "进程宿主路径超出了其文件夹。"
-  },
-  "setup.addsDesktopAudioCapture": {
-    "source": "8879059ffc949ffa",
-    "text": "添加桌面音频采集。"
-  },
-  "setup.addsObsToWindowsStartup": {
-    "source": "c66cfcfa39888527",
-    "text": "将 OBS 添加到 Windows 开机启动项。"
-  },
-  "setup.addsTheDockAndClipsFiles": {
-    "source": "81dbfac3c7e7373b",
-    "text": "添加停靠窗口和片段文件。"
-  },
-  "setup.addsTheMotionBlurFilter": {
-    "source": "1c6af00f17c566e3",
-    "text": "添加动态模糊滤镜。"
-  },
-  "setup.addsTheReplaykitWindowNotificationsAnd": {
-    "source": "b3390b164d58e2fe",
-    "text": "添加 ReplayKit 窗口、通知和托盘菜单。"
-  },
-  "setup.addsTheWasdMouseOverlayPlugin": {
-    "source": "4c6135a0f134fb62",
-    "text": "添加 WASD/鼠标叠加插件。"
-  },
-  "setup.allowMonitorAndPcSleep": {
-    "source": "83edf867edc566c9",
-    "text": "允许显示器和电脑休眠"
-  },
   "setup.anotherReplaykitUpdateIsAlready": {
     "source": "1009b6c4daadb600",
     "text": "ReplayKit 正在更改 OBS 安装或重启 OBS。"
@@ -9660,26 +9720,6 @@
   "setup.applyDefaultSettings": {
     "source": "b8bbb12c63ba3d4c",
     "text": "应用默认设置"
-  },
-  "setup.aReadOnlyHardLinkWasNotRemoved": {
-    "source": "b4035bd58e3e17a6",
-    "text": "一个只读文件通过硬链接与另一个文件共享属性，因此未将其删除。"
-  },
-  "setup.aReplaykitFileChangedOutsideTheUpdate": {
-    "source": "ca32ecd29bec6cb9",
-    "text": "有一个 ReplayKit 文件在更新之外被更改：{path}"
-  },
-  "setup.aReplaykitFilePathEscapesItsFolder": {
-    "source": "42bbed43c78601fa",
-    "text": "ReplayKit 文件路径超出了其文件夹。"
-  },
-  "setup.aReplaykitFilePathIsInvalid": {
-    "source": "dfdbb7c483b4528e",
-    "text": "ReplayKit 文件路径无效。"
-  },
-  "setup.aStagedFileDoesNotMatchTheBundle": {
-    "source": "07045c5aeb3bda70",
-    "text": "为更新准备的 ReplayKit 文件与安装程序中的文件不一致：{path}"
   },
   "setup.backUpCurrentObsSettings": {
     "source": "66f2ce2cf31015c7",
@@ -9941,17 +9981,9 @@
     "source": "902083a6f13e798b",
     "text": "{message}  （日志：{path}）"
   },
-  "setup.noProcessHostForObs": {
-    "source": "d21a9a94574f4ff7",
-    "text": "未附带适用于 OBS {version} 的共享进程宿主。请先安装受支持的 OBS 版本。"
-  },
-  "setup.theSteamCopyOfObsIsVersion": {
-    "source": "fb0ec773c77886b7",
-    "text": "Steam 版 OBS 的版本为 {installed}，而 ReplayKit 需要 OBS {target}。运行哪个版本由 Steam 决定，请改为从 obsproject.com 安装 OBS {target}。"
-  },
-  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
-    "source": "e6c5ea8f1b5de4d5",
-    "text": "OBS {installed} 比此 ReplayKit 支持的版本 OBS {target} 更新。请从 obsproject.com 安装 OBS {target}，然后重新运行 ReplayKit 安装程序。"
+  "setup.netFrameworkInstallFailed": {
+    "source": "66627ff5b476d1d5",
+    "text": "无法安装 Microsoft .NET Framework 4.8。\n\n选择“确定”以打开 Microsoft 下载页面。请从该页面安装 .NET Framework 4.8，如果其安装程序要求重启电脑，请先重启，然后重新运行此安装程序。"
   },
   "setup.netFrameworkInstallPrompt": {
     "source": "451227b9398ebce4",
@@ -9961,9 +9993,9 @@
     "source": "80d3382bc2a44ab9",
     "text": "Microsoft .NET Framework 4.8 已安装，需要重启电脑才能完成安装。\n\n请重启电脑，然后重新运行此安装程序。"
   },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "无法安装 Microsoft .NET Framework 4.8。\n\n选择“确定”以打开 Microsoft 下载页面。请从该页面安装 .NET Framework 4.8，如果其安装程序要求重启电脑，请先重启，然后重新运行此安装程序。"
+  "setup.noProcessHostForObs": {
+    "source": "d21a9a94574f4ff7",
+    "text": "未附带适用于 OBS {version} 的共享进程宿主。请先安装受支持的 OBS 版本。"
   },
   "setup.obsConfigBackupsCannotFollowALink": {
     "source": "bc3d6e06a1863f30",
@@ -9980,6 +10012,10 @@
   "setup.obsDidNotExitGracefully": {
     "source": "d232068992159151",
     "text": "OBS 或其关联进程仍在运行。安装程序已停止。"
+  },
+  "setup.obsIsNewerThanTheVersionReplaykitSupports": {
+    "source": "e6c5ea8f1b5de4d5",
+    "text": "OBS {installed} 比此 ReplayKit 支持的版本 OBS {target} 更新。请从 obsproject.com 安装 OBS {target}，然后重新运行 ReplayKit 安装程序。"
   },
   "setup.obsIsStartingBackUp": {
     "source": "13a7f357aa36308e",
@@ -10455,6 +10491,10 @@
     "source": "b65bf65a5f38add6",
     "text": "Share Preview 窗口"
   },
+  "setup.theSteamCopyOfObsIsVersion": {
+    "source": "fb0ec773c77886b7",
+    "text": "Steam 版 OBS 的版本为 {installed}，而 ReplayKit 需要 OBS {target}。运行哪个版本由 Steam 决定，请改为从 obsproject.com 安装 OBS {target}。"
+  },
   "setup.theStreamableSignInFolderIsALink": {
     "source": "b057cc516d8adc03",
     "text": "Streamable 登录文件夹是链接或目录联接，因此未做改动。"
@@ -10579,13 +10619,13 @@
     "source": "c6071353d21dc2ad",
     "text": "WebView2Loader.dll 没有 {name} 函数。"
   },
-  "setup.windowsProgramFilesWasNotFound": {
-    "source": "ae428fc60ddcbf2c",
-    "text": "找不到 Windows 的 Program Files 文件夹。"
-  },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",
     "text": "OBS ReplayKit 安装程序"
+  },
+  "setup.windowsProgramFilesWasNotFound": {
+    "source": "ae428fc60ddcbf2c",
+    "text": "找不到 Windows 的 Program Files 文件夹。"
   },
   "setup.wipeObsReplaykitConfig": {
     "source": "d71de79860083b8d",
@@ -11393,6 +11433,10 @@
     "source": "c238e1c988581057",
     "text": "正在检查更新..."
   },
+  "update.checksumFileHasNoHashFor": {
+    "source": "f87af48e9b6461c4",
+    "text": "{checksums} 中没有 {file} 的哈希。"
+  },
   "update.closingObsToApplyFiles": {
     "source": "e5ffe3ccb145941a",
     "text": "正在关闭 OBS 以应用文件"
@@ -11424,6 +11468,10 @@
   "update.downloadingReplaykitUpdate": {
     "source": "1ebef3560cf4b218",
     "text": "正在下载 ReplayKit 更新"
+  },
+  "update.githubAnsweredWithError": {
+    "source": "cca166664f451d9f",
+    "text": "GitHub 返回了错误 {status}。"
   },
   "update.installAndUninstallInSettingsAdvanced": {
     "source": "71a369ad24541ef7",
@@ -11468,18 +11516,6 @@
   "update.latestReleaseIsMissingFile": {
     "source": "b5458347e05a8f44",
     "text": "最新版本缺少 {file}。"
-  },
-  "update.versionIsNotValid": {
-    "source": "386a71c8032dcb74",
-    "text": "{version} 不是有效的版本号。"
-  },
-  "update.githubAnsweredWithError": {
-    "source": "cca166664f451d9f",
-    "text": "GitHub 返回了错误 {status}。"
-  },
-  "update.checksumFileHasNoHashFor": {
-    "source": "f87af48e9b6461c4",
-    "text": "{checksums} 中没有 {file} 的哈希。"
   },
   "update.missingUninstallConfirmation": {
     "source": "ef570a14262e0cc3",
@@ -11681,6 +11717,10 @@
     "source": "466d838f077cf823",
     "text": "正在校验下载"
   },
+  "update.versionIsNotValid": {
+    "source": "386a71c8032dcb74",
+    "text": "{version} 不是有效的版本号。"
+  },
   "update.versionVersionIsTheLatest": {
     "source": "488a2b5b6fd259e3",
     "text": "版本 {version} 为最新版本。"
@@ -11808,85 +11848,5 @@
   "wizard.welcomeToObsReplaykit": {
     "source": "3380809f0ee49121",
     "text": "欢迎使用 OBS ReplayKit"
-  },
-  "common.textBackgroundColor": {
-    "source": "5957df3e840c5bb7",
-    "text": "文字背景颜色"
-  },
-  "settings.shareCardTextColorHex": {
-    "source": "b4174234fc238477",
-    "text": "文字颜色十六进制"
-  },
-  "settings.shareCardTextBackgroundHex": {
-    "source": "f0e584b8d92dadb7",
-    "text": "文字背景颜色十六进制"
-  },
-  "capture.gameOutOfFocus": {
-    "source": "b6c1a20901e645b8",
-    "text": "游戏不在焦点上"
-  },
-  "settings.autoGameListOutOfFocusNote": {
-    "source": "52d1f268bc9b1e5f",
-    "text": "切换到其他窗口时，显示模糊的游戏画面，而不是你的桌面。"
-  },
-  "settings.autoGameListNote": {
-    "source": "190ca5cc285e21db",
-    "text": "在此添加游戏后，只要找到该游戏，即使你切换到其他窗口，片段和屏幕共享也会一直停留在游戏上。"
-  },
-  "settings.autoGameListNoteCard": {
-    "source": "92c7ddc61885a788",
-    "text": "在此添加游戏后，玩游戏时片段和屏幕共享会显示游戏，切换到其他窗口时则显示模糊的游戏画面。"
-  },
-  "settings.autoGameListNoteSwitch": {
-    "source": "6c65782093296da7",
-    "text": "在此添加游戏后，玩游戏时片段和屏幕共享会切换到该游戏，即使在窗口模式下也是如此。"
-  },
-  "capture.videoUnavailable": {
-    "source": "1371e9f5bfce72a0",
-    "text": "视频不可用"
-  },
-  "settings.autoGameListIsFull": {
-    "source": "ddf3dca3007a5da5",
-    "text": "自动游戏列表无法再添加更多游戏。"
-  },
-  "settings.inputOverlayFilesAreMissing": {
-    "source": "f76497d96b92ec86",
-    "text": "ReplayKit 安装中缺少输入叠加层的文件。"
-  },
-  "settings.layoutNumbers": {
-    "source": "82d69e39ea8b19f2",
-    "text": "WASD 数字"
-  },
-  "settings.layoutNumbersSmall": {
-    "source": "115360a295aeb980",
-    "text": "WASD 数字 小"
-  },
-  "settings.layoutValorant": {
-    "source": "61e48fdf41886315",
-    "text": "Valorant"
-  },
-  "settings.layoutValorantSmall": {
-    "source": "e9eb2c49ccefcf63",
-    "text": "Valorant 小"
-  },
-  "settings.layoutWasd": {
-    "source": "cfa35cc99d6ca28e",
-    "text": "WASD"
-  },
-  "settings.layoutWasdFull": {
-    "source": "5b0310ddfc2f0cb4",
-    "text": "WASD 完整"
-  },
-  "settings.settingMustBeBetween": {
-    "source": "5e65408ec63e27b6",
-    "text": "设置 {name} 必须介于 {min} 和 {max} 之间。"
-  },
-  "settings.settingValueNotValid": {
-    "source": "8b8b4a3ed49f1cb2",
-    "text": "设置 {name} 的值无效。"
-  },
-  "settings.showGameOutOfFocus": {
-    "source": "abd2f59f183da4cd",
-    "text": "显示“游戏不在焦点上”"
   }
 }
