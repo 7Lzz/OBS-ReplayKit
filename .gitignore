@@ -1,8 +1,10 @@
-# dotnet build outputs
+# legacy dotnet build outputs and accidental cargo target dirs outside build/
 ReplayKit/apps/setup/bin/
 ReplayKit/apps/setup/obj/
 ReplayKit/apps/helper/bin/
 ReplayKit/apps/helper/obj/
+/ReplayKit/target/
+/target/
 
 # release installer, packaging inputs and build cache
 /build/

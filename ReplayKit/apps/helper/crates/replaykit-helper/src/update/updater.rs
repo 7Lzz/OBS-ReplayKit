@@ -1000,7 +1000,7 @@ fn create_own_temp_folder(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// copies OBSReplayKit.exe, replaykit_helper.dll, WebView2Loader.dll and icon into a temp folder so the update window outlives updates
+// copies OBSReplayKit.exe, replaykit_helper.dll and icon into a temp folder so the update window outlives updates (WebView2Loader is statically linked)
 fn update_window_executable() -> PathBuf {
     let source = process_host::helper_executable();
     let helper_root = constants::helper_root();
@@ -1016,8 +1016,6 @@ fn update_window_executable() -> PathBuf {
         if dll_src.is_file() {
             fs::copy(&dll_src, dir.join("replaykit_helper.dll")).map_err(|e| e.to_string())?;
         }
-        let wv_src = helper_root.join("WebView2Loader.dll");
-        fs::copy(&wv_src, dir.join("WebView2Loader.dll")).map_err(|e| e.to_string())?;
         let icon = constants::obs_icon_path();
         if icon.is_file()
             && let Some(fname) = icon.file_name()

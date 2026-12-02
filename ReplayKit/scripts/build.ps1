@@ -2,9 +2,8 @@
 param([Parameter(Mandatory = $true)][ValidateSet('dev', 'release')][string]$Build)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build_layout.ps1')
-$repoRoot = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path $ReplayKitCache 'setup/publish'
-$bundle = Join-Path $ReplayKitCache 'setup/obj/assets.bundle.zip'
+$bundle = Join-Path $ReplayKitCache 'setup/assets.bundle.zip'
 $installerName = if ($Build -eq 'dev') { 'OBSReplayKit-dev.exe' } else { 'OBSReplayKit.exe' }
 $cargoProfile = if ($Build -eq 'dev') { 'release' } else { 'dist' }
 $installer = Join-Path $ReplayKitBuildRoot $installerName
@@ -12,9 +11,8 @@ $checksum = "$installer.sha256"
 $lockPath = Join-Path $ReplayKitBuildRoot '.build.lock'
 
 foreach ($path in $lockPath, $installer, $checksum, $bundle, $publishDir, $ReplayKitPayload,
-    (Join-Path $ReplayKitCache 'helper/bin'), (Join-Path $ReplayKitCache 'setup/bin'),
-    (Join-Path $ReplayKitCache 'setup/obj/assets-bundle'), (Join-Path $ReplayKitCache 'setup/obj/assets-zips'),
-    (Join-Path $ReplayKitDependencies 'nuget')) {
+    (Join-Path $ReplayKitCache 'rust'),
+    (Join-Path $ReplayKitCache 'setup/assets-bundle'), (Join-Path $ReplayKitCache 'setup/assets-zips')) {
     Assert-BuildPath $path
 }
 New-Item -ItemType Directory -Force -Path $ReplayKitBuildRoot | Out-Null
@@ -28,7 +26,6 @@ try {
     Write-Host '[1/4] Syncing version...'
     & (Join-Path $PSScriptRoot 'sync_version.ps1')
     & (Join-Path $PSScriptRoot 'sync_shared.ps1')
-    & (Join-Path $PSScriptRoot 'newtonsoft_source.ps1')
     Write-Host '[2/4] Building helper...'
     & powershell -NoProfile -File (Join-Path $PSScriptRoot 'build_helper.ps1') -CargoProfile $cargoProfile
     if ($LASTEXITCODE -ne 0) { throw 'Helper build failed.' }
@@ -55,13 +52,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'OBS process role verification failed.' }
     Remove-WorkDirectory $ReplayKitCache $publishDir
     try {
-        & dotnet publish (Join-Path $repoRoot 'apps\setup\ReplayKitSetup.csproj') -c Release -o $publishDir --nologo
-        if ($LASTEXITCODE -ne 0) { throw 'Installer publish failed.' }
+        & powershell -NoProfile -File (Join-Path $PSScriptRoot 'pack_setup_bundle.ps1') -BundleZip $bundle
+        if ($LASTEXITCODE -ne 0) { throw 'Asset bundle packing failed.' }
         $exe = Join-Path $publishDir 'OBSReplayKit.exe'
+        & powershell -NoProfile -File (Join-Path $PSScriptRoot 'build_setup.ps1') -CargoProfile $cargoProfile -BundleZip $bundle -OutExe $exe
+        if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Installer executable is missing.' }
         if ((Get-Item -LiteralPath $exe).Length -lt 10MB) { throw 'Installer is smaller than the required payload.' }
         $unexpected = @(Get-ChildItem -LiteralPath $publishDir -Force | Where-Object { $_.Name -ne 'OBSReplayKit.exe' })
-        if ($unexpected.Count -ne 0) { throw 'Publish produced unexpected companion files; refusing an incomplete single-file release.' }
+        if ($unexpected.Count -ne 0) { throw 'Build produced unexpected companion files; refusing an incomplete single-file release.' }
         if (-not (Test-Path -LiteralPath $bundle) -or (Get-Item -LiteralPath $bundle).Length -lt 4MB) { throw 'Embedded asset bundle is missing.' }
         $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
         $checksumFile = Join-Path $publishDir "$installerName.sha256"

@@ -1,11 +1,11 @@
-$BuildLayoutFile = Join-Path $PSScriptRoot '..\Directory.Build.props'
-$layout = ([xml][IO.File]::ReadAllText($BuildLayoutFile)).Project.PropertyGroup
-$ReplayKitBuildRoot = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) $layout.BuildDirectory)).TrimEnd('\')
-$ReplayKitPayload = Join-Path $ReplayKitBuildRoot $layout.BuildPayloadDirectory.TrimEnd('\')
-$ReplayKitPlugins = Join-Path $ReplayKitPayload $layout.BuildPluginsDirectory.TrimEnd('\')
-$ReplayKitCache = Join-Path $ReplayKitBuildRoot $layout.BuildCacheDirectory.TrimEnd('\')
-$ReplayKitGenerated = Join-Path $ReplayKitCache $layout.BuildGeneratedDirectory.TrimEnd('\')
-$ReplayKitDependencies = Join-Path $ReplayKitCache $layout.BuildDependencyDirectory.TrimEnd('\')
+# build directory layout shared by all build scripts; everything generated lands under the gitignored build\ directory beside ReplayKit\
+$BuildLayoutFile = $PSCommandPath
+$ReplayKitBuildRoot = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) '..\build')).TrimEnd('\')
+$ReplayKitPayload = Join-Path $ReplayKitBuildRoot 'payload'
+$ReplayKitPlugins = Join-Path $ReplayKitPayload 'plugins'
+$ReplayKitCache = Join-Path $ReplayKitBuildRoot 'cache'
+$ReplayKitGenerated = Join-Path $ReplayKitCache 'generated'
+$ReplayKitDependencies = Join-Path $ReplayKitCache 'dependencies'
 $ReplayKitNative = Join-Path $ReplayKitCache 'native'
 
 function Assert-BuildPath([string]$path) {

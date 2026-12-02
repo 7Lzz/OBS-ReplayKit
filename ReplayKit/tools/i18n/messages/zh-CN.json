@@ -9605,10 +9605,6 @@
     "source": "3c19c475dff15930",
     "text": "复制的文件与源文件不一致：{path}"
   },
-  "setup.aFileIsMissingFromThisSetup": {
-    "source": "029bb2b88108fd44",
-    "text": "此安装程序中缺少 {file}。"
-  },
   "setup.aPreparedObsConfigFileFailedItsCheck": {
     "source": "c623c081e7a2e13f",
     "text": "为恢复 OBS 设置准备的一个文件未通过检查：{path}"
@@ -9980,18 +9976,6 @@
   "setup.messageLogPath": {
     "source": "902083a6f13e798b",
     "text": "{message}  （日志：{path}）"
-  },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "无法安装 Microsoft .NET Framework 4.8。\n\n选择“确定”以打开 Microsoft 下载页面。请从该页面安装 .NET Framework 4.8，如果其安装程序要求重启电脑，请先重启，然后重新运行此安装程序。"
-  },
-  "setup.netFrameworkInstallPrompt": {
-    "source": "451227b9398ebce4",
-    "text": "OBS ReplayKit 需要 Microsoft .NET Framework 4.8，但此电脑尚未安装。\n\n选择“确定”以从 Microsoft 下载并打开 .NET Framework 4.8 安装程序。安装完成后，此安装程序会自动重新启动。"
-  },
-  "setup.netFrameworkNeedsRestart": {
-    "source": "80d3382bc2a44ab9",
-    "text": "Microsoft .NET Framework 4.8 已安装，需要重启电脑才能完成安装。\n\n请重启电脑，然后重新运行此安装程序。"
   },
   "setup.noProcessHostForObs": {
     "source": "d21a9a94574f4ff7",
@@ -10503,10 +10487,6 @@
     "source": "55ebd1d805547641",
     "text": "无法启动卸载窗口。\n\n{error}"
   },
-  "setup.theUnpackedWebview2LoaderDoesNotMatch": {
-    "source": "782d4160a9a1170c",
-    "text": "解压出的 WebView2Loader.dll 与此安装程序中的不一致。"
-  },
   "setup.theUpdateFailedAndCouldNotRollBack": {
     "source": "4e502eb60596cfe9",
     "text": "更新失败且无法回滚：{error} {rollbackError} ReplayKit 保留了其恢复文件。"
@@ -10542,10 +10522,6 @@
   "setup.thisSetupHasNoReplaykitFiles": {
     "source": "5c0d9ac3ca0163de",
     "text": "此安装程序在构建时未包含 ReplayKit 文件。"
-  },
-  "setup.thisSetupWasBuiltWithoutIts": {
-    "source": "eaa6a0db0d893c55",
-    "text": "此安装程序构建时没有 ReplayKit 版本号。"
   },
   "setup.turnsOnTheDefaultsThisVersion": {
     "source": "6ad1da665e140849",
@@ -10614,10 +10590,6 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "验证更新文件"
-  },
-  "setup.webview2LoaderHasNoFunction": {
-    "source": "c6071353d21dc2ad",
-    "text": "WebView2Loader.dll 没有 {name} 函数。"
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

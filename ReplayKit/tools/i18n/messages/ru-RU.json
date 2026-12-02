@@ -9614,10 +9614,6 @@
     "source": "3c19c475dff15930",
     "text": "Скопированный файл не совпадает с исходным: {path}"
   },
-  "setup.aFileIsMissingFromThisSetup": {
-    "source": "029bb2b88108fd44",
-    "text": "В этом установщике нет {file}."
-  },
   "setup.aPreparedObsConfigFileFailedItsCheck": {
     "source": "c623c081e7a2e13f",
     "text": "Файл, подготовленный для восстановления настроек OBS, не прошёл проверку: {path}"
@@ -9989,18 +9985,6 @@
   "setup.messageLogPath": {
     "source": "902083a6f13e798b",
     "text": "{message}  (журнал: {path})"
-  },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "Не удалось установить Microsoft .NET Framework 4.8.\n\nНажмите «ОК», чтобы открыть страницу загрузки Microsoft. Установите оттуда .NET Framework 4.8, перезагрузите компьютер, если его установщик попросит об этом, и снова запустите этот установщик."
-  },
-  "setup.netFrameworkInstallPrompt": {
-    "source": "451227b9398ebce4",
-    "text": "Для OBS ReplayKit нужен Microsoft .NET Framework 4.8, который не установлен на этом компьютере.\n\nНажмите «ОК», чтобы скачать установщик .NET Framework 4.8 с сайта Microsoft и открыть его. Когда он завершит работу, этот установщик снова запустится сам."
-  },
-  "setup.netFrameworkNeedsRestart": {
-    "source": "80d3382bc2a44ab9",
-    "text": "Microsoft .NET Framework 4.8 установлен, и для завершения установки нужно перезагрузить компьютер.\n\nПерезагрузите компьютер, а затем снова запустите этот установщик."
   },
   "setup.noProcessHostForObs": {
     "source": "d21a9a94574f4ff7",
@@ -10515,10 +10499,6 @@
     "source": "55ebd1d805547641",
     "text": "Не удалось запустить окно удаления.\n\n{error}"
   },
-  "setup.theUnpackedWebview2LoaderDoesNotMatch": {
-    "source": "782d4160a9a1170c",
-    "text": "Распакованный WebView2Loader.dll не совпадает с тем, что в этом установщике."
-  },
   "setup.theUpdateFailedAndCouldNotRollBack": {
     "source": "4e502eb60596cfe9",
     "text": "Обновление не удалось, и отменить его тоже не получилось: {error} {rollbackError} ReplayKit сохранил свои файлы восстановления."
@@ -10554,10 +10534,6 @@
   "setup.thisSetupHasNoReplaykitFiles": {
     "source": "5c0d9ac3ca0163de",
     "text": "Этот установщик собран без файлов ReplayKit."
-  },
-  "setup.thisSetupWasBuiltWithoutIts": {
-    "source": "eaa6a0db0d893c55",
-    "text": "Эта установка собрана без версии ReplayKit."
   },
   "setup.turnsOnTheDefaultsThisVersion": {
     "source": "6ad1da665e140849",
@@ -10626,10 +10602,6 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "Проверить файлы обновления"
-  },
-  "setup.webview2LoaderHasNoFunction": {
-    "source": "c6071353d21dc2ad",
-    "text": "В WebView2Loader.dll нет функции {name}."
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

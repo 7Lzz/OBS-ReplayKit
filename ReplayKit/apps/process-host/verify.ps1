@@ -12,17 +12,19 @@ if (-not (Test-Path -LiteralPath (Join-Path $root '.replaykit-portable') -PathTy
 $exe = Join-Path $root 'bin/64bit/replaykit-host/obs64.exe'
 $profile = Join-Path $root 'verification-profile'
 $roaming = Join-Path $profile 'Roaming'
-# the helper goes where the role host looks for it, the place shared/ReplayKitFolder.cs names
-$folderSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../shared/ReplayKitFolder.cs') -Raw
-$folderName = [regex]::Match($folderSource, 'const\s+string\s+Name\s*=\s*"([^"]+)"').Groups[1].Value
-$helperExe = [regex]::Match($folderSource, 'const\s+string\s+HelperExe\s*=\s*@"([^"]+)"').Groups[1].Value
-if (-not $folderName -or -not $helperExe) { throw 'Could not read the replaykit folder from shared/ReplayKitFolder.cs' }
+# the helper goes where the role host looks for it, the place shared/src/values.rs names
+$folderSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../shared/src/values.rs') -Raw
+$folderMatch = [regex]::Match($folderSource, 'pub\s+const\s+REPLAYKIT_FOLDER_NAME\s*:\s*&str\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+$helperMatch = [regex]::Match($folderSource, 'pub\s+const\s+REPLAYKIT_FOLDER_HELPER_EXE\s*:\s*&str\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+$folderName = if ($folderMatch.Success) { [regex]::Unescape($folderMatch.Groups[1].Value) } else { '' }
+$helperExe = if ($helperMatch.Success) { [regex]::Unescape($helperMatch.Groups[1].Value) } else { '' }
+if (-not $folderName -or -not $helperExe) { throw 'Could not read the replaykit folder from shared/src/values.rs' }
 $helperPath = Join-Path (Join-Path (Join-Path $roaming 'obs-studio') $folderName) $helperExe
 $helper = Split-Path -Parent $helperPath
 New-Item -ItemType Directory -Force -Path $helper,(Join-Path $profile 'Local'),(Join-Path $profile 'Temp') | Out-Null
 Copy-Item -LiteralPath $HelperAssembly -Destination $helperPath -Force
 $helperSrcDir = Split-Path -Parent $HelperAssembly
-foreach ($companion in @('replaykit_helper.dll', 'WebView2Loader.dll')) {
+foreach ($companion in @('replaykit_helper.dll')) {
     $src = Join-Path $helperSrcDir $companion
     if (Test-Path -LiteralPath $src -PathType Leaf) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $helper $companion) -Force

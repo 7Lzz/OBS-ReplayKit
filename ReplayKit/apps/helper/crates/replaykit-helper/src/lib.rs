@@ -1,9 +1,7 @@
 #![recursion_limit = "512"]
 // entry point: a normal launch binds the loopback listener and runs the accept loop; hidden CLI modes (--host-info, --prepare-theme, --relaunch-obs, --restart-obs, --playback-wake, --transcode-poll, --update-watchdog, --update-startup-check, --update-window) run one job and exit. exports RunHelper for both the thin OBSReplayKit.exe stub and the OBS role host.
 #[allow(dead_code)]
-pub mod shared_values {
-    include!(concat!(env!("OUT_DIR"), "/helper_shared_values.rs"));
-}
+pub use replaykit_shared::values as shared_values;
 
 pub mod audio;
 pub mod clips;
@@ -28,7 +26,7 @@ pub mod process_host;
 pub mod quick_actions;
 pub mod sdk;
 pub mod settings;
-pub mod shared;
+pub use replaykit_shared as shared;
 pub mod state;
 pub mod storage;
 pub mod update;

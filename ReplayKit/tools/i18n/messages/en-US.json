@@ -9609,10 +9609,6 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
     "text": "A copied file does not match its source: {path}"
   },
-  "setup.aFileIsMissingFromThisSetup": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller. {file} is a file name.",
-    "text": "{file} is missing from this setup."
-  },
   "setup.aPreparedObsConfigFileFailedItsCheck": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {path} is a file or folder path.",
     "text": "A file prepared to restore the OBS settings failed its check: {path}"
@@ -9984,18 +9980,6 @@
   "setup.messageLogPath": {
     "context": "Text in the installer and uninstaller. Keep {message}, {path} as written.",
     "text": "{message}  (log: {path})"
-  },
-  "setup.netFrameworkInstallFailed": {
-    "context": "Windows dialog shown when the Microsoft .NET Framework 4.8 installer could not be downloaded, was not signed by Microsoft or ended with an error. OK opens the Microsoft download page in the browser; use the label Windows gives the OK button in your language. Keep product names as written.",
-    "text": "Microsoft .NET Framework 4.8 could not be installed.\n\nChoose OK to open the Microsoft download page. Install .NET Framework 4.8 from there, restart the PC if its installer asks you to, then run this installer again."
-  },
-  "setup.netFrameworkInstallPrompt": {
-    "context": "Windows dialog the installer shows first, before anything else, when Microsoft .NET Framework 4.8 is missing. OK downloads the .NET Framework 4.8 installer from Microsoft and opens it; use the label Windows gives the OK button in your language. Keep product names as written.",
-    "text": "OBS ReplayKit needs Microsoft .NET Framework 4.8, which is not installed on this PC.\n\nChoose OK to download the .NET Framework 4.8 installer from Microsoft and open it. Once it has finished, this installer starts again by itself."
-  },
-  "setup.netFrameworkNeedsRestart": {
-    "context": "Windows dialog shown after the Microsoft .NET Framework 4.8 installer finished and asked for a restart of the PC. Keep product names as written.",
-    "text": "Microsoft .NET Framework 4.8 is installed, and the PC needs a restart to finish it.\n\nRestart the PC, then run this installer again."
   },
   "setup.noProcessHostForObs": {
     "context": "Reason a step of the installer stopped, shown in the installer window. Keep {version} as written; it is an OBS version.",
@@ -10508,10 +10492,6 @@
     "context": "Message the helper shows when an action fails or finishes in the installer and uninstaller. Keep {error} as written.",
     "text": "The uninstall window could not start.\n\n{error}"
   },
-  "setup.theUnpackedWebview2LoaderDoesNotMatch": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "The unpacked WebView2Loader.dll does not match the one in this setup."
-  },
   "setup.theUpdateFailedAndCouldNotRollBack": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {error} is why the update failed and {rollbackError} why undoing it failed, as the system gives them.",
     "text": "The update failed and could not be rolled back: {error} {rollbackError} ReplayKit kept its recovery files."
@@ -10547,10 +10527,6 @@
   "setup.thisSetupHasNoReplaykitFiles": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "This setup was built without its ReplayKit files."
-  },
-  "setup.thisSetupWasBuiltWithoutIts": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "This setup was built without its ReplayKit version."
   },
   "setup.turnsOnTheDefaultsThisVersion": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
@@ -10619,10 +10595,6 @@
   "setup.verifyUpdateFiles": {
     "context": "First progress step in the setup window for a local update. Setup checks its bundled files before closing OBS.",
     "text": "Verify update files"
-  },
-  "setup.webview2LoaderHasNoFunction": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller. {name} is the name of a function in the dll.",
-    "text": "WebView2Loader.dll has no {name} function."
   },
   "setup.windowTitle": {
     "context": "Windows installer caption.",

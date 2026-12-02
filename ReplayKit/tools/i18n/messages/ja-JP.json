@@ -9605,10 +9605,6 @@
     "source": "3c19c475dff15930",
     "text": "コピーしたファイルがコピー元と一致しません: {path}"
   },
-  "setup.aFileIsMissingFromThisSetup": {
-    "source": "029bb2b88108fd44",
-    "text": "このセットアップに {file} がありません。"
-  },
   "setup.aPreparedObsConfigFileFailedItsCheck": {
     "source": "c623c081e7a2e13f",
     "text": "OBS 設定の復元用に準備したファイルが確認に失敗しました: {path}"
@@ -9980,18 +9976,6 @@
   "setup.messageLogPath": {
     "source": "902083a6f13e798b",
     "text": "{message}  (ログ: {path})"
-  },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "Microsoft .NET Framework 4.8 をインストールできませんでした。\n\n［OK］を選ぶと Microsoft のダウンロード ページが開きます。そこから .NET Framework 4.8 をインストールし、そのインストーラーに求められた場合は PC を再起動してから、このインストーラーをもう一度実行してください。"
-  },
-  "setup.netFrameworkInstallPrompt": {
-    "source": "451227b9398ebce4",
-    "text": "OBS ReplayKit には Microsoft .NET Framework 4.8 が必要ですが、この PC にはインストールされていません。\n\n［OK］を選ぶと、Microsoft から .NET Framework 4.8 のインストーラーをダウンロードして開きます。完了すると、このインストーラーが自動的にもう一度起動します。"
-  },
-  "setup.netFrameworkNeedsRestart": {
-    "source": "80d3382bc2a44ab9",
-    "text": "Microsoft .NET Framework 4.8 がインストールされました。完了するには PC の再起動が必要です。\n\nPC を再起動してから、このインストーラーをもう一度実行してください。"
   },
   "setup.noProcessHostForObs": {
     "source": "d21a9a94574f4ff7",
@@ -10503,10 +10487,6 @@
     "source": "55ebd1d805547641",
     "text": "アンインストールウィンドウを開始できませんでした。\n\n{error}"
   },
-  "setup.theUnpackedWebview2LoaderDoesNotMatch": {
-    "source": "782d4160a9a1170c",
-    "text": "展開した WebView2Loader.dll がこのセットアップ内のものと一致しません。"
-  },
   "setup.theUpdateFailedAndCouldNotRollBack": {
     "source": "4e502eb60596cfe9",
     "text": "更新に失敗し、元に戻すこともできませんでした: {error} {rollbackError} ReplayKit は復元用のファイルを残しています。"
@@ -10542,10 +10522,6 @@
   "setup.thisSetupHasNoReplaykitFiles": {
     "source": "5c0d9ac3ca0163de",
     "text": "このセットアップは ReplayKit のファイルを含まずにビルドされています。"
-  },
-  "setup.thisSetupWasBuiltWithoutIts": {
-    "source": "eaa6a0db0d893c55",
-    "text": "このセットアップは ReplayKit のバージョンなしでビルドされています。"
   },
   "setup.turnsOnTheDefaultsThisVersion": {
     "source": "6ad1da665e140849",
@@ -10614,10 +10590,6 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "アップデートファイルを確認"
-  },
-  "setup.webview2LoaderHasNoFunction": {
-    "source": "c6071353d21dc2ad",
-    "text": "WebView2Loader.dll に {name} 関数がありません。"
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

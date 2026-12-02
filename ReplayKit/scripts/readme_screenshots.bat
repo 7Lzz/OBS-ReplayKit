@@ -23,8 +23,8 @@ function Read-Constant([string]$relativePath, [string]$pattern, [string]$what) {
     return $match.Groups[1].Value
 }
 
-$helper = 'http://' + (Read-Constant 'shared\HelperEndpoint.cs' 'const\s+string\s+Host\s*=\s*"([^"]+)"' 'the helper host') + ':' + (Read-Constant 'shared\HelperEndpoint.cs' 'const\s+int\s+Port\s*=\s*(\d+)\s*;' 'the helper port')
-$tempRoot = Join-Path $env:TEMP (Read-Constant 'shared\TempLayout.cs' 'const\s+string\s+Folder\s*=\s*"([^"]+)"' 'the temp folder')
+$helper = 'http://' + (Read-Constant 'shared\src\values.rs' 'pub\s+const\s+HELPER_ENDPOINT_HOST\s*:\s*&str\s*=\s*"([^"]+)"' 'the helper host') + ':' + (Read-Constant 'shared\src\values.rs' 'pub\s+const\s+HELPER_ENDPOINT_PORT\s*:\s*i32\s*=\s*(\d+)\s*;' 'the helper port')
+$tempRoot = Join-Path $env:TEMP (Read-Constant 'shared\src\values.rs' 'pub\s+const\s+TEMP_LAYOUT_FOLDER\s*:\s*&str\s*=\s*"([^"]+)"' 'the temp folder')
 # the name obs gives every audio track, which tells the helper the tracks are the mix, desktop, discord and microphone
 $obsAudioHandler = Read-Constant 'apps\helper\crates\replaykit-helper\src\clips\saved_clip_audio.rs' 'const\s+OBS_AUDIO_HANDLER:\s*&str\s*=\s*"([^"]+)"' 'the obs audio track name'
 $demoDir = Join-Path $tempRoot 'readme-demo'

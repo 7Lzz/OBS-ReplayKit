@@ -46,7 +46,7 @@ try {
         Write-UpdateWarning "Could not reach $latestUrl to check for a newer ffmpeg (repo has $current)."
     } elseif ((Compare-Version $latest $current) -gt 0) {
         Write-UpdateWarning "A new release of ffmpeg is available: $current -> $latest"
-        Write-UpdateWarning "To update, replace ReplayKit\downloads\ffmpeg-tools.zip with the gyan.dev ffmpeg-$latest-essentials_build zip. Commit the archive, then update ArchiveUrl to pin that commit and update FfmpegSha256 and FfprobeSha256 in shared\VideoTools.cs."
+        Write-UpdateWarning "To update, replace ReplayKit\downloads\ffmpeg-tools.zip with the gyan.dev ffmpeg-$latest-essentials_build zip. Commit the archive, then update VIDEO_TOOLS_ARCHIVE_URL to pin that commit and update VIDEO_TOOLS_FFMPEG_SHA256 and VIDEO_TOOLS_FFPROBE_SHA256 in shared\src\values.rs."
     } else {
         Write-Host "ffmpeg $current is the latest release." -ForegroundColor Green
     }

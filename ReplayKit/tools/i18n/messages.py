@@ -15,9 +15,9 @@ PLURALS = {
     "fr": {"one", "many", "other"}, "ja": {"other"}, "pt": {"one", "many", "other"},
     "ru": {"one", "few", "many", "other"}, "zh": {"other"},
 }
-CALL = re.compile(r'\b(RK_MH?|(?:Locales|SetupLocale)\.Message|locales::message|SetupLocale\.Pair|SetupLocale\.Error|TrMessage|replaykit_message)\(\s*"([^"]+)"')
+CALL = re.compile(r'\b(RK_MH?|locales::message|setup_locale::message|setup_locale::pair|setup_locale::error|TrMessage|replaykit_message)\(\s*"([^"]+)"')
 # an id the checker cannot read could name a message that does not exist, which would show the raw id as text
-COMPUTED_CALL = re.compile(r'(?<!QString )(?<!function )(?<!fn )\b(?:RK_MH?|(?:Locales|SetupLocale)\.Message|locales::message|SetupLocale\.Pair|SetupLocale\.Error|TrMessage|replaykit_message)\(\s*(?![\s"])')
+COMPUTED_CALL = re.compile(r'(?<!QString )(?<!function )(?<!fn )\b(?:RK_MH?|locales::message|setup_locale::message|setup_locale::pair|setup_locale::error|TrMessage|replaykit_message)\(\s*(?![\s"])')
 ATTRIBUTE = re.compile(r'\bdata-i18n(?:-title|-placeholder|-aria-label|-data-tooltip|-alt)?\s*=\s*(["\'])([^"\']+)\1')
 # the english-keyed lookups the messages replaced; one that comes back would show english text again
 LEGACY_CALL = re.compile(r'\b(?:RK_T|(?:Locales|SetupLocale)\.T|Tr)\(')
@@ -45,8 +45,8 @@ def write(path, data):
 
 
 def languages():
-    source = (ROOT / "shared/LanguageMatch.cs").read_text(encoding="utf-8")
-    return re.search(r'SupportedCodes\s*=\s*"([^"]+)"', source)[1].split(",")
+    source = (ROOT / "shared/src/values.rs").read_text(encoding="utf-8")
+    return re.search(r'LANGUAGE_SUPPORTED_CODES\s*:\s*&str\s*=\s*"([^"]+)"', source)[1].split(",")
 
 
 def revision(text):
@@ -75,7 +75,7 @@ def problem(text, plural, language, placeholders=None):
 
 def references(catalog):
     paths = sorted((ROOT / "ui").glob("*.html")) + sorted((ROOT / "ui").glob("*.js"))
-    paths += sorted((ROOT / "apps").glob("*/*.cs")) + sorted((ROOT / "apps/setup").glob("*.html"))
+    paths += sorted((ROOT / "apps/setup/src").rglob("*.rs")) + sorted((ROOT / "apps/setup").glob("*.html"))
     paths += sorted((ROOT / "apps/helper/crates").rglob("*.rs"))
     paths += sorted((ROOT / "plugins/replaykit/src").rglob("*.cpp")) + sorted((ROOT / "plugins/replaykit/src").rglob("*.hpp"))
     used = set()
@@ -95,8 +95,8 @@ def references(catalog):
                 used.add(ident)
                 if ident not in catalog:
                     yield f"{rel}:{source.count(chr(10), 0, match.start()) + 1}: unknown message {ident}"
-                elif isinstance(catalog[ident]["text"], dict) and (matcher is ATTRIBUTE or match[1] not in ("RK_M", "RK_MH", "Locales.Message", "locales::message", "SetupLocale.Message", "SetupLocale.Pair", "SetupLocale.Error")):
-                    yield f"{rel}: plural message {ident} requires RK_M, Locales.Message or SetupLocale.Message with a numeric count"
+                elif isinstance(catalog[ident]["text"], dict) and (matcher is ATTRIBUTE or match[1] not in ("RK_M", "RK_MH", "locales::message", "setup_locale::message", "setup_locale::pair", "setup_locale::error")):
+                    yield f"{rel}: plural message {ident} requires RK_M, locales::message or setup_locale::message with a numeric count"
     for ident in sorted(set(catalog) - used):
         yield f"en-US {ident}: unused message"
 

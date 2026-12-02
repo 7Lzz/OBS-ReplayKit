@@ -9611,10 +9611,6 @@
     "source": "3c19c475dff15930",
     "text": "Un fichier copié ne correspond pas à sa source : {path}"
   },
-  "setup.aFileIsMissingFromThisSetup": {
-    "source": "029bb2b88108fd44",
-    "text": "{file} est absent de ce programme d'installation."
-  },
   "setup.aPreparedObsConfigFileFailedItsCheck": {
     "source": "c623c081e7a2e13f",
     "text": "Un fichier préparé pour restaurer les paramètres OBS n'a pas passé sa vérification : {path}"
@@ -9986,18 +9982,6 @@
   "setup.messageLogPath": {
     "source": "902083a6f13e798b",
     "text": "{message}  (journal : {path})"
-  },
-  "setup.netFrameworkInstallFailed": {
-    "source": "66627ff5b476d1d5",
-    "text": "Microsoft .NET Framework 4.8 n’a pas pu être installé.\n\nChoisissez OK pour ouvrir la page de téléchargement de Microsoft. Installez .NET Framework 4.8 depuis cette page, redémarrez le PC si son programme d’installation le demande, puis relancez ce programme d’installation."
-  },
-  "setup.netFrameworkInstallPrompt": {
-    "source": "451227b9398ebce4",
-    "text": "OBS ReplayKit a besoin de Microsoft .NET Framework 4.8, qui n’est pas installé sur ce PC.\n\nChoisissez OK pour télécharger le programme d’installation de .NET Framework 4.8 depuis Microsoft et l’ouvrir. Une fois l’installation terminée, ce programme d’installation redémarre de lui-même."
-  },
-  "setup.netFrameworkNeedsRestart": {
-    "source": "80d3382bc2a44ab9",
-    "text": "Microsoft .NET Framework 4.8 est installé, et le PC doit redémarrer pour terminer l’installation.\n\nRedémarrez le PC, puis relancez ce programme d’installation."
   },
   "setup.noProcessHostForObs": {
     "source": "d21a9a94574f4ff7",
@@ -10511,10 +10495,6 @@
     "source": "55ebd1d805547641",
     "text": "La fenêtre de désinstallation n'a pas pu démarrer.\n\n{error}"
   },
-  "setup.theUnpackedWebview2LoaderDoesNotMatch": {
-    "source": "782d4160a9a1170c",
-    "text": "Le WebView2Loader.dll décompressé ne correspond pas à celui de ce programme d'installation."
-  },
   "setup.theUpdateFailedAndCouldNotRollBack": {
     "source": "4e502eb60596cfe9",
     "text": "La mise à jour a échoué et n'a pas pu être annulée : {error} {rollbackError} ReplayKit a conservé ses fichiers de récupération."
@@ -10550,10 +10530,6 @@
   "setup.thisSetupHasNoReplaykitFiles": {
     "source": "5c0d9ac3ca0163de",
     "text": "Ce programme d'installation a été créé sans ses fichiers ReplayKit."
-  },
-  "setup.thisSetupWasBuiltWithoutIts": {
-    "source": "eaa6a0db0d893c55",
-    "text": "Cette installation a été compilée sans sa version de ReplayKit."
   },
   "setup.turnsOnTheDefaultsThisVersion": {
     "source": "6ad1da665e140849",
@@ -10622,10 +10598,6 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "Vérifier les fichiers de mise à jour"
-  },
-  "setup.webview2LoaderHasNoFunction": {
-    "source": "c6071353d21dc2ad",
-    "text": "WebView2Loader.dll n'a pas de fonction {name}."
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",
