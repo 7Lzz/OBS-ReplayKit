@@ -1995,6 +1995,13 @@
     background-color: transparent;
     border-color: transparent;
   }
+  .btn.is-progress {
+    animation: rk-progress-in 150ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  @keyframes rk-progress-in {
+    from { opacity: 0; transform: translateY(3px) scale(.985); }
+    to   { opacity: 1; transform: none; }
+  }
   .btn.is-progress .progress-track {
     position: absolute;
     left: 12px;
@@ -2005,6 +2012,26 @@
     border-radius: 3px;
     background: var(--grey3);
     overflow: hidden;
+  }
+  /* predictive shimmer while the worker is probing/spinning up before real percentages arrive */
+  .btn.is-progress.is-starting .progress-track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 42%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent 0%, var(--link_accent) 50%, transparent 100%);
+    opacity: .85;
+    animation: rk-progress-starting 1.15s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes rk-progress-starting {
+    from { transform: translateX(-110%); }
+    to   { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn.is-progress,
+    .btn.is-progress.is-starting .progress-track::after { animation: none; }
   }
   .btn.is-progress .progress-phase {
     position: absolute;

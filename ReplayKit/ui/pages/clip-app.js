@@ -325,6 +325,7 @@ const CLIP_HOVER_PROFILES = {
   const localState = new Map();
   // keep the card busy until the requested job appears in /status or the grace window expires
   const optimisticStates = new Map();
+  const pendingCompressStarts = new Set();
   const OPTIMISTIC_STATE_GRACE_MS = 10000;
   function markLocalState(name, st, requestId = "") {
     localState.set(name, st);
@@ -2741,6 +2742,7 @@ const CLIP_HOVER_PROFILES = {
       // repaint the card before the helper round-trip. drop every local trace of the job and null out the last status snapshot so renderActions cant re-derive "uploading" from stale data; the grace window in syncUploadJobState covers the poll or two before the helper catches up.
       if (filename) {
         cancelledUploads.set(filename, Date.now());
+        pendingCompressStarts.delete(filename);
         progressVisuals.delete(filename);
         localState.delete(filename);
         optimisticStates.delete(filename);
@@ -2751,6 +2753,7 @@ const CLIP_HOVER_PROFILES = {
         anyUploading = localState.size > 0;
         rerenderCard(filename);
       } else {
+        pendingCompressStarts.clear();
         localState.clear();
         optimisticStates.clear();
         pendingLinkCreations.clear();
@@ -4871,6 +4874,7 @@ const CLIP_HOVER_PROFILES = {
     const stillTicking = (state === "compressing" || state === "uploading");
     const queuedCompression = state === "compressing" && activeJob?.phase === "queued";
     const finalizing = stillTicking && uploadPhaseIsFinalizing(activeJob);
+    const starting = stillTicking && !queuedCompression && !finalizing && (pendingCompressStarts.has(clip.name) || uploadPct <= 0);
     // amber transcode bar while streamable processes; the link is only offered once it is playable (ready, or our poll timed out and we give it the benefit of the doubt). a failed transcode offers no link.
     const showTranscodeBar = !!clip.streamable_url && processing && !stillTicking;
     const showCopy = !!clip.streamable_url && !processing && !failed;
@@ -4885,6 +4889,7 @@ const CLIP_HOVER_PROFILES = {
       clip.uploaded_at || 0,
       clip.retention_days || 0,
       uploadPct,
+      starting ? 1 : 0,
       (status && status.phase) || "",
       processing ? 1 : 0,
       failed ? 1 : 0,
@@ -4898,6 +4903,7 @@ const CLIP_HOVER_PROFILES = {
         card.dataset.actionSig = actionSig;
         const xBtn = bar.querySelector(".progress-cancel");
         if (xBtn) xBtn.disabled = !!(status && status.state === "cancelling");
+        bar.classList.toggle("is-starting", starting);
         bar.classList.toggle("is-finalizing", finalizing);
         bar.classList.toggle("is-queued", !!queuedCompression);
         const phaseLabel = bar.querySelector(".progress-phase");
@@ -5039,6 +5045,7 @@ const CLIP_HOVER_PROFILES = {
       }
       const xBtn = btn.querySelector(".progress-cancel");
       if (xBtn) xBtn.disabled = !!(status && status.state === "cancelling");
+      btn.classList.toggle("is-starting", starting);
       btn.classList.toggle("is-finalizing", finalizing);
       btn.classList.toggle("is-queued", !!queuedCompression);
       btn.querySelector(".progress-phase").textContent = queuedCompression ? RK_M("clips.queued") : "";
@@ -6259,9 +6266,30 @@ const CLIP_HOVER_PROFILES = {
     pendingCompressOverwriteFile = null;
   }
 
-  function markOverwriteCompressionStarted(name, requestId) {
+  function markOverwriteCompressionPending(name) {
+    if (!name) return;
     cancelledUploads.delete(name);
     progressVisuals.delete(name);
+    pendingCompressStarts.add(name);
+    markLocalState(name, "compressing");
+    anyUploading = true;
+    rerenderCard(name);
+  }
+
+  function clearPendingCompression(name) {
+    if (!name || !pendingCompressStarts.delete(name)) return;
+    localState.delete(name);
+    optimisticStates.delete(name);
+    progressVisuals.delete(name);
+    anyUploading = localState.size > 0;
+    rerenderCard(name);
+  }
+
+  function markOverwriteCompressionStarted(name, requestId) {
+    const wasPending = pendingCompressStarts.delete(name);
+    cancelledUploads.delete(name);
+    // keep the existing progressVisuals entry when transitioning from the predictive bar so there is no snap/flicker
+    if (!wasPending) progressVisuals.delete(name);
     markLocalState(name, "compressing", requestId);
     anyUploading = true;
     scheduleNextPoll(POLL_UPLOAD_MS);
@@ -6272,8 +6300,13 @@ const CLIP_HOVER_PROFILES = {
   async function startCompressOverwrite(file, mode, scaleHeight) {
     if (!file) return;
     scaleHeight = scaleHeight > 0 ? scaleHeight : 0;
+    if (!pendingCompressStarts.has(file)) markOverwriteCompressionPending(file);
     const priorCancel = inFlightCancels.get(file);
     if (priorCancel) { try { await priorCancel; } catch {} }
+    if (cancelledUploads.has(file)) {
+      clearPendingCompression(file);
+      return;
+    }
     try {
       const res = await fetch(HELPER + "/compress-overwrite?file=" + encodeURIComponent(file)
                               + "&mode=" + encodeURIComponent(mode)
@@ -6282,6 +6315,8 @@ const CLIP_HOVER_PROFILES = {
                               { method: "POST", cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
+        clearPendingCompression(file);
+        if (cancelledUploads.has(file)) return;
         if (data && data.alreadyCompressed) {
           showToast(data.message || RK_M("clips.alreadyCompressed"), "info");
           scheduleToastHide(4000);
@@ -6289,12 +6324,20 @@ const CLIP_HOVER_PROFILES = {
         }
         throw new Error(data.message || ("HTTP " + res.status));
       }
+      // if the user clicked cancel while /compress-overwrite was still probing, kill the newly created job instead of reviving the card
+      if (cancelledUploads.has(file)) {
+        pendingCompressStarts.delete(file);
+        await cancelActiveUpload(file, data.requestId || "", true);
+        return;
+      }
       markOverwriteCompressionStarted(file, data.requestId);
       let label = mode === "fast" ? RK_M("clips.compressingFast") : RK_M("clips.compressingSmaller");
       if (scaleHeight > 0) label = RK_M("clips.labelHeightP", { label, height: scaleHeight });
       showToast(RK_M("clips.labelName", { label, name: '<span translate="no">' + escapeHtml(file) + "</span>" }), "info");
       scheduleToastHide(3000);
     } catch (err) {
+      clearPendingCompression(file);
+      if (cancelledUploads.has(file)) return;
       showToast(RK_M("clips.couldnTStartCompressError", { error: err.message || err }));
       scheduleToastHide(TOAST_ERROR_MS);
     }
@@ -6308,6 +6351,8 @@ const CLIP_HOVER_PROFILES = {
       const mode = card.dataset.mode || "smaller";
       const scaleHeight = currentCompressScaleHeight();
       closeCompressModePicker();
+      // show the progress bar on the card immediately before the modal close paint and backend probe finish
+      markOverwriteCompressionPending(file);
       await afterPopupPaint();
       startCompressOverwrite(file, mode, scaleHeight);
     });
@@ -6646,6 +6691,7 @@ const CLIP_HOVER_PROFILES = {
     const total = queue.length;
     let done = 0;
     setCompressAllButton("running", { done, total });
+    if (queue.length > 0) markOverwriteCompressionPending(queue[0]);
     await afterPopupPaint();
 
     while (queue.length > 0 && !compressAllAbort) {
@@ -6660,30 +6706,41 @@ const CLIP_HOVER_PROFILES = {
           const data = await res.json().catch(() => ({}));
           if (res.ok && data.ok) {
             started = true;
-            markOverwriteCompressionStarted(name, data.requestId);
+            if (compressAllAbort || cancelledUploads.has(name)) {
+              pendingCompressStarts.delete(name);
+              await cancelActiveUpload(name, data.requestId || "", true);
+            } else {
+              markOverwriteCompressionStarted(name, data.requestId);
+            }
           } else if (data && data.alreadyCompressed) {
             // race: marker appeared between candidate scan and now. skip silently.
+            clearPendingCompression(name);
             started = true;
           } else if (data && data.busy) {
             // server is at the (steady or burst) cap. short wait.
+            clearPendingCompression(name);
             attempts++;
             const wait = Math.min(3000, 600 + attempts * 200);
             await new Promise(r => setTimeout(r, wait));
           } else {
             // genuine error -- skip this clip, dont get stuck.
+            clearPendingCompression(name);
             started = true;
           }
         } catch (e) {
+          clearPendingCompression(name);
           attempts++;
           const wait = Math.min(5000, 800 + attempts * 400);
           await new Promise(r => setTimeout(r, wait));
           if (attempts > 8) started = true; // bail to avoid infinite loop
         }
       }
+      clearPendingCompression(name);
       queue.shift();
       done++;
       setCompressAllButton("running", { done, total });
     }
+    if (queue.length > 0) clearPendingCompression(queue[0]);
 
     compressAllRunning = false;
     compressAllAbort = false;
