@@ -8,7 +8,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 set(REPLAYKIT_VERSION "" CACHE STRING "the release version stamped into the exe")
 set(REPLAYKIT_ICON_DIR "" CACHE PATH "the folder of replaykit.ico and share/obs-swirl-mask.png")
-set(REPLAYKIT_SHARE_MOTION "" CACHE FILEPATH "ui/_share-motion.html, the shader body of the moving theme ground")
+set(REPLAYKIT_SHARE_MOTION "" CACHE FILEPATH "ui/partials/_share-motion.html, the shader body of the moving theme ground")
 if(NOT REPLAYKIT_VERSION OR NOT REPLAYKIT_ICON_DIR OR NOT REPLAYKIT_SHARE_MOTION)
     message(FATAL_ERROR "build thru cargo xtask build-share-window (or build.bat), which passes the version, the icon folder and the share motion shader")
 endif()

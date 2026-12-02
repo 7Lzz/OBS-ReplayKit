@@ -1,4 +1,4 @@
-"""make the obs swirl mask the share card ground turns: the signed distance to the swirl of resources/icons/share/obs-logo-outline.svg, its view box drawn at 1024 x 1024, edge at half grey and the data-mask-range of ui/_share-motion.html from black to white."""
+"""make the obs swirl mask the share card ground turns: the signed distance to the swirl of resources/icons/share/obs-logo-outline.svg, its view box drawn at 1024 x 1024, edge at half grey and the data-mask-range of ui/partials/_share-motion.html from black to white."""
 
 import argparse
 import math
@@ -11,7 +11,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 ICONS = HERE.parent.parent / "resources" / "icons" / "share"
-MOTION = HERE.parent.parent / "ui" / "_share-motion.html"
+MOTION = HERE.parent.parent / "ui" / "partials" / "_share-motion.html"
 SIZE = 1024
 # each curve piece becomes this many straight steps, far below a pixel at 1024
 CURVE_STEPS = 48

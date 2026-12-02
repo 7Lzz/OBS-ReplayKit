@@ -33,7 +33,7 @@ pub fn run(
     assert_build_path(&out_exe)?;
 
     let icon_dir = layout.kit_root.join("resources/icons");
-    let motion = layout.kit_root.join("ui/_share-motion.html");
+    let motion = layout.kit_root.join("ui/partials/_share-motion.html");
     let swirl = icon_dir.join("share/obs-swirl-mask.png");
     let version = sync_version::read_version(layout)?;
 

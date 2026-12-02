@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
 [dependencies]
-replaykit-shared = { path = "../../../../shared" }
+replaykit-shared = { path = "../../../shared" }
 base64 = "0.22"
 flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

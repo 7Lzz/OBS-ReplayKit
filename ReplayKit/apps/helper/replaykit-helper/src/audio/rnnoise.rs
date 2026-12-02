@@ -25,7 +25,7 @@ const ACTIVATION_SIGMOID: i32 = 1;
 const ACTIVATION_RELU: i32 = 2;
 const EXPECTED_MODEL_BYTES: usize = 87_503;
 
-const MODEL_BYTES: &[u8] = include_bytes!("../../../../Rnnoise/rnnoise_model.bin");
+const MODEL_BYTES: &[u8] = include_bytes!("../../rnnoise/rnnoise_model.bin");
 
 const TANSIG: [f32; 201] = [
     0.000000, 0.039979, 0.079830, 0.119427, 0.158649, 0.197375, 0.235496, 0.272905,

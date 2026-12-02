@@ -12,9 +12,9 @@ use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
 const BUNDLED_PLACEHOLDER_THUMBNAIL: &[u8] =
-    include_bytes!("../../../../../../resources/icons/fallback/placeholder-thumbnail.svg");
+    include_bytes!("../../../../../resources/icons/fallback/placeholder-thumbnail.svg");
 const BUNDLED_OBS_ICON_SVG: &[u8] =
-    include_bytes!("../../../../../../resources/icons/fallback/obs-icon.svg");
+    include_bytes!("../../../../../resources/icons/fallback/obs-icon.svg");
 
 struct PendingJob {
     done: Mutex<Option<Option<PathBuf>>>,

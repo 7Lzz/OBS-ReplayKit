@@ -3,7 +3,7 @@
 
     python make.py "C:\\Program Files\\obs-studio\\bin\\64bit\\Bango Cat"
 
-Writes ../../ui/overlay-preview/bongo-keys/: one white label per key in three styles
+Writes ../../ui/assets/overlay-preview/bongo-keys/: one white label per key in three styles
 (hand and handbold: the Comic Sans letters of the standard and keyboard modes, at each one's weight; plain: the Arial letters of the
 feixue keys), the blank face of every key of every mode as a patch of its picture, and manifest.json, which says how to draw a label
 on each key: the label the key shows today is fitted onto the font's same label, so a new one lands as big, as stretched, as leaned
@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 from skimage.morphology import skeletonize
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.normpath(os.path.join(HERE, "..", "..", "ui", "overlay-preview", "bongo-keys"))
+OUT = os.path.normpath(os.path.join(HERE, "..", "..", "ui", "assets", "overlay-preview", "bongo-keys"))
 FONTS = {
     # the standard and keyboard modes' labels are Comic Sans drawn onto the keys; Comic Relief (SIL Open Font License) is drawn to
     # its shapes and metrics. Their strokes are about 15% of a letter's height, but 18% on the keyboard mode's pressed keys:

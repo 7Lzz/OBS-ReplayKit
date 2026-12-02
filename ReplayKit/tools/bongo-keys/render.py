@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = os.path.normpath(os.path.join(HERE, "..", "..", "ui", "overlay-preview", "bongo-keys"))
+KEYS = os.path.normpath(os.path.join(HERE, "..", "..", "ui", "assets", "overlay-preview", "bongo-keys"))
 SHORT_BELOW = 0.55  # a long label squeezed under this share of its natural size takes its short form
 MIN_SMALL_PX = 8.0  # nor is a small line drawn shorter than this many pixels of the picture: the label takes its short form
 

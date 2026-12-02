@@ -70,10 +70,10 @@ fn is_excluded_file(full_path: &Path, kit_root: &Path) -> bool {
     if path_lower.starts_with(&user_icons) {
         return true;
     }
-    let rk_theme = normalize_path(&kit_root.join("ui/rk-theme.css"))
+    let rk_theme = normalize_path(&kit_root.join("ui/pages/rk-theme.css"))
         .to_string_lossy()
         .to_ascii_lowercase();
-    if path_lower == rk_theme {
+    if path_lower == rk_theme || name.eq_ignore_ascii_case("rk-theme.css") {
         return true;
     }
     false
@@ -178,21 +178,20 @@ pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>) -> Result<(), String
 
     let result = (|| -> Result<(), String> {
         let rk_stage = stage_dir.join("obs-studio").join(rk_folder);
-        let ui_helper_js = normalize_path(&layout.kit_root.join("ui/helper-endpoint.js"))
-            .to_string_lossy()
-            .to_ascii_lowercase();
         let dock_stage = rk_stage.join("obs-custom-dock");
-        copy_tree_filtered(
-            &layout.kit_root.join("ui"),
-            &dock_stage,
-            &layout.kit_root,
-            |p| {
-                normalize_path(p)
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    == ui_helper_js
-            },
-        )?;
+        // ui/ is split into pages/, partials/, and assets/ in the repo, and flattened into obs-custom-dock/ here so runtime dock URLs, #include partials, and updates from earlier releases stay identical
+        for ui_dir in ["ui/pages", "ui/partials", "ui/assets"] {
+            copy_tree_filtered(
+                &layout.kit_root.join(ui_dir),
+                &dock_stage,
+                &layout.kit_root,
+                |p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("helper-endpoint.js"))
+                },
+            )?;
+        }
         copy_file_to_dir(&layout.generated.join("helper-endpoint.js"), &dock_stage)?;
 
         let helper_dst = rk_stage.join("scripts/helper");

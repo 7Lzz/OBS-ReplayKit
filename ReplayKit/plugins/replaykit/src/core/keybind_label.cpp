@@ -9,7 +9,7 @@ namespace rk {
 
 namespace {
 
-// mirrors keyLabel() in ui/_hotkey-keys.html exactly, so the tray and title badges read the same as the settings hotkey field for the same binding.
+// mirrors keyLabel() in ui/partials/_hotkey-keys.html exactly, so the tray and title badges read the same as the settings hotkey field for the same binding.
 std::string KeyLabelFromObsKey(const std::string &obsKey)
 {
 	if (obsKey == "OBS_KEY_ESCAPE")
@@ -37,7 +37,7 @@ std::string KeyLabelFromObsKey(const std::string &obsKey)
 
 } // namespace
 
-// same modifier set/order/key-name mapping as comboToLabel() in ui/_hotkey-keys.html, but joined with a bare "+" (no spaces) so the chip stays as compact as possible and never stretches the menu wider than it needs to be.
+// same modifier set/order/key-name mapping as comboToLabel() in ui/partials/_hotkey-keys.html, but joined with a bare "+" (no spaces) so the chip stays as compact as possible and never stretches the menu wider than it needs to be.
 std::string KeybindLabelFromSettingsJson(const std::string &settingsBody, const char *field)
 {
 	std::string obj = ExtractJsonObjectField(settingsBody, field);

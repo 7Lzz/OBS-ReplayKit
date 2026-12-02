@@ -40,7 +40,7 @@ pub fn overlay(english: &mut Map<String, Value>, translations: &Map<String, Valu
     }
 }
 
-// the cldr cardinal rules of the supported languages for whole numbers, the categories tools/i18n/messages.py asks each translation for
+// the cldr cardinal rules of the supported languages for whole numbers, the categories xtask i18n asks each translation for
 pub fn plural_form(locale: &str, n: i64) -> &'static str {
     let n = n.unsigned_abs();
     let lang = if locale.len() >= 2 { &locale[..2] } else { "" };

@@ -7,7 +7,7 @@ const { loadCore, loadModel } = require('./cubism');
 
 const repo = path.resolve(__dirname, '..', '..');
 const bangoCat = process.argv[2] || 'C:\\Program Files\\obs-studio\\bin\\64bit\\Bango Cat';
-const output = process.argv[3] || path.join(repo, 'ui', 'overlay-preview', 'bongo-models');
+const output = process.argv[3] || path.join(repo, 'ui', 'assets', 'overlay-preview', 'bongo-models');
 // the params Bongobs-Cat Model::Update writes; every other param stays at its default there, and baking one of those (CatParamKeyDown moves feixue paws at its middle key only) would break the multilinear blend
 const DRIVEN = ['ParamAngleX', 'ParamAngleY', 'ParamAngleZ', 'ParamEyeBallX', 'ParamEyeBallY', 'ParamMouseX', 'ParamMouseY', 'ParamMouseLeftDown', 'ParamMouseRightDown', 'ParamBodyAngleX', 'ParamBreath'];
 // model units to pixels with the source defaults (scale 1.83 on a 1280 wide frame), only for the error report

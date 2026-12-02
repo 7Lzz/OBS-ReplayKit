@@ -26,7 +26,7 @@ The goal is simple: **one app for streaming, recording, clipping, and managing v
 
 ## Screenshots
 
-Images may be outdated to the current look of the GUI. Maintainers can refresh them with `ReplayKit/scripts/readme_screenshots.bat` while OBS runs with SDK mode on.
+Images may be outdated to the current look of the GUI. Maintainers can refresh them with `ReplayKit/tools/readme_screenshots.bat` while OBS runs with SDK mode on.
 
 ### Clip library
 

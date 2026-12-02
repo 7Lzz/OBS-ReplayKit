@@ -18,7 +18,7 @@ use std::sync::{Mutex, OnceLock};
 use zip::ZipArchive;
 
 const MAX_LOCALE_BYTES: u64 = 4 * 1024 * 1024;
-const I18N_RUNTIME_HTML: &str = include_str!("../../../ui/_i18n.html");
+const I18N_RUNTIME_HTML: &str = include_str!("../../../ui/partials/_i18n.html");
 
 fn locale_dir() -> String {
     format!("obs-studio/{REPLAYKIT_FOLDER_NAME}/locale/")

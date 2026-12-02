@@ -232,11 +232,12 @@ fn check_references(
     catalog: &Map<String, Value>,
 ) -> Result<Vec<String>, String> {
     let mut paths = Vec::new();
-    paths.extend(collect_glob_ext(&kit_root.join("ui"), false, &["html"])?);
-    paths.extend(collect_glob_ext(&kit_root.join("ui"), false, &["js"])?);
+    paths.extend(collect_glob_ext(&kit_root.join("ui/pages"), false, &["html"])?);
+    paths.extend(collect_glob_ext(&kit_root.join("ui/pages"), false, &["js"])?);
+    paths.extend(collect_glob_ext(&kit_root.join("ui/partials"), false, &["html"])?);
     paths.extend(collect_glob_ext(&kit_root.join("apps/setup/src"), true, &["rs"])?);
     paths.extend(collect_glob_ext(&kit_root.join("apps/setup"), false, &["html"])?);
-    paths.extend(collect_glob_ext(&kit_root.join("apps/helper/crates"), true, &["rs"])?);
+    paths.extend(collect_glob_ext(&kit_root.join("apps/helper"), true, &["rs"])?);
     paths.extend(collect_glob_ext(&kit_root.join("plugins/replaykit/src"), true, &["cpp"])?);
     paths.extend(collect_glob_ext(&kit_root.join("plugins/replaykit/src"), true, &["hpp"])?);
 
@@ -359,7 +360,7 @@ fn check_references(
 }
 
 pub fn compile_messages(layout: &BuildLayout, destination: Option<&Path>) -> Result<(), String> {
-    let source_dir = layout.kit_root.join("tools").join("i18n").join("messages");
+    let source_dir = layout.kit_root.join("resources").join("locale").join("messages");
     let catalog_val = read_unique_json(&source_dir.join("en-US.json"))?;
     let catalog = catalog_val
         .as_object()
@@ -523,7 +524,7 @@ pub fn compile_messages(layout: &BuildLayout, destination: Option<&Path>) -> Res
 
 /// writes the english catalog and the page runtime as scripts beside the dock pages, for a dock opened from disk before the helper answers
 pub fn write_dock_scripts(layout: &BuildLayout, directory: &Path) -> Result<(), String> {
-    let source_dir = layout.kit_root.join("tools").join("i18n").join("messages");
+    let source_dir = layout.kit_root.join("resources").join("locale").join("messages");
     let catalog_val = read_unique_json(&source_dir.join("en-US.json"))?;
     let catalog = catalog_val
         .as_object()
@@ -538,14 +539,14 @@ pub fn write_dock_scripts(layout: &BuildLayout, directory: &Path) -> Result<(), 
     // escape < so no message can close the script it is loaded as
     english = english.replace('<', "\\u003c");
 
-    let i18n_html_path = layout.kit_root.join("ui").join("_i18n.html");
+    let i18n_html_path = layout.kit_root.join("ui/partials/_i18n.html");
     let i18n_html = fs::read_to_string(&i18n_html_path)
         .map_err(|e| format!("Could not read {}: {e}", i18n_html_path.display()))?;
     let script_re = Regex::new(r"(?s)<script>(.*?)</script>").unwrap();
     let runtime = script_re
         .captures(&i18n_html)
         .and_then(|c| c.get(1))
-        .ok_or("ui/_i18n.html holds no runtime script")?
+        .ok_or("ui/partials/_i18n.html holds no runtime script")?
         .as_str()
         .trim();
 
@@ -596,7 +597,7 @@ fn strip_accelerator(text: &str) -> String {
 }
 
 pub fn seed_obs(layout: &BuildLayout, directory: &Path) -> Result<(), String> {
-    let source_dir = layout.kit_root.join("tools").join("i18n").join("messages");
+    let source_dir = layout.kit_root.join("resources").join("locale").join("messages");
     let catalog_val = read_unique_json(&source_dir.join("en-US.json"))?;
     let catalog = catalog_val
         .as_object()

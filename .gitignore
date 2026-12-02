@@ -23,6 +23,7 @@ ReplayKit/apps/helper/obj/
 /ReplayKit/apps/process-host/obs_audio_group.hpp
 /ReplayKit/apps/process-host/replaykit_folder.hpp
 /ReplayKit/ui/helper-endpoint.js
+/ReplayKit/ui/pages/helper-endpoint.js
 
 # runtime state the installer and helper write into the users appdata; ignored in case a live folder is ever copied into the repo, so credentials, cookies and per-user paths can never be committed
 helper_config.json
@@ -52,6 +53,7 @@ ReplayKit/resources/icons/user/
 ReplayKit/resources/themes-user/
 # theme stylesheet the helper generates for the file:// dock
 ReplayKit/ui/rk-theme.css
+ReplayKit/ui/pages/rk-theme.css
 
 # backups created by the installer + cleanup
 obs-studio.bak.*/
@@ -72,10 +74,3 @@ logs/
 Thumbs.db
 desktop.ini
 .DS_Store
-# working files of tools/i18n/i18n.py; the merged translations live in resources/locale
-ReplayKit/tools/i18n/__pycache__
-ReplayKit/tools/i18n/parts/
-ReplayKit/tools/i18n/chunks/
-ReplayKit/tools/i18n/seeds/
-ReplayKit/tools/i18n/todo/
-ReplayKit/tools/i18n/done/

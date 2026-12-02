@@ -20,7 +20,7 @@ fn parse_version_json(path: &std::path::Path) -> (String, [u16; 4]) {
 
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let helper_dir = manifest_dir.join("../..");
+    let helper_dir = manifest_dir.join("..");
     let icon = helper_dir.join("obs-replaykit.ico");
     let manifest = helper_dir.join("app.manifest");
     let version_json = helper_dir.join("../../version.json");
