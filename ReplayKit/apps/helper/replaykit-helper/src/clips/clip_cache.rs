@@ -15,8 +15,8 @@ pub const DONE_MARKER: &str = "done";
 const BUDGET_BYTES: u64 = 400 * 1024 * 1024;
 // nothing is kept for longer than this without being used, whatever room is left
 const MAX_IDLE: Duration = Duration::from_secs(30 * 86_400);
-// an unfinished entry younger than this belongs to a job that is still running
-const UNFINISHED_GRACE: Duration = Duration::from_secs(10 * 60);
+// an unfinished entry younger than this belongs to a job that is still running (longer than audio track extraction's 20 min cap)
+const UNFINISHED_GRACE: Duration = Duration::from_secs(25 * 60);
 
 fn gate() -> &'static Mutex<()> {
     static G: OnceLock<Mutex<()>> = OnceLock::new();
@@ -90,6 +90,7 @@ fn collect_entries() -> Vec<CacheEntry> {
     let now = SystemTime::now();
     let referenced = drafts::referenced_assets();
     let editor_open = job_coordinator::has_open_editor();
+    let active_jobs = job_coordinator::has_active_jobs();
     let Ok(kinds) = fs::read_dir(constants::cache_dir()) else {
         return list;
     };
@@ -105,6 +106,9 @@ fn collect_entries() -> Vec<CacheEntry> {
         let is_import = kind_name.eq_ignore_ascii_case("imports")
             || kind_name.eq_ignore_ascii_case("media")
             || kind_name.eq_ignore_ascii_case("videos");
+        let is_editor_cache = kind_name.eq_ignore_ascii_case("tracks")
+            || kind_name.eq_ignore_ascii_case("film")
+            || kind_name.eq_ignore_ascii_case("keyframes");
         let Ok(children) = fs::read_dir(&kind_path) else {
             continue;
         };
@@ -118,11 +122,13 @@ fn collect_entries() -> Vec<CacheEntry> {
             if meta.is_dir() {
                 let done = p.join(DONE_MARKER).is_file();
                 let dir_key = p.to_string_lossy().to_ascii_lowercase();
-                let held = is_import
+                let held = (is_import
                     && (editor_open
+                        || active_jobs
                         || referenced
                             .as_ref()
-                            .is_none_or(|set| set.contains(&dir_key)));
+                            .is_none_or(|set| set.contains(&dir_key))))
+                    || (is_editor_cache && editor_open);
                 list.push(CacheEntry {
                     bytes: dir_bytes_recursive(&p),
                     path: p,

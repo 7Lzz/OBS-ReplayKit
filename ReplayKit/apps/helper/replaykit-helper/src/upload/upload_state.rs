@@ -1,13 +1,14 @@
 // upload job status tracking, cancellation, job reservations and stale temp cleanup
+use crate::editor::job_coordinator;
 use crate::locales;
 use crate::state::{UploadJobRecord, constants, state};
 use chrono::Utc;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
 pub fn new_request_id() -> String {
@@ -48,8 +49,14 @@ pub struct UploadStatePatch<'a> {
 }
 
 fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
+    // once cancellation is requested, ignore late non-terminal progress updates that would flip state back from "cancelling"
+    let cancelling = target.cancel_requested && patch.cancel_requested != Some(false);
+    let finishing = patch.active == Some(false)
+        || matches!(patch.state, Some("error" | "idle" | "done"));
     if let Some(v) = patch.state {
-        target.state = v.to_string();
+        if !cancelling || finishing || v == "cancelling" {
+            target.state = v.to_string();
+        }
     }
     if let Some(v) = patch.active {
         target.active = v;
@@ -70,10 +77,14 @@ fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
         target.message = v.to_string();
     }
     if let Some(v) = patch.phase {
-        target.phase = v.to_string();
+        if !cancelling || finishing || v == "cancelling" || v == "cancelled" {
+            target.phase = v.to_string();
+        }
     }
     if let Some(v) = patch.percent {
-        target.percent = v;
+        if !cancelling || finishing {
+            target.percent = v;
+        }
     }
     if let Some(v) = patch.kind {
         target.kind = v.to_string();
@@ -141,115 +152,50 @@ pub fn get_upload_status_snapshot() -> Value {
     current
 }
 
-// per-job reservation tracking for uploads, compress-uploads and delete-uploads
-struct ActiveJobEntry {
-    paths: Vec<String>,
-    instant: bool,
-    cancel: Arc<AtomicBool>,
-    committed: bool,
-}
-
-fn active_jobs() -> &'static Mutex<HashMap<String, ActiveJobEntry>> {
-    static JOBS: OnceLock<Mutex<HashMap<String, ActiveJobEntry>>> = OnceLock::new();
-    JOBS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
+// per-job reservations backed by the single job_coordinator so uploads, compressions, trims, renames and deletes share one concurrency cap, one path lock table, and one cancel path
 pub struct JobReservation {
-    request_id: String,
-    cancel: Arc<AtomicBool>,
-    handed_off: bool,
+    res: job_coordinator::Reservation,
 }
 
 impl JobReservation {
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.cancel)
+        self.res.cancel_flag()
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.res.is_cancelled()
     }
 
     pub fn request_id(&self) -> &str {
-        &self.request_id
+        self.res.id()
     }
 
-    // marks the reservation as owned by a spawned background task which will call finish_job on completion
-    pub fn into_async_guard(mut self) -> AsyncJobGuard {
-        self.handed_off = true;
-        AsyncJobGuard {
-            request_id: self.request_id.clone(),
-            cancel: Arc::clone(&self.cancel),
-        }
-    }
-}
-
-impl Drop for JobReservation {
-    fn drop(&mut self) {
-        if !self.handed_off {
-            finish_job(&self.request_id, &self.cancel);
-        }
+    // hands the reservation to a spawned background task whose Drop finishes the job
+    pub fn into_async_guard(self) -> AsyncJobGuard {
+        AsyncJobGuard { res: self.res }
     }
 }
 
 pub struct AsyncJobGuard {
-    request_id: String,
-    cancel: Arc<AtomicBool>,
+    res: job_coordinator::Reservation,
 }
 
 impl AsyncJobGuard {
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.cancel)
+        self.res.cancel_flag()
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        self.res.is_cancelled()
     }
 
     pub fn commit<F: FnOnce()>(&self, action: F) -> bool {
-        let mut jobs = active_jobs().lock().unwrap();
-        let Some(entry) = jobs.get_mut(&self.request_id) else {
-            return false;
-        };
-        if entry.committed || entry.cancel.load(Ordering::Relaxed) {
-            return false;
-        }
-        action();
-        entry.committed = true;
-        true
+        job_coordinator::commit(self.res.id(), || {
+            action();
+            Ok(())
+        })
+        .is_ok()
     }
-}
-
-impl Drop for AsyncJobGuard {
-    fn drop(&mut self) {
-        finish_job(&self.request_id, &self.cancel);
-    }
-}
-
-fn finish_job(request_id: &str, cancel: &Arc<AtomicBool>) {
-    if cancel.load(Ordering::Relaxed) {
-        set_upload_state(UploadStatePatch {
-            request_id: Some(request_id),
-            state: Some("error"),
-            error: Some("Cancelled"),
-            phase: Some("cancelled"),
-            percent: Some(0),
-            ..Default::default()
-        });
-    }
-    {
-        let mut data = state().upload_state.lock().unwrap();
-        if let Some(rec) = data.jobs.get_mut(request_id) {
-            rec.active = false;
-            if rec.state == "preparing" {
-                rec.state = "idle".into();
-            }
-            rec.updated_at = Utc::now().timestamp_millis();
-        }
-        if data.upload.request_id == request_id {
-            data.upload.active = false;
-            if data.upload.state == "preparing" {
-                data.upload.state = "idle".into();
-            }
-            data.upload.updated_at = Utc::now().timestamp_millis();
-        }
-    }
-    active_jobs().lock().unwrap().remove(request_id);
 }
 
 pub fn try_reserve_job(
@@ -258,67 +204,21 @@ pub fn try_reserve_job(
     path: &Path,
     kind: &str,
 ) -> Result<JobReservation, String> {
-    let norm = path.to_string_lossy().to_ascii_lowercase();
-    let instant = kind == "delete" || kind == "rename";
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut jobs = active_jobs().lock().unwrap();
-        if jobs.values().any(|j| j.paths.iter().any(|p| p == &norm)) {
-            return Err(locales::message("clips.clipHasOperationRunning", &[]));
-        }
-        let running = jobs.values().filter(|j| !j.instant).count();
-        if !instant && running >= constants::MAX_CONCURRENT_VIDEO_JOBS {
-            return Err(locales::message(
-                "helper.alreadyRunningCountClipOperations",
-                &[("count", running.to_string())],
-            ));
-        }
-        jobs.insert(
-            request_id.to_string(),
-            ActiveJobEntry {
-                paths: vec![norm],
-                instant,
-                cancel: Arc::clone(&cancel),
-                committed: false,
-            },
-        );
-    }
-    set_upload_state(UploadStatePatch {
-        request_id: Some(request_id),
-        state: Some("preparing"),
-        active: Some(true),
-        clip_name: Some(clip_name),
-        kind: Some(kind),
-        ..Default::default()
-    });
-    Ok(JobReservation {
-        request_id: request_id.to_string(),
-        cancel,
-        handed_off: false,
-    })
+    let res = job_coordinator::try_reserve(request_id, clip_name, path, kind, None, None)?;
+    Ok(JobReservation { res })
 }
 
 pub fn cancel_job(request_id: &str) -> bool {
-    let mut jobs = active_jobs().lock().unwrap();
-    let Some(entry) = jobs.get_mut(request_id) else {
-        return false;
-    };
-    if entry.committed {
+    if request_id.trim().is_empty() {
         return false;
     }
-    entry.cancel.store(true, Ordering::Relaxed);
-    drop(jobs);
-    set_upload_state(UploadStatePatch {
-        request_id: Some(request_id),
-        state: Some("cancelling"),
-        phase: Some("cancelling"),
-        cancel_requested: Some(true),
-        ..Default::default()
-    });
-    true
+    job_coordinator::cancel(request_id)
 }
 
 pub fn is_cancel_requested(request_id: &str) -> bool {
+    if job_coordinator::is_cancelled(request_id) {
+        return true;
+    }
     let data = state().upload_state.lock().unwrap();
     data.jobs
         .get(request_id)
@@ -327,20 +227,39 @@ pub fn is_cancel_requested(request_id: &str) -> bool {
 }
 
 pub fn cancel_active_upload(clip_name: &str, request_id: &str) -> (bool, String) {
-    let target_id = {
-        let data = state().upload_state.lock().unwrap();
-        if !request_id.trim().is_empty() {
-            data.jobs.get(request_id).map(|j| j.request_id.clone())
-        } else if !clip_name.trim().is_empty() {
-            data.jobs
-                .values()
-                .find(|j| j.active && j.clip_name.eq_ignore_ascii_case(clip_name))
-                .map(|j| j.request_id.clone())
-        } else if data.upload.active {
-            Some(data.upload.request_id.clone())
-        } else {
-            None
-        }
+    let req_trim = request_id.trim();
+    let clip_trim = clip_name.trim();
+    let target_id = if !req_trim.is_empty() {
+        Some(req_trim.to_string())
+    } else {
+        // snapshot candidates before touching job_coordinator so the two locks are never nested
+        let (candidates, fallback) = {
+            let data = state().upload_state.lock().unwrap();
+            let list: Vec<(String, i64)> = if !clip_trim.is_empty() {
+                data.jobs
+                    .values()
+                    .filter(|j| j.active && j.clip_name.eq_ignore_ascii_case(clip_trim))
+                    .map(|j| (j.request_id.clone(), j.updated_at))
+                    .collect()
+            } else {
+                data.jobs
+                    .values()
+                    .filter(|j| j.active)
+                    .map(|j| (j.request_id.clone(), j.updated_at))
+                    .collect()
+            };
+            let fb = if clip_trim.is_empty() && data.upload.active {
+                Some(data.upload.request_id.clone())
+            } else {
+                None
+            };
+            (list, fb)
+        };
+        candidates
+            .into_iter()
+            .max_by_key(|(id, updated_at)| (job_coordinator::has_job(id), *updated_at))
+            .map(|(id, _)| id)
+            .or(fallback)
     };
 
     let Some(id) = target_id else {
@@ -438,4 +357,12 @@ pub fn clear_stale_compressed_temp_files() {
     for file in enumerate_stale_temp_files(true) {
         let _ = fs::remove_file(&file);
     }
+}
+
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static L: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    L.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }

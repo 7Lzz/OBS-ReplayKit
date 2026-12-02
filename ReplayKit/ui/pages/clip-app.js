@@ -2658,11 +2658,19 @@ const CLIP_HOVER_PROFILES = {
       const pending = pendingLinkCreations.get(job.clipName);
       const matchesPendingRequest = pending &&
         (!pending.requestId || !job.requestId || pending.requestId === job.requestId);
-      const isBusy = job.active && (st === "uploading" || st === "compressing");
+      const busyState = st === "uploading" || st === "compressing"
+        ? st
+        : st === "preparing"
+          ? ((job.kind && job.kind.indexOf("compress") === 0) ? "compressing" : "uploading")
+          : "";
+      const isBusy = job.active && !!busyState;
       if (isBusy) {
         active = true;
         byName.set(job.clipName, job);
-        localState.set(job.clipName, st);
+        localState.set(job.clipName, busyState);
+      } else if (job.active && st === "cancelling") {
+        // keep fast polling alive until the cancelled worker finishes teardown without re-showing a cancelled card as active
+        active = true;
       } else if (st === "done" && job.url) {
         if (matchesPendingRequest) pendingLinkCreations.delete(job.clipName);
         const completionKey = job.requestId || (job.clipName + "|" + job.url);
@@ -4888,6 +4896,8 @@ const CLIP_HOVER_PROFILES = {
       const bar = actions.querySelector(".btn.is-progress:not(.is-transcode)");
       if (bar) {
         card.dataset.actionSig = actionSig;
+        const xBtn = bar.querySelector(".progress-cancel");
+        if (xBtn) xBtn.disabled = !!(status && status.state === "cancelling");
         bar.classList.toggle("is-finalizing", finalizing);
         bar.classList.toggle("is-queued", !!queuedCompression);
         const phaseLabel = bar.querySelector(".progress-phase");
@@ -5022,10 +5032,13 @@ const CLIP_HOVER_PROFILES = {
           xBtn.disabled = true;
           bulkUploadQueued.delete(name);
           const job = lastUploadJobsByName.get(name);
-          cancelActiveUpload(name, (job && job.requestId) || "");
+          const opt = optimisticStates.get(name);
+          cancelActiveUpload(name, (job && job.requestId) || (opt && opt.requestId) || "");
         });
         actions.appendChild(btn);
       }
+      const xBtn = btn.querySelector(".progress-cancel");
+      if (xBtn) xBtn.disabled = !!(status && status.state === "cancelling");
       btn.classList.toggle("is-finalizing", finalizing);
       btn.classList.toggle("is-queued", !!queuedCompression);
       btn.querySelector(".progress-phase").textContent = queuedCompression ? RK_M("clips.queued") : "";
@@ -6259,6 +6272,8 @@ const CLIP_HOVER_PROFILES = {
   async function startCompressOverwrite(file, mode, scaleHeight) {
     if (!file) return;
     scaleHeight = scaleHeight > 0 ? scaleHeight : 0;
+    const priorCancel = inFlightCancels.get(file);
+    if (priorCancel) { try { await priorCancel; } catch {} }
     try {
       const res = await fetch(HELPER + "/compress-overwrite?file=" + encodeURIComponent(file)
                               + "&mode=" + encodeURIComponent(mode)
@@ -6681,20 +6696,28 @@ const CLIP_HOVER_PROFILES = {
     }
   }
 
+  function stopBulkCompress() {
+    // button doubles as a stop when running. aborting stops scheduling new clips and cancels every in-flight compression through cancelActiveUpload so cards repaint and requestIds match cleanly.
+    compressAllAbort = true;
+    const inflight = [];
+    localState.forEach((s, name) => {
+      if (s === "compressing") inflight.push(name);
+    });
+    inflight.forEach((name) => {
+      const job = lastUploadJobsByName.get(name);
+      const opt = optimisticStates.get(name);
+      cancelActiveUpload(name, (job && job.requestId) || (opt && opt.requestId) || "", true);
+    });
+    if (inflight.length) {
+      showToast(RK_M("clips.uploadCancelled"), "info");
+      scheduleToastHide(2500);
+    }
+  }
+
   if (compressAllBtn) compressAllBtn.addEventListener("click", () => {
     if (compressAllBtn.classList.contains("is-disabled")) return;
     if (compressAllRunning) {
-      // button doubles as a stop when running. aborting just stops scheduling new clips. without also cancelling the in-flight encodes, ffmpeg keeps burning the gpu/cpu on whatevers already running, which is what the user wanted to interrupt. walk localstate for anything currently in "compressing" and post cancel for each.
-      compressAllAbort = true;
-      const inflight = [];
-      localState.forEach((s, name) => {
-        if (s === "compressing") inflight.push(name);
-      });
-      inflight.forEach((name) => {
-        fetch(HELPER + "/cancel-upload?file=" + encodeURIComponent(name)
-              + "&t=" + Date.now(),
-              { method: "POST", cache: "no-store" }).catch(() => {});
-      });
+      stopBulkCompress();
       return;
     }
     openCompressAllModal();
@@ -6800,7 +6823,7 @@ const CLIP_HOVER_PROFILES = {
   if (bulkCompressBtn) {
     bulkCompressBtn.addEventListener("click", () => {
       if (compressAllRunning) {
-        compressAllAbort = true;
+        stopBulkCompress();
         return;
       }
       const queue = selectedCompressCandidates();

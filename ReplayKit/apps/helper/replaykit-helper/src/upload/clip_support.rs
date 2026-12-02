@@ -60,6 +60,15 @@ fn with_clips_db_lock<T, F: FnOnce(&Path) -> Result<T, String>>(
     db_path: &Path,
     action: F,
 ) -> Result<T, String> {
+    struct MutexGuardHandle(windows::Win32::Foundation::HANDLE);
+    impl Drop for MutexGuardHandle {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = ReleaseMutex(self.0);
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
     let full_str = db_path
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
@@ -76,12 +85,8 @@ fn with_clips_db_lock<T, F: FnOnce(&Path) -> Result<T, String>>(
         }
         return Err(locales::message("clips.clipDatabaseIsBusy", &[]));
     }
-    let res = action(db_path);
-    unsafe {
-        let _ = ReleaseMutex(handle);
-        let _ = CloseHandle(handle);
-    }
-    res
+    let _guard = MutexGuardHandle(handle);
+    action(db_path)
 }
 
 fn load_db_raw(path: &Path) -> Result<Map<String, Value>, String> {
@@ -713,12 +718,22 @@ pub fn run_native_capture(
 
 pub fn probe_video_duration(path: &Path) -> Option<(f64, &'static str)> {
     let never = Arc::new(AtomicBool::new(false));
+    probe_video_duration_cancellable(path, &never)
+}
+
+pub fn probe_video_duration_cancellable(
+    path: &Path,
+    cancel: &Arc<AtomicBool>,
+) -> Option<(f64, &'static str)> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     let path_s = path.to_string_lossy().into_owned();
     if let Some(ffprobe) = find_tool("ffprobe.exe")
         && let Ok((0, out)) = run_native_capture(
             &ffprobe,
             &["-v", "error", "-show_entries", "format=duration", "-of", "json", &path_s],
-            &never,
+            cancel,
             30_000,
         )
         && let Ok(val) = serde_json::from_str::<Value>(&out)
@@ -728,9 +743,12 @@ pub fn probe_video_duration(path: &Path) -> Option<(f64, &'static str)> {
     {
         return Some((d, "ffprobe"));
     }
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     if let Some(ffmpeg) = find_tool("ffmpeg.exe")
         && let Ok((_, out)) =
-            run_native_capture(&ffmpeg, &["-hide_banner", "-i", &path_s], &never, 30_000)
+            run_native_capture(&ffmpeg, &["-hide_banner", "-i", &path_s], cancel, 30_000)
     {
         static DUR_RE: OnceLock<Regex> = OnceLock::new();
         let re = DUR_RE.get_or_init(|| Regex::new(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)").unwrap());

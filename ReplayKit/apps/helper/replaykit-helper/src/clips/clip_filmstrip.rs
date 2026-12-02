@@ -40,7 +40,11 @@ pub fn describe(clip_name: &str, low_priority: bool) -> Value {
         return fail(locales::message("common.clipNotFound", &[]));
     }
     let tag = format!("film{FRAMES}");
-    let key = clip_cache::key_for(&clip.name, &clip.full, &tag).unwrap_or_default();
+    let Some(key) = clip_cache::key_for(&clip.name, &clip.full, &tag)
+        .filter(|k| clip_cache::is_valid_key(k))
+    else {
+        return fail(locales::message("common.clipNotFound", &[]));
+    };
     let dir = root_dir().join(&key);
 
     let mut ready = false;

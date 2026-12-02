@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::core::PCWSTR;
@@ -559,6 +559,7 @@ struct CompressBatch {
     failed: i32,
     saved_bytes: i64,
     current: String,
+    current_request_id: Option<String>,
     current_bytes: i64,
     current_percent: i32,
     running: bool,
@@ -567,6 +568,11 @@ struct CompressBatch {
     warning: String,
     id: i64,
     finished_at: Option<Instant>,
+}
+
+fn compress_wake() -> &'static Condvar {
+    static CV: OnceLock<Condvar> = OnceLock::new();
+    CV.get_or_init(Condvar::new)
 }
 
 fn compress_state() -> &'static Mutex<Option<Arc<Mutex<CompressBatch>>>> {
@@ -618,6 +624,7 @@ pub fn start_compress(selections: Option<&Vec<Value>>, expected_mode: Option<&st
         failed: 0,
         saved_bytes: 0,
         current: String::new(),
+        current_request_id: None,
         current_bytes: 0,
         current_percent: 0,
         running: false,
@@ -701,15 +708,24 @@ pub fn start_compress(selections: Option<&Vec<Value>>, expected_mode: Option<&st
 }
 
 pub fn cancel_compress() -> Value {
-    let slot = compress_state().lock().unwrap();
-    if let Some(ref arc) = *slot {
-        let mut b = arc.lock().unwrap();
-        if b.running {
-            b.cancelled = true;
-            return json!({ "ok": true });
+    let active_req = {
+        let slot = compress_state().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(ref arc) = *slot else {
+            return json!({ "ok": false, "message": locales::message("storage.nothingIsBeingCompressed", &[]) });
+        };
+        let mut b = arc.lock().unwrap_or_else(|e| e.into_inner());
+        if !b.running {
+            return json!({ "ok": false, "message": locales::message("storage.nothingIsBeingCompressed", &[]) });
         }
+        b.cancelled = true;
+        let req = b.current_request_id.clone();
+        compress_wake().notify_all();
+        req
+    };
+    if let Some(req_id) = active_req {
+        let _ = file_util::cancel_upload_job(&req_id);
     }
-    json!({ "ok": false, "message": locales::message("storage.nothingIsBeingCompressed", &[]) })
+    json!({ "ok": true })
 }
 
 fn compress_snapshot() -> Value {
@@ -768,38 +784,75 @@ pub fn get_compress_payload() -> Value {
     payload
 }
 
-fn run_compress(batch: Arc<Mutex<CompressBatch>>) {
-    let entries: Vec<SelectedClip> = batch.lock().unwrap().clips.clone();
-    let mode = batch.lock().unwrap().mode.clone();
+struct BatchCleanupGuard {
+    batch: Arc<Mutex<CompressBatch>>,
+}
 
-    for entry in entries {
-        {
-            let mut b = batch.lock().unwrap();
-            if b.cancelled {
-                break;
-            }
-            b.current = entry.path.name.clone();
-            b.current_bytes = entry.size as i64;
-            b.current_percent = 0;
-        }
-        let ok = compress_one(&batch, &entry, &mode);
-        let mut b = batch.lock().unwrap();
-        b.finished_bytes += entry.size as i64;
-        if ok {
-            b.done += 1;
-        } else if !b.cancelled {
-            b.failed += 1;
-        }
-        b.current.clear();
-        b.current_percent = 0;
-    }
-
-    {
-        let mut b = batch.lock().unwrap();
+impl Drop for BatchCleanupGuard {
+    fn drop(&mut self) {
+        let mut b = self.batch.lock().unwrap_or_else(|e| e.into_inner());
         crate::editor::job_coordinator::clear_compression_queue();
+        b.current.clear();
+        b.current_request_id = None;
+        b.current_percent = 0;
         b.running = false;
         b.finished_at = Some(Instant::now());
+        compress_wake().notify_all();
     }
+}
+
+fn wait_batch_or_cancel(batch: &Arc<Mutex<CompressBatch>>, dur: Duration) -> bool {
+    let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+    if b.cancelled {
+        return true;
+    }
+    let (guard, _) = compress_wake()
+        .wait_timeout(b, dur)
+        .unwrap_or_else(|e| e.into_inner());
+    b = guard;
+    b.cancelled
+}
+
+fn run_compress(batch: Arc<Mutex<CompressBatch>>) {
+    let _cleanup = BatchCleanupGuard { batch: batch.clone() };
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (entries, mode) = {
+            let b = batch.lock().unwrap_or_else(|e| e.into_inner());
+            (b.clips.clone(), b.mode.clone())
+        };
+
+        for entry in entries {
+            {
+                let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+                if b.cancelled {
+                    break;
+                }
+                b.current = entry.path.name.clone();
+                b.current_request_id = None;
+                b.current_bytes = entry.size as i64;
+                b.current_percent = 0;
+            }
+            let ok = compress_one(&batch, &entry, &mode);
+            let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+            b.finished_bytes += entry.size as i64;
+            if ok {
+                b.done += 1;
+            } else if !b.cancelled {
+                b.failed += 1;
+            }
+            b.current.clear();
+            b.current_request_id = None;
+            b.current_percent = 0;
+        }
+    }));
+    if res.is_err() {
+        log::write_crash_report("compress_batch", "batch compression worker panicked", false);
+        let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+        if b.error.is_empty() {
+            b.error = "internal error".into();
+        }
+    }
+    drop(_cleanup);
     file_util::invalidate_clips_cache();
     let _ = refresh_folder_sizes(true);
     announce_compress(&batch);
@@ -820,10 +873,10 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
 
     let mut started = Value::Null;
     for _ in 0..30 {
-        if batch.lock().unwrap().cancelled {
+        if batch.lock().unwrap_or_else(|e| e.into_inner()).cancelled {
             return false;
         }
-        started = compress_overwrite::start_compress_overwrite_file(
+        started = compress_overwrite::start_compress_overwrite_file_for_batch(
             &selected,
             mode,
             0,
@@ -836,19 +889,21 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
         {
             break;
         }
-        if batch.lock().unwrap().cancelled {
+        if wait_batch_or_cancel(batch, Duration::from_secs(2)) {
             return false;
         }
-        std::thread::sleep(Duration::from_secs(2));
     }
 
     if started.get("ok").and_then(Value::as_bool) != Some(true) {
-        let msg = started
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| locales::message("storage.compressionCouldNotStart", &[]));
-        batch.lock().unwrap().error = msg;
+        let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+        if !b.cancelled && started.get("cancelled").and_then(Value::as_bool) != Some(true) {
+            let msg = started
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| locales::message("storage.compressionCouldNotStart", &[]));
+            b.error = msg;
+        }
         return false;
     }
 
@@ -857,10 +912,18 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let mut cancel_sent = {
+        let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+        b.current_request_id = Some(request_id.clone());
+        b.cancelled
+    };
+    if cancel_sent {
+        file_util::cancel_upload_job(&request_id);
+    }
     let mut job_state = String::new();
     let mut job_error = String::new();
     let mut job_warning = String::new();
-    let mut cancel_sent = false;
+    let mut job_cancelled = false;
 
     loop {
         let (active, percent) = {
@@ -869,13 +932,14 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
                 job_state = job.state.clone();
                 job_error = job.error.clone();
                 job_warning = job.message.clone();
+                job_cancelled = job.cancel_requested || job.phase == "cancelled";
                 (job.active, job.percent)
             } else {
                 (false, 0)
             }
         };
         let cancel = {
-            let mut b = batch.lock().unwrap();
+            let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
             b.current_percent = percent.clamp(0, 100);
             b.cancelled
         };
@@ -886,12 +950,18 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
             cancel_sent = true;
             file_util::cancel_upload_job(&request_id);
         }
-        std::thread::sleep(Duration::from_millis(500));
+        // once b.cancelled is set, wait_batch_or_cancel returns immediately; sleep briefly instead of spinning while ffmpeg exits
+        if cancel {
+            std::thread::sleep(Duration::from_millis(50));
+        } else {
+            let _ = wait_batch_or_cancel(batch, Duration::from_millis(250));
+        }
     }
 
-    if job_state != "done" && job_state != "idle" {
-        if job_state == "error" {
-            batch.lock().unwrap().error = job_error;
+    if job_cancelled || (job_state != "done" && job_state != "idle") {
+        let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
+        if !job_cancelled && job_state == "error" && !b.cancelled && job_error != "Cancelled" {
+            b.error = job_error;
         }
         return false;
     }

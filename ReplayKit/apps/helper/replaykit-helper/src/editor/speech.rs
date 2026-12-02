@@ -431,18 +431,31 @@ pub fn start_install(model_id: &str) -> Value {
 }
 
 fn install_worker_loop() {
+    struct InstallWorkerGuard;
+    impl Drop for InstallWorkerGuard {
+        fn drop(&mut self) {
+            let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+            st.install_worker_running = false;
+            st.installing = None;
+        }
+    }
+    let _guard = InstallWorkerGuard;
     loop {
         let next = {
             let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
             match st.install_queue.pop_front() {
                 Some(m) => m,
-                None => {
-                    st.install_worker_running = false;
-                    return;
-                }
+                None => return,
             }
         };
-        install_model(next);
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| install_model(next))).is_err() {
+            log::write_crash_report("speech_install", "speech model installer panicked", false);
+            let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+            st.installing = None;
+            st.queued.remove(next.id);
+            st.install_errors
+                .insert(next.id.to_string(), "internal error".into());
+        }
     }
 }
 
@@ -757,7 +770,7 @@ fn run_job(
         return;
     }
 
-    let res = (|| -> Result<(), String> {
+    let res_fn = || -> Result<(), String> {
         if !installed(model) {
             return Err(locales::message("editor.autoSubtitlesAreNotSetUp", &[]));
         }
@@ -841,6 +854,9 @@ fn run_job(
         let joined = work.join("speech.wav");
         let timings = join_speech(job_id, cancel, &wav, &joined, threads)?;
         if timings.count() == 0 {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Cancelled".into());
+            }
             {
                 let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(job) = st.jobs.get_mut(job_id) {
@@ -915,6 +931,9 @@ fn run_job(
             None
         };
 
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cancelled".into());
+        }
         {
             let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
             if let Some(job) = st.jobs.get_mut(job_id) {
@@ -927,7 +946,14 @@ fn run_job(
         }
         finish_job(job_id, "done", None);
         Ok(())
-    })();
+    };
+    let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(res_fn)) {
+        Ok(r) => r,
+        Err(_) => {
+            log::write_crash_report("speech_transcribe", "speech transcribe worker panicked", false);
+            Err("internal error".into())
+        }
+    };
 
     if let Err(err) = res {
         if cancel.load(Ordering::Relaxed) || err == "Cancelled" {

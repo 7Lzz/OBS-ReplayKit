@@ -935,6 +935,9 @@ pub fn duplicate_clip(src: &SafeClipPath) -> Value {
         dest = dir.join(&dest_name);
         i += 1;
     }
+    if dest.to_string_lossy().len() >= 260 {
+        return json!({ "ok": false, "message": locales::message("clips.thatNameIsTooLong2", &[]) });
+    }
     let req_id = upload_state::new_request_id();
     let _reservation = match job_coordinator::try_reserve(
         &req_id,
@@ -948,9 +951,19 @@ pub fn duplicate_clip(src: &SafeClipPath) -> Value {
         Err(busy) => return json!({ "ok": false, "busy": true, "message": busy }),
     };
     if let Err(msg) = job_coordinator::commit(&req_id, || {
-        fs::copy(&src.full, &dest)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        // create_new avoids silently clobbering a file created concurrently at the same path
+        let mut reader = fs::File::open(&src.full).map_err(|e| e.to_string())?;
+        let mut writer = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+            .map_err(|e| e.to_string())?;
+        if let Err(e) = std::io::copy(&mut reader, &mut writer) {
+            drop(writer);
+            let _ = fs::remove_file(&dest);
+            return Err(e.to_string());
+        }
+        Ok(())
     }) {
         return json!({ "ok": false, "message": msg });
     }
@@ -1065,16 +1078,29 @@ fn start_clip_index_repair_if_needed(
     let clip_dir_owned = clip_dir.to_path_buf();
     let index_path = config::get_clip_index_path();
 
-    let _ = std::thread::Builder::new()
+    let spawn_res = std::thread::Builder::new()
         .name("clip-index".into())
         .spawn(move || {
-            let fresh = clip_index_worker::run(&clip_dir_owned, &index_path, &ffprobe, max_files);
-            {
-                let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
-                cm.clip_index_repair_running = false;
-                cm.clip_index_cache = None;
-                cm.clip_index_cache_sig.clear();
+            struct RepairGuard;
+            impl Drop for RepairGuard {
+                fn drop(&mut self) {
+                    let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
+                    cm.clip_index_repair_running = false;
+                    cm.clip_index_cache = None;
+                    cm.clip_index_cache_sig.clear();
+                }
             }
+            let _guard = RepairGuard;
+            let fresh = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                clip_index_worker::run(&clip_dir_owned, &index_path, &ffprobe, max_files)
+            })) {
+                Ok(v) => v,
+                Err(_) => {
+                    log::write_crash_report("clip_index", "clip index repair worker panicked", false);
+                    return;
+                }
+            };
+            drop(_guard);
             invalidate_cache();
             // only the freshest few -- an old backlog does not need proactive warming, and capping this keeps a first-ever big clip folder from firing a burst of ffprobe/shell-thumbnail work all at once
             if clip_dir_owned
@@ -1086,6 +1112,10 @@ fn start_clip_index_repair_if_needed(
                 }
             }
         });
+    if spawn_res.is_err() {
+        let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
+        cm.clip_index_repair_running = false;
+    }
 }
 
 // fires the keyframe scan and grid thumbnail for a clip in the background before the user opens it; both dedupe/cache by the file's own path+size+mtime so this never races a live editor open

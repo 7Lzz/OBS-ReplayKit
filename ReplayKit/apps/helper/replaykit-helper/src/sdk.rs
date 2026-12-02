@@ -100,6 +100,7 @@ fn register_defaults(g: &SdkGlobals) {
         crate::hooks::sdk_obs_update_badge(ver)
     });
     insert_cmd(g, "helper.info", "version, process id, uptime, the switches that matter and the ffmpeg of the helper", helper_info);
+    insert_cmd(g, "power.wake", "whether the playback display wake lock is currently held, its holder pid and active playback leases", |_| crate::playback_wake::status());
     insert_cmd(g, "share.window.state", "the share window: live or card, frames received and presented, presents per second, its texture, gpu, hold and keep times and the audio it plays", |_| crate::hooks::sdk_share_window_state());
     insert_cmd(g, "share.window.card", "shows the card of the share window for args.seconds (1 to 60), while share preview is on", |args| {
         let seconds = args.get("seconds").and_then(Value::as_i64).unwrap_or(10);

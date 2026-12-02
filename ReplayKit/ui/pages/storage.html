@@ -510,7 +510,7 @@
   // the biggest verified clips are offered first, with more added a page at a time.
   const CMP_PAGE = 10;
   const CMP_MAX = 50;
-  const cmp = { phase:"pick", mode:"fast", clips:[], picked:new Set(), timer:0, lastId:0, ackedId:0, starting:false, limit:CMP_PAGE, hasMore:false, loadedOnce:false, loading:false, loadGeneration:0 };
+  const cmp = { phase:"pick", mode:"fast", clips:[], picked:new Set(), timer:0, lastId:0, ackedId:0, starting:false, stopping:false, limit:CMP_PAGE, hasMore:false, loadedOnce:false, loading:false, loadGeneration:0 };
   const RING = 219.9;
 
   function showCompressionType(mode) {
@@ -667,6 +667,7 @@
     try {
       const clips = cmp.clips.filter(clip => cmp.picked.has(clip.name)).map(({name, version}) => ({name, version}));
       const started = await helperJson("/storage/compress-start", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ clips, mode:cmp.mode }) });
+      cmp.stopping = false;
       showPhase("run");
       paintRun({ running:true, percent:0, done:0, failed:0, total:started.count, mode:started.mode, current:"", savedText:"0 B" });
       pollCompress();
@@ -681,14 +682,23 @@
   });
 
   els.stop.addEventListener("click", async () => {
+    if (cmp.stopping) return;
+    cmp.stopping = true;
     els.stop.disabled = true;
     els.stop.textContent = RK_M("common.stopping");
     try { await helperJson("/storage/compress-cancel", { method:"POST" }); }
-    catch (err) { els.stop.disabled = false; els.stop.textContent = RK_M("common.stop"); setStatus(els.cmpStatus, err.message, true); }
+    catch (err) {
+      cmp.stopping = false;
+      els.stop.disabled = false;
+      els.stop.textContent = RK_M("common.stop");
+      setStatus(els.cmpStatus, err.message, true);
+    }
+    pollCompress();
   });
 
   function acknowledgeDone() {
     if (cmp.phase !== "done") return;
+    cmp.stopping = false;
     cmp.ackedId = cmp.lastId;
     // the clips that were compressed are smaller now, so the list starts over with the biggest ones again
     cmp.limit = CMP_PAGE;
@@ -709,7 +719,13 @@
     els.runTitle.textContent = RK_M("storage.compressingPositionOfTotal", { position: position, total: st.total || 0 });
     els.runCurrent.textContent = st.current || "";
     els.runSaved.innerHTML = RK_MH("storage.freedSoFarSize", { size: st.savedText || "0 B" });
-    if (!st.cancelled) { els.stop.disabled = false; els.stop.textContent = RK_M("common.stop"); }
+    if (st.cancelled || cmp.stopping) {
+      els.stop.disabled = true;
+      els.stop.textContent = RK_M("common.stopping");
+    } else {
+      els.stop.disabled = false;
+      els.stop.textContent = RK_M("common.stop");
+    }
   }
 
   function paintDone(st) {

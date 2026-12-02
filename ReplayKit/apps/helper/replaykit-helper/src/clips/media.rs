@@ -110,9 +110,9 @@ pub fn get_cached_thumbnail(_name: &str, full: &Path) -> Option<PathBuf> {
             existing
         } else {
             // a timed-out shell call still owns a slot until it actually returns
-            loop {
+            let waited_job = loop {
                 if q.jobs.len() < 2 {
-                    break;
+                    break None;
                 }
                 let elapsed = wait_start.elapsed().as_millis() as u64;
                 if elapsed >= 8000 {
@@ -129,29 +129,36 @@ pub fn get_cached_thumbnail(_name: &str, full: &Path) -> Option<PathBuf> {
                 if q.failures.contains_key(&out_path) {
                     return None;
                 }
+                // drop hub().lock before waiting so the worker can finish and signal completion
                 if let Some(existing) = q.jobs.get(&out_path).cloned() {
-                    return existing
-                        .wait_ms(8000u64.saturating_sub(wait_start.elapsed().as_millis() as u64));
+                    break Some(existing);
                 }
-            }
-            let job = PendingJob::new();
-            q.jobs.insert(out_path.clone(), Arc::clone(&job));
-            let src_owned = full.to_path_buf();
-            let out_owned = out_path.clone();
-            let job_clone = Arc::clone(&job);
-            std::thread::spawn(move || {
-                let res = create_thumbnail(&src_owned, &out_owned);
-                {
-                    let mut q = hub().lock.lock().unwrap_or_else(|e| e.into_inner());
-                    q.jobs.remove(&out_owned);
-                    if res.is_none() && q.failures.len() < 1024 {
-                        q.failures.insert(out_owned, Instant::now());
+            };
+            if let Some(existing) = waited_job {
+                existing
+            } else {
+                let job = PendingJob::new();
+                q.jobs.insert(out_path.clone(), Arc::clone(&job));
+                let src_owned = full.to_path_buf();
+                let out_owned = out_path.clone();
+                let job_clone = Arc::clone(&job);
+                std::thread::spawn(move || {
+                    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        create_thumbnail(&src_owned, &out_owned)
+                    }))
+                    .unwrap_or(None);
+                    {
+                        let mut q = hub().lock.lock().unwrap_or_else(|e| e.into_inner());
+                        q.jobs.remove(&out_owned);
+                        if res.is_none() && q.failures.len() < 1024 {
+                            q.failures.insert(out_owned, Instant::now());
+                        }
+                        hub().cv.notify_all();
                     }
-                    hub().cv.notify_all();
-                }
-                job_clone.complete(res);
-            });
-            job
+                    job_clone.complete(res);
+                });
+                job
+            }
         }
     };
 

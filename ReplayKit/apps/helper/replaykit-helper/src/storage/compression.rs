@@ -677,10 +677,18 @@ pub fn invoke_native_progress(
 }
 
 pub fn get_video_duration_sec(ffmpeg: &str, path: &Path) -> f64 {
+    get_video_duration_sec_cancellable(ffmpeg, path, None)
+}
+
+pub fn get_video_duration_sec_cancellable(
+    ffmpeg: &str,
+    path: &Path,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> f64 {
     static DUR_RE: OnceLock<Regex> = OnceLock::new();
     let re = DUR_RE.get_or_init(|| Regex::new(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)").unwrap());
     let path_str = path.to_string_lossy();
-    let Ok(probe) = invoke_native_capture(ffmpeg, &["-hide_banner", "-i", &path_str], None, 30_000, false, None) else {
+    let Ok(probe) = invoke_native_capture(ffmpeg, &["-hide_banner", "-i", &path_str], cancel, 30_000, false, None) else {
         return 0.0;
     };
     let text = probe.output.join("\n");
@@ -694,12 +702,24 @@ pub fn get_video_duration_sec(ffmpeg: &str, path: &Path) -> f64 {
 }
 
 pub fn get_video_metadata(ffprobe: &str, ffmpeg: &str, path: &Path) -> VideoMetadata {
+    get_video_metadata_cancellable(ffprobe, ffmpeg, path, None)
+}
+
+pub fn get_video_metadata_cancellable(
+    ffprobe: &str,
+    ffmpeg: &str,
+    path: &Path,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> VideoMetadata {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return VideoMetadata::default();
+    }
     if !ffprobe.trim().is_empty() && Path::new(ffprobe).is_file() {
         let path_str = path.to_string_lossy();
         if let Ok(probe) = invoke_native_capture(
             ffprobe,
             &["-v", "error", "-show_entries", "format=duration", "-of", "json", &path_str],
-            None,
+            cancel,
             30_000,
             false,
             None,
@@ -720,7 +740,10 @@ pub fn get_video_metadata(ffprobe: &str, ffmpeg: &str, path: &Path) -> VideoMeta
             };
         }
     }
-    let dur = get_video_duration_sec(ffmpeg, path);
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return VideoMetadata::default();
+    }
+    let dur = get_video_duration_sec_cancellable(ffmpeg, path, cancel);
     VideoMetadata {
         ok: dur > 0.0,
         duration: dur,
@@ -884,58 +907,69 @@ pub fn compress_video_for_target(
                 )
             })?;
         let pid = child.id();
-        let done = Arc::new(AtomicBool::new(false));
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let done_w = done.clone();
-        let timed_w = timed_out.clone();
-        // poll cancel flag and 2-hour deadline in background watchdog
+        let done = AtomicBool::new(false);
+        let timed_out = AtomicBool::new(false);
         let start = Instant::now();
         let stderr_pipe = child.stderr.take();
-        let stderr_thread = std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(mut r) = stderr_pipe {
-                let _ = r.read_to_string(&mut s);
-            }
-            s
-        });
-
+        let stdout_pipe = child.stdout.take();
         let duration_us = (meta.duration * 1_000_000.0).max(1.0);
         let mut last_pct = -1;
-        if let Some(stdout_pipe) = child.stdout.take() {
-            let mut br = BufReader::new(stdout_pipe);
-            let mut line = String::new();
-            loop {
-                if cancel.load(Ordering::Relaxed) {
-                    kill_child_pid(pid);
-                    break;
+
+        let stderr = std::thread::scope(|scope| {
+            let watchdog = scope.spawn(|| {
+                let limit = Duration::from_secs(7200);
+                while !done.load(Ordering::Relaxed) {
+                    if cancel.load(Ordering::Relaxed) {
+                        kill_child_pid(pid);
+                        break;
+                    }
+                    if start.elapsed() >= limit {
+                        timed_out.store(true, Ordering::Relaxed);
+                        kill_child_pid(pid);
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
                 }
-                if start.elapsed() >= Duration::from_secs(7200) {
-                    timed_w.store(true, Ordering::Relaxed);
-                    kill_child_pid(pid);
-                    break;
-                }
-                line.clear();
-                match br.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let trimmed = line.trim_end_matches(['\r', '\n']);
-                        if let Some(rest) = trimmed.strip_prefix("out_time_us=")
-                            && let Ok(us) = rest.parse::<f64>()
-                        {
-                            let frac = (us / duration_us).clamp(0.0, 1.0);
-                            let pct = (start_pct as f64 + (end_pct - start_pct) as f64 * frac).floor() as i32;
-                            if pct != last_pct {
-                                last_pct = pct;
-                                on_progress(pct, phase);
+            });
+            let stderr_thread = scope.spawn(move || {
+                stderr_pipe
+                    .map(|r| crate::storage::compression_output::read_bounded_for_child(r, pid).text)
+                    .unwrap_or_default()
+            });
+
+            if let Some(sp) = stdout_pipe {
+                let mut br = BufReader::new(sp);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match br.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            let trimmed = line.trim_end_matches(['\r', '\n']);
+                            if let Some(rest) = trimmed.strip_prefix("out_time_us=")
+                                && let Ok(us) = rest.parse::<f64>()
+                                && !cancel.load(Ordering::Relaxed)
+                            {
+                                let frac = (us / duration_us).clamp(0.0, 1.0);
+                                let pct = (start_pct as f64 + (end_pct - start_pct) as f64 * frac)
+                                    .floor() as i32;
+                                if pct != last_pct {
+                                    last_pct = pct;
+                                    on_progress(pct, phase);
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        let status = child.wait().map_err(|e| e.to_string())?;
-        done_w.store(true, Ordering::Relaxed);
-        let stderr = stderr_thread.join().unwrap_or_default();
+            let status_res = child.wait().map_err(|e| e.to_string());
+            done.store(true, Ordering::Relaxed);
+            let _ = watchdog.join();
+            let err_text = stderr_thread.join().unwrap_or_default();
+            (status_res, err_text)
+        });
+        let (status_res, stderr) = stderr;
+        let status = status_res?;
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelled".into());
         }

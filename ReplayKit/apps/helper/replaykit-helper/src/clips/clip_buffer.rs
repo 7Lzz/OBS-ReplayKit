@@ -290,6 +290,9 @@ fn fail(msg: String) -> Value {
 }
 
 pub fn save_segments(body: &Value) -> Value {
+    let Ok(_guard) = save_gate().try_lock() else {
+        return fail(locales::message("clips.clipAlreadyBeingSaved", &[]));
+    };
     let id = body.get("id").and_then(Value::as_i64).unwrap_or(0);
     mark_save_started(id);
     let result = save_segments_core(body, id);
@@ -402,10 +405,6 @@ fn save_segments_core(body: &Value, id: i64) -> Value {
     }
     let (Some(ffmpeg), Some(ffprobe)) = (util::resolve_ffmpeg(), util::resolve_ffprobe()) else {
         return fail(locales::message("clips.ffmpegMissingClipNotSaved", &[]));
-    };
-
-    let Ok(_guard) = save_gate().try_lock() else {
-        return fail(locales::message("clips.clipAlreadyBeingSaved", &[]));
     };
 
     // the newest piece was closed a moment ago, and its process may still be writing the end of the file

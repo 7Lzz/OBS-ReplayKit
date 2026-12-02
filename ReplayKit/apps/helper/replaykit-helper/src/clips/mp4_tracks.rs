@@ -322,26 +322,58 @@ fn write_track<W: Write + Seek>(s: &mut W, t: &Track, flags: u32, group: u16) ->
 
 // makes the first audio track the enabled one and puts all audio tracks into one alternate group. only two small fields of the tkhd boxes are rewritten in place, so no offset or size of the file moves, and what was there is written back when anything goes wrong
 pub fn normalize_audio(path: &Path) -> Fix {
-    let _reader = clip_files::read_source_guard(path);
-    // looked at read only first, so a clip that needs nothing is never opened for writing
-    let Some(tracks) = read_file(path) else {
-        return Fix::Nothing;
-    };
-    let audio: Vec<Track> = tracks.into_iter().filter(|t| t.audio).collect();
-    if audio.len() < 2 {
-        return Fix::Nothing;
-    }
-    let mut needed = false;
-    for (i, t) in audio.iter().enumerate() {
-        if wanted_flags(t, i) != t.flags || t.alternate_group != AUDIO_ALTERNATE_GROUP {
-            needed = true;
-            break;
+    {
+        let _reader = clip_files::read_source_guard(path);
+        // looked at read only first, so a clip that needs nothing is never opened for writing
+        let Some(tracks) = read_file(path) else {
+            return Fix::Nothing;
+        };
+        let audio: Vec<Track> = tracks.into_iter().filter(|t| t.audio).collect();
+        if audio.len() < 2 {
+            return Fix::Nothing;
+        }
+        let mut needed = false;
+        for (i, t) in audio.iter().enumerate() {
+            if wanted_flags(t, i) != t.flags || t.alternate_group != AUDIO_ALTERNATE_GROUP {
+                needed = true;
+                break;
+            }
+        }
+        if !needed {
+            return Fix::Nothing;
         }
     }
-    if !needed {
-        return Fix::Nothing;
+    if crate::editor::job_coordinator::is_path_busy(path) {
+        return Fix::Busy;
     }
 
+    let mut outcome = Fix::Busy;
+    let _ = crate::editor::job_coordinator::change_source(path, || {
+        if crate::editor::job_coordinator::is_path_busy(path) {
+            outcome = Fix::Busy;
+            return Ok(());
+        }
+        let Some(tracks) = read_file(path) else {
+            outcome = Fix::Nothing;
+            return Ok(());
+        };
+        let audio: Vec<Track> = tracks.into_iter().filter(|t| t.audio).collect();
+        if audio.len() < 2
+            || !audio
+                .iter()
+                .enumerate()
+                .any(|(i, t)| wanted_flags(t, i) != t.flags || t.alternate_group != AUDIO_ALTERNATE_GROUP)
+        {
+            outcome = Fix::Nothing;
+            return Ok(());
+        }
+        outcome = normalize_audio_locked(path, &audio);
+        Ok(())
+    });
+    outcome
+}
+
+fn normalize_audio_locked(path: &Path, audio: &[Track]) -> Fix {
     // the time the clip was last changed stays what it was, so a corrected clip keeps its place in the list
     let mtime_ticks = std::fs::metadata(path).ok().map(|m| util::meta_mtime_ticks(&m));
     let file_res = OpenOptions::new()

@@ -213,19 +213,22 @@ pub fn export(name: &str, start: f64, end: f64) -> Result<String, String> {
     };
     let dir = folder(true).map_err(|e| e.to_string())?;
     let temp = dir.join(format!("_replaykit_{}.gif", Uuid::new_v4().simple()));
+    struct TempGuard(PathBuf);
+    impl Drop for TempGuard {
+        fn drop(&mut self) {
+            if self.0.exists()
+                && let Err(e) = fs::remove_file(&self.0)
+            {
+                log::write(&format!("GIF export cleanup: {e}"));
+            }
+        }
+    }
+    let _temp_guard = TempGuard(temp.clone());
     let raw_stem = Path::new(&source.name)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("clip");
     let stem: String = raw_stem.chars().take(150).collect();
-
-    let cleanup_temp = |p: &Path| {
-        if p.exists()
-            && let Err(e) = fs::remove_file(p)
-        {
-            log::write(&format!("GIF export cleanup: {e}"));
-        }
-    };
 
     // the frame rate is 100 over the frame time from the settings, so every frame lands on a whole hundredth of a second, the unit a gif stores, and plays at an even pace (15 fps would mix 6 and 7 hundredths and stutter)
     let delay = util::gif_frame_delay();
@@ -258,9 +261,11 @@ pub fn export(name: &str, start: f64, end: f64) -> Result<String, String> {
     // 2 minutes up to 20 fps; a higher rate has more frames to make and gets more time (3 min 20 s at 33 fps, 5 minutes at 50 fps)
     let timeout_ms = (600_000 / delay.max(1) as u64).max(120_000);
     let run = util::run_native_capture(&ffmpeg, &args, timeout_ms, false, Some(cancel.as_ref()));
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
     match run {
         Ok(r) if r.timed_out => {
-            cleanup_temp(&temp);
             return Err(locales::message("editor.theGifTookTooLongTo", &[]));
         }
         Ok(r)
@@ -276,34 +281,35 @@ pub fn export(name: &str, start: f64, end: f64) -> Result<String, String> {
                 .collect::<Vec<_>>()
                 .join(" ");
             log::write(&format!("GIF export failed (exit {}): {snippet}", r.exit_code));
-            cleanup_temp(&temp);
             return Err(locales::message("editor.theSelectedVideoCouldNotBe", &[]));
         }
         Err(e) => {
-            cleanup_temp(&temp);
             return Err(e.to_string());
         }
     }
 
-    for suffix in 1..=9999 {
-        let output = if suffix == 1 {
-            format!("{stem}.gif")
-        } else {
-            format!("{stem} ({suffix}).gif")
-        };
-        let target = dir.join(&output);
-        if target.exists() {
-            continue;
-        }
-        match fs::rename(&temp, &target) {
-            Ok(()) => return Ok(output),
-            Err(_) if target.exists() => continue,
-            Err(e) => {
-                cleanup_temp(&temp);
-                return Err(e.to_string());
+    let mut published = String::new();
+    job_coordinator::commit(&req_id, || {
+        for suffix in 1..=9999 {
+            let output = if suffix == 1 {
+                format!("{stem}.gif")
+            } else {
+                format!("{stem} ({suffix}).gif")
+            };
+            let target = dir.join(&output);
+            if target.exists() {
+                continue;
+            }
+            match fs::rename(&temp, &target) {
+                Ok(()) => {
+                    published = output;
+                    return Ok(());
+                }
+                Err(_) if target.exists() => continue,
+                Err(e) => return Err(e.to_string()),
             }
         }
-    }
-    cleanup_temp(&temp);
-    Err(locales::message("editor.noAvailableGifFilename", &[]))
+        Err(locales::message("editor.noAvailableGifFilename", &[]))
+    })?;
+    Ok(published)
 }

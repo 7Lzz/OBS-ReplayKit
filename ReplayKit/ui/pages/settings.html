@@ -5588,12 +5588,13 @@
     if (document.getElementById("page-" + name)) activatePage(name);
   };
 
-  // the first load holds the sidebar and the pages under the shape kept from an earlier load of this page at this size, or under the plain ground when there is none yet, so no control shows a value before the real one is in and the sidebar does not come in ahead of the settings
+  // the first load holds the sidebar and the pages under the shape kept from an earlier load of this page at this size, or measured from the settings layout itself when there is none yet, so no control shows a value before the real one is in and the shell waits on __rkReady before revealing
+  document.body.dataset.skelPage = "";
   const requestedSettingsPage = new URLSearchParams(location.search).get("page");
   if (requestedSettingsPage) window.__rkGoToPage(requestedSettingsPage);
   const settingsShell = document.querySelector(".shell");
-  if (window.RKSkeleton) RKSkeleton.cover(settingsShell, { view: "settings", variant: document.body.dataset.skelPage, blankFirst: true });
-  loadSettings().finally(() => { if (window.RKSkeleton) RKSkeleton.uncover(settingsShell); });
+  if (window.RKSkeleton) RKSkeleton.cover(settingsShell, { view: "settings", variant: document.body.dataset.skelPage });
+  window.__rkReady = loadSettings().finally(() => { if (window.RKSkeleton) RKSkeleton.uncover(settingsShell); });
   setInterval(refreshExternalSettings, 2000);
 
   // hidden-not-destroyed window: a reopen just re-shows this page, so the waiting save goes out, settings are fetched again and what still waits for Restart OBS is dropped, to behave like a fresh open. mirrors clips.htmls re-show reset (visibilitychange, plus a focus fallback for CEF hosts that dont deliver visibilitychange on their own hide()/show()).

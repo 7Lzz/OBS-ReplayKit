@@ -318,6 +318,7 @@ pub fn handle_page(r: &mut RouteRequest<'_>) -> Option<bool> {
             let h = vec![
                 ("Content-Type".into(), "font/ttf".into()),
                 ("Cache-Control".into(), "max-age=86400".into()),
+                ("Connection".into(), "close".into()),
             ];
             response::send_bytes(r.stream, 200, "OK", &h, &bytes);
         } else {

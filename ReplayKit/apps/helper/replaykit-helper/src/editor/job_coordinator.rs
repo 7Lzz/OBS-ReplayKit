@@ -64,7 +64,7 @@ pub struct SourceReader {
 impl Drop for SourceReader {
     fn drop(&mut self) {
         let Some(key) = self.key.take() else { return };
-        let mut g = coord().state.lock().unwrap();
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(count) = g.readers.get_mut(&key) {
             if *count <= 1 {
                 g.readers.remove(&key);
@@ -78,49 +78,72 @@ impl Drop for SourceReader {
 
 pub fn read_source(path: &Path) -> SourceReader {
     let key = norm_key(path);
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     while g.changing.contains(&key) {
-        g = coord().cv.wait(g).unwrap();
+        g = coord().cv.wait(g).unwrap_or_else(|e| e.into_inner());
     }
     *g.readers.entry(key.clone()).or_insert(0) += 1;
     SourceReader { key: Some(key) }
 }
 
-struct ChangeGuard<'a> {
-    guard: std::sync::MutexGuard<'a, CoordinatorState>,
+struct ChangeGuard {
     key: String,
 }
 
-impl Drop for ChangeGuard<'_> {
+impl Drop for ChangeGuard {
     fn drop(&mut self) {
-        self.guard.changing.remove(&self.key);
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        g.changing.remove(&self.key);
         coord().cv.notify_all();
     }
 }
 
+// marks key in g.changing and releases the global mutex before running change(), so slow disk retries on one clip never stall other clips or poison the coordinator
 pub fn change_source<F>(path: &Path, change: F) -> Result<(), String>
 where
     F: FnOnce() -> Result<(), String>,
 {
     let key = norm_key(path);
-    let mut g = coord().state.lock().unwrap();
-    if !g.changing.insert(key.clone()) {
-        return Err(locales::message("helper.thatClipIsAlreadyBeingChanged", &[]));
-    }
-    let start = Instant::now();
-    while g.readers.contains_key(&key) {
-        let elapsed = start.elapsed();
-        if elapsed >= Duration::from_secs(30) {
-            g.changing.remove(&key);
-            coord().cv.notify_all();
-            return Err(locales::message("helper.theClipIsStillBeingPrepared", &[]));
+    {
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.changing.insert(key.clone()) {
+            return Err(locales::message("helper.thatClipIsAlreadyBeingChanged", &[]));
         }
-        let rem = Duration::from_secs(30) - elapsed;
-        let (next, _) = coord().cv.wait_timeout(g, rem).unwrap();
-        g = next;
+        let start = Instant::now();
+        while g.readers.contains_key(&key) {
+            let elapsed = start.elapsed();
+            if elapsed >= Duration::from_secs(30) {
+                g.changing.remove(&key);
+                coord().cv.notify_all();
+                return Err(locales::message("helper.theClipIsStillBeingPrepared", &[]));
+            }
+            let rem = Duration::from_secs(30) - elapsed;
+            let (next, _) = coord()
+                .cv
+                .wait_timeout(g, rem)
+                .unwrap_or_else(|e| e.into_inner());
+            g = next;
+        }
     }
-    let _guard = ChangeGuard { guard: g, key };
+    let _guard = ChangeGuard { key };
     change()
+}
+
+pub fn has_active_jobs() -> bool {
+    !coord()
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .jobs
+        .is_empty()
+}
+
+pub fn is_path_busy(path: &Path) -> bool {
+    let key = norm_key(path);
+    let g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+    g.compression_queue.contains(&key)
+        || g.editors.values().any(|e| e.paths.contains(&key))
+        || g.jobs.values().any(|j| j.paths.iter().any(|p| p == &key))
 }
 
 pub fn register_editor(view: &str, id: &str) {
@@ -253,15 +276,22 @@ pub fn try_move(from: &Path, to: &Path) -> Result<bool, String> {
     let to_full = file_util::full_path(to);
     let from_k = norm_key(&from_full);
     let to_k = norm_key(&to_full);
-    let g = coord().state.lock().unwrap();
-    if g.compression_queue.contains(&from_k)
-        || g.editors.values().any(|e| e.paths.contains(&from_k))
-        || g.jobs
-            .values()
-            .any(|j| j.paths.iter().any(|p| p == &from_k || p == &to_k))
     {
-        return Ok(false);
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        if g.compression_queue.contains(&from_k)
+            || g.readers.contains_key(&from_k)
+            || g.changing.contains(&from_k)
+            || g.changing.contains(&to_k)
+            || g.editors.values().any(|e| e.paths.contains(&from_k))
+            || g.jobs
+                .values()
+                .any(|j| j.paths.iter().any(|p| p == &from_k || p == &to_k))
+        {
+            return Ok(false);
+        }
+        g.changing.insert(from_k.clone());
     }
+    let _guard = ChangeGuard { key: from_k };
     fs::rename(&from_full, &to_full).map_err(|e| e.to_string())?;
     Ok(true)
 }
@@ -279,7 +309,11 @@ impl Reservation {
         self.inner.cancel.clone()
     }
 
-    pub fn start<T, W, C>(&self, work: W, complete: C)
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn start<T, W, C>(&self, work: W, complete: C) -> bool
     where
         T: Send + 'static,
         W: FnOnce() -> T + Send + 'static,
@@ -289,7 +323,7 @@ impl Reservation {
         {
             let mut st = inner.state.lock().unwrap();
             if st.started || st.finished || inner.cancel.load(Ordering::Relaxed) {
-                return;
+                return false;
             }
             st.started = true;
         }
@@ -298,12 +332,13 @@ impl Reservation {
             match res {
                 Ok(val) => {
                     let comp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| complete(val)));
-                    if let Err(_) = comp {
+                    if comp.is_err() {
                         log::write_crash_report("clip_completion", "clip completion panicked", false);
                         file_util::set_upload_state(
                             &inner.id,
                             JobUpdate {
                                 state: Some("error"),
+                                active: Some(false),
                                 error: Some("internal error"),
                                 phase: Some("error"),
                                 ..Default::default()
@@ -317,6 +352,7 @@ impl Reservation {
                         &inner.id,
                         JobUpdate {
                             state: Some("error"),
+                            active: Some(false),
                             error: Some("internal error"),
                             phase: Some("error"),
                             ..Default::default()
@@ -326,6 +362,7 @@ impl Reservation {
             }
             finish_inner(&inner);
         });
+        true
     }
 }
 
@@ -354,6 +391,7 @@ fn finish_inner(inner: &Arc<ReservationInner>) {
             &inner.id,
             JobUpdate {
                 state: Some("error"),
+                active: Some(false),
                 error: Some("Cancelled"),
                 phase: Some("cancelled"),
                 percent: Some(0),
@@ -363,12 +401,57 @@ fn finish_inner(inner: &Arc<ReservationInner>) {
     }
     {
         let mut us = state().upload_state.lock().unwrap();
+        let now_ms = file_util::now_unix_ms();
+        let mut finished_copy = None;
         if let Some(rec) = us.jobs.get_mut(&inner.id) {
+            let was_active = rec.active;
             rec.active = false;
-            if rec.state == "preparing" {
-                rec.state = "idle".into();
+            if rec.state == "preparing" || rec.state == "cancelling" {
+                rec.state = if rec.cancel_requested { "error".into() } else { "idle".into() };
+                if rec.cancel_requested && rec.error.is_empty() {
+                    rec.error = "Cancelled".into();
+                    rec.phase = "cancelled".into();
+                }
+            } else if was_active
+                && matches!(
+                    rec.state.as_str(),
+                    "compressing" | "uploading" | "trimming" | "exporting"
+                )
+            {
+                // worker exited or panicked without transitioning out of an in-progress state
+                rec.state = "error".into();
+                if rec.error.is_empty() {
+                    rec.error = if rec.cancel_requested {
+                        "Cancelled".into()
+                    } else {
+                        "internal error".into()
+                    };
+                }
+                rec.phase = if rec.cancel_requested {
+                    "cancelled".into()
+                } else {
+                    "error".into()
+                };
             }
-            rec.updated_at = file_util::now_unix_ms();
+            rec.updated_at = now_ms;
+            finished_copy = Some(rec.clone());
+        }
+        let chosen = us
+            .jobs
+            .values()
+            .filter(|j| j.active)
+            .max_by_key(|j| j.updated_at)
+            .cloned();
+        if let Some(active_job) = chosen {
+            us.upload = active_job;
+        } else if let Some(done_job) = finished_copy {
+            us.upload = done_job;
+        } else if us.upload.request_id == inner.id {
+            us.upload.active = false;
+            if us.upload.state == "preparing" {
+                us.upload.state = "idle".into();
+            }
+            us.upload.updated_at = now_ms;
         }
     }
     coord().state.lock().unwrap().jobs.remove(&inner.id);
@@ -381,6 +464,27 @@ pub fn try_reserve(
     kind: &str,
     destination: Option<&Path>,
     editor_view: Option<&str>,
+) -> Result<Reservation, String> {
+    try_reserve_inner(request_id, name, path, kind, destination, editor_view, false)
+}
+
+pub fn try_reserve_for_batch(
+    request_id: &str,
+    name: &str,
+    path: &Path,
+    kind: &str,
+) -> Result<Reservation, String> {
+    try_reserve_inner(request_id, name, path, kind, None, None, true)
+}
+
+fn try_reserve_inner(
+    request_id: &str,
+    name: &str,
+    path: &Path,
+    kind: &str,
+    destination: Option<&Path>,
+    editor_view: Option<&str>,
+    allow_queued: bool,
 ) -> Result<Reservation, String> {
     let mut paths = vec![norm_key(path)];
     if let Some(d) = destination {
@@ -404,13 +508,16 @@ pub fn try_reserve(
     {
         return Err(locales::message("clips.clipOpenCloseBeforeRenaming", &[]));
     }
+    if !allow_queued && paths.iter().any(|p| g.compression_queue.contains(p)) {
+        return Err(locales::message("clips.clipHasOperationRunning", &[]));
+    }
     if g.jobs
         .values()
         .any(|j| j.paths.iter().any(|jp| paths.contains(jp)))
     {
         return Err(locales::message("clips.clipHasOperationRunning", &[]));
     }
-    let instant = kind == "delete" || kind == "rename";
+    let instant = kind == "delete" || kind == "rename" || kind == "delete-upload";
     let running = g.jobs.values().filter(|j| !j.instant).count();
     if !instant && running >= constants::MAX_CONCURRENT_VIDEO_JOBS {
         return Err(locales::message(
@@ -438,6 +545,10 @@ pub fn try_reserve(
         },
     );
     Ok(Reservation { inner })
+}
+
+pub fn has_job(id: &str) -> bool {
+    coord().state.lock().unwrap().jobs.contains_key(id)
 }
 
 pub fn cancel_flag(id: &str) -> Option<Arc<AtomicBool>> {
@@ -498,4 +609,147 @@ pub fn cancel(id: &str) -> bool {
         },
     );
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::upload::upload_state;
+    use std::sync::Barrier;
+
+    // serialized with upload_state::test_lock because tests share the process-global coordinator and upload_state
+    fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+        upload_state::test_lock()
+    }
+
+    #[test]
+    fn compress_overwrite_cancels_via_cancel_active_upload_by_name_and_id() {
+        let _g = test_lock();
+        let path = PathBuf::from(r"C:\Temp\rk_test_clip_cancel_1.mp4");
+        let id = file_util::new_request_id();
+        let res = try_reserve(&id, "rk_test_clip_cancel_1.mp4", &path, "compress-overwrite", None, None).unwrap();
+        let entered = Arc::new(Barrier::new(2));
+        let entered_w = entered.clone();
+        let cancel_flag = res.cancel_flag();
+
+        assert!(res.start(
+            move || {
+                entered_w.wait();
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !cancel_flag.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                cancel_flag.load(Ordering::Relaxed)
+            },
+            |_| {},
+        ));
+        entered.wait();
+
+        // cancel by clip name (the exact path /cancel-upload?file=... takes)
+        let (ok, _) = upload_state::cancel_active_upload("rk_test_clip_cancel_1.mp4", "");
+        assert!(ok, "cancel_active_upload must cancel a compress-overwrite job");
+
+        // wait for worker teardown
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while has_job(&id) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!has_job(&id), "job must leave coordinator after cancel");
+
+        let snap = upload_state::get_upload_status_snapshot();
+        assert_eq!(snap.get("active").and_then(serde_json::Value::as_bool), Some(false));
+        assert_eq!(snap.get("activeJobs").and_then(serde_json::Value::as_u64), Some(0));
+
+        // immediately starting a new job on the same clip must succeed
+        let id2 = file_util::new_request_id();
+        let res2 = try_reserve(&id2, "rk_test_clip_cancel_1.mp4", &path, "compress-overwrite", None, None).unwrap();
+        let (ok2, _) = upload_state::cancel_active_upload("", &id2);
+        assert!(ok2, "cancel by requestId during preparing must succeed");
+        assert!(!res2.start(|| {}, |_| {}), "start after cancel must return false");
+        drop(res2);
+        assert!(!has_job(&id2));
+        let snap2 = upload_state::get_upload_status_snapshot();
+        assert_eq!(snap2.get("active").and_then(serde_json::Value::as_bool), Some(false));
+    }
+
+    #[test]
+    fn late_progress_cannot_overwrite_cancelling_state() {
+        let _g = test_lock();
+        let path = PathBuf::from(r"C:\Temp\rk_test_clip_cancel_2.mp4");
+        let id = file_util::new_request_id();
+        let res = try_reserve(&id, "rk_test_clip_cancel_2.mp4", &path, "compress-overwrite", None, None).unwrap();
+        assert!(cancel(&id));
+        file_util::set_upload_state(
+            &id,
+            JobUpdate {
+                state: Some("compressing"),
+                phase: Some("compressing"),
+                percent: Some(42),
+                ..Default::default()
+            },
+        );
+        {
+            let us = state().upload_state.lock().unwrap();
+            let rec = us.jobs.get(&id).unwrap();
+            assert_eq!(rec.state, "cancelling");
+            assert_eq!(rec.phase, "cancelling");
+        }
+        drop(res);
+        let snap = upload_state::get_upload_status_snapshot();
+        assert_eq!(snap.get("active").and_then(serde_json::Value::as_bool), Some(false));
+    }
+
+    #[test]
+    fn upload_and_compress_share_one_coordinator_lock() {
+        let _g = test_lock();
+        let path = PathBuf::from(r"C:\Temp\rk_test_clip_shared_lock.mp4");
+        let id1 = file_util::new_request_id();
+        let _r1 = try_reserve(&id1, "rk_test_clip_shared_lock.mp4", &path, "compress-overwrite", None, None).unwrap();
+
+        let id2 = file_util::new_request_id();
+        let conflict = upload_state::try_reserve_job(&id2, "rk_test_clip_shared_lock.mp4", &path, "upload");
+        assert!(conflict.is_err(), "upload must conflict with active compress-overwrite on same clip");
+    }
+
+    #[test]
+    fn rapid_start_cancel_panic_storm_leaves_no_stuck_jobs() {
+        let _g = test_lock();
+        for i in 0..25 {
+            let name = format!("rk_storm_{i}.mp4");
+            let path = PathBuf::from(format!(r"C:\Temp\{name}"));
+            let id = file_util::new_request_id();
+            let res = try_reserve(&id, &name, &path, "compress-overwrite", None, None).unwrap();
+            let cf = res.cancel_flag();
+            if i % 3 == 0 {
+                // cancel before start
+                assert!(upload_state::cancel_active_upload(&name, "").0);
+                assert!(!res.start(|| {}, |_| {}));
+                drop(res);
+            } else if i % 3 == 1 {
+                // panic inside worker
+                assert!(res.start(|| -> () { panic!("simulated worker panic") }, |_| {}));
+            } else {
+                // cancel mid-flight
+                let started = res.start(
+                    move || {
+                        let deadline = Instant::now() + Duration::from_secs(2);
+                        while !cf.load(Ordering::Relaxed) && Instant::now() < deadline {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                    },
+                    |_| {},
+                );
+                assert!(started);
+                let _ = upload_state::cancel_active_upload(&name, &id);
+            }
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while has_job(&id) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!has_job(&id), "iteration {i} left job stuck in coordinator");
+        }
+        let snap = upload_state::get_upload_status_snapshot();
+        assert_eq!(snap.get("activeJobs").and_then(serde_json::Value::as_u64), Some(0));
+        assert_eq!(snap.get("active").and_then(serde_json::Value::as_bool), Some(false));
+    }
 }

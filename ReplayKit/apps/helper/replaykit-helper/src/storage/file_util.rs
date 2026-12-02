@@ -5,7 +5,6 @@ use crate::log;
 use crate::shared::state_layout;
 use crate::state::{UploadJobRecord, constants, state};
 use crate::win32;
-use regex::Regex;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -14,8 +13,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::{
@@ -37,9 +35,6 @@ const FILES_KEY: &str = "@files";
 const LINK_IDENTITY_KEY: &str = "link_identity";
 
 pub const CACHE_DONE_MARKER: &str = "done";
-const CACHE_BUDGET_BYTES: i64 = 400 * 1024 * 1024;
-const CACHE_MAX_IDLE_SECS: u64 = 30 * 86_400;
-const CACHE_UNFINISHED_GRACE_SECS: u64 = 600;
 
 #[derive(Clone, Debug)]
 pub struct ClipPath {
@@ -282,6 +277,15 @@ pub fn with_clip_store_lock<T, F>(path: &Path, action: F) -> Result<T, String>
 where
     F: FnOnce(&Path) -> Result<T, String>,
 {
+    struct MutexGuardHandle(windows::Win32::Foundation::HANDLE);
+    impl Drop for MutexGuardHandle {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = ReleaseMutex(self.0);
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
     let full = full_path(path);
     let upper = full.to_string_lossy().to_uppercase();
     let mutex_name = format!(r"Local\ReplayKit.Clips.{}", sha256_upper_hex(upper.as_bytes()));
@@ -296,12 +300,8 @@ where
         }
         return Err(locales::message("clips.clipDatabaseIsBusy", &[]));
     }
-    let res = action(&full);
-    unsafe {
-        let _ = ReleaseMutex(handle);
-        let _ = CloseHandle(handle);
-    }
-    res
+    let _guard = MutexGuardHandle(handle);
+    action(&full)
 }
 
 fn load_store_json(path: &Path, max_bytes: u64) -> Result<Map<String, Value>, String> {
@@ -651,8 +651,17 @@ pub fn list_library_clips(folder: Option<&Path>) -> Vec<Value> {
 
 pub fn favorite_names(folder: &Path) -> HashSet<String> {
     let ui_path = config::get_clip_ui_state_path();
+    let text = with_clip_store_lock(&ui_path, |locked| {
+        match fs::read_to_string(locked) {
+            Ok(t) => Ok(Some(t)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    })
+    .ok()
+    .flatten();
     let mut set = HashSet::new();
-    let Ok(text) = fs::read_to_string(&ui_path) else {
+    let Some(text) = text else {
         return set;
     };
     let clean = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
@@ -677,11 +686,7 @@ pub fn favorite_names(folder: &Path) -> HashSet<String> {
 }
 
 pub fn invalidate_clips_cache() {
-    let mut cm = state().clips_meta.lock().unwrap();
-    cm.clips_db_cache = None;
-    cm.clips_db_cache_sig.clear();
-    cm.clip_index_cache = None;
-    cm.clip_index_cache_sig.clear();
+    crate::clips::invalidate_clips_cache();
 }
 
 pub fn mark_compressed(
@@ -702,7 +707,9 @@ pub fn mark_compressed(
         let obj = entry.as_object_mut().unwrap();
         obj.insert("cmp_mode".into(), json!(mode));
         obj.insert("cmp_mtime".into(), json!(mtime_ticks));
+        obj.insert("cmp_ts".into(), json!(now_unix_ms()));
         obj.insert("cmp_pre".into(), json!(pre_bytes));
+        obj.insert("cmp_ver".into(), json!(2));
         Ok(true)
     })?;
     invalidate_clips_cache();
@@ -826,17 +833,19 @@ pub fn replace_clip_file(
         let mut prev_id: Option<String> = None;
         let staged_ref = staged.clone();
         crate::editor::job_coordinator::commit(request_id, || {
-            let meta = fs::metadata(source)
-                .map_err(|_| locales::message("clips.theSourceClipChangedDuringProcessing", &[]))?;
-            if meta.len() != expected_size
-                || meta.last_write_time() != expected_write_ft
-                || expected_version.is_some_and(|ev| file_version(source).as_deref() != Some(ev))
-            {
-                return Err(locales::message("clips.theSourceClipChangedDuringProcessing", &[]));
-            }
-            prev_id = file_identity(source);
-            win32::move_file_replace(&staged_ref, source).map_err(|e| e.to_string())?;
-            Ok(())
+            crate::editor::job_coordinator::change_source(source, || {
+                let meta = fs::metadata(source)
+                    .map_err(|_| locales::message("clips.theSourceClipChangedDuringProcessing", &[]))?;
+                if meta.len() != expected_size
+                    || meta.last_write_time() != expected_write_ft
+                    || expected_version.is_some_and(|ev| file_version(source).as_deref() != Some(ev))
+                {
+                    return Err(locales::message("clips.theSourceClipChangedDuringProcessing", &[]));
+                }
+                prev_id = file_identity(source);
+                win32::move_file_replace(&staged_ref, source).map_err(|e| e.to_string())?;
+                Ok(())
+            })
         })?;
         Ok(prev_id)
     })();
@@ -867,15 +876,35 @@ pub struct JobUpdate<'a> {
 }
 
 fn apply_job_update(target: &mut UploadJobRecord, upd: &JobUpdate<'_>) {
-    if let Some(v) = upd.state { target.state = v.to_string(); }
+    // if a job already finished, ignore a racing cancel() attempting to flip state back to "cancelling"
+    if !target.active && upd.active.is_none() && upd.state == Some("cancelling") {
+        return;
+    }
+    // once cancellation is requested, ignore late non-terminal progress updates that would flip state back from "cancelling"
+    let cancelling = target.cancel_requested && upd.cancel_requested != Some(false);
+    let finishing = upd.active == Some(false)
+        || matches!(upd.state, Some("error" | "idle" | "done"));
+    if let Some(v) = upd.state {
+        if !cancelling || finishing || v == "cancelling" {
+            target.state = v.to_string();
+        }
+    }
     if let Some(v) = upd.active { target.active = v; }
     if let Some(v) = upd.clip_name { target.clip_name = v.to_string(); }
     if let Some(v) = upd.started_at { target.started_at = v; }
     if let Some(v) = upd.url { target.url = v.to_string(); }
     if let Some(v) = upd.error { target.error = v.to_string(); }
     if let Some(v) = upd.message { target.message = v.to_string(); }
-    if let Some(v) = upd.phase { target.phase = v.to_string(); }
-    if let Some(v) = upd.percent { target.percent = v; }
+    if let Some(v) = upd.phase {
+        if !cancelling || finishing || v == "cancelling" || v == "cancelled" {
+            target.phase = v.to_string();
+        }
+    }
+    if let Some(v) = upd.percent {
+        if !cancelling || finishing {
+            target.percent = v;
+        }
+    }
     if let Some(v) = upd.kind { target.kind = v.to_string(); }
     if let Some(v) = upd.cancel_requested { target.cancel_requested = v; }
 }
@@ -930,11 +959,24 @@ pub fn cancel_upload_job(request_id: &str) -> bool {
 
 pub fn enumerate_stale_temp_files() -> Vec<PathBuf> {
     let mut files = Vec::new();
+    let now = SystemTime::now();
     for dir in [constants::compress_tmp_dir(), constants::scratch_dir()] {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_file() {
+                // a detached --transcode-poll runs up to 30m after upload; keep its cookie jar intact for 1h
+                if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                    let lower = name.to_ascii_lowercase();
+                    if lower.starts_with("streamable_poll_")
+                        && lower.ends_with(".cookies.txt")
+                        && let Ok(meta) = entry.metadata()
+                        && let Ok(mtime) = meta.modified()
+                        && now.duration_since(mtime).unwrap_or_default() < Duration::from_secs(3600)
+                    {
+                        continue;
+                    }
+                }
                 files.push(p);
             }
         }
@@ -954,189 +996,34 @@ pub fn enumerate_stale_temp_files() -> Vec<PathBuf> {
     files
 }
 
-// clip cache helpers
-fn cache_gate() -> &'static Mutex<()> {
-    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
-    GATE.get_or_init(|| Mutex::new(()))
-}
-
-fn cache_key_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[0-9a-f]{16}$").unwrap())
-}
-
+// clip cache helpers — single owner in crate::clips::clip_cache so clear_temp and prune share one gate
 pub fn clip_cache_kind_dir(kind: &str) -> PathBuf {
-    constants::cache_dir().join(kind)
+    crate::clips::clip_cache::kind_dir(kind)
 }
 
 pub fn clip_cache_is_valid_key(key: &str) -> bool {
-    cache_key_re().is_match(key)
+    crate::clips::clip_cache::is_valid_key(key)
 }
 
 pub fn clip_cache_key_for(name: &str, path: &Path, tag: &str) -> Option<String> {
-    let meta = fs::metadata(path).ok()?;
-    let ident = cache_identity(path).to_uppercase();
-    let ticks = filetime_to_dotnet_ticks(meta.last_write_time());
-    let input = format!("{ident}|{name}|{}|{ticks}|{tag}", meta.len());
-    let digest = crate::clips::util::sha1_digest(input.as_bytes());
-    Some(digest[..8].iter().map(|b| format!("{b:02x}")).collect())
+    crate::clips::clip_cache::key_for(name, path, tag)
 }
 
 pub fn clip_cache_touch(path: &Path) {
-    touch_path_now(path);
-}
-
-struct CacheEntry {
-    path: PathBuf,
-    is_dir: bool,
-    import: bool,
-    bytes: i64,
-    last_use: SystemTime,
-    busy: bool,
-}
-
-fn dir_size_bytes(dir: &Path) -> i64 {
-    let mut total = 0i64;
-    let Ok(entries) = fs::read_dir(dir) else { return 0 };
-    for e in entries.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            total += dir_size_bytes(&p);
-        } else if let Ok(m) = e.metadata() {
-            total += m.len() as i64;
-        }
-    }
-    total
-}
-
-fn collect_cache_entries() -> Vec<CacheEntry> {
-    let mut list = Vec::new();
-    let now = SystemTime::now();
-    let referenced = crate::editor::drafts::referenced_assets();
-    let editor_open = crate::editor::job_coordinator::has_open_editor();
-    let Ok(kinds) = fs::read_dir(constants::cache_dir()) else {
-        return list;
-    };
-    for kind_entry in kinds.flatten() {
-        let kind_path = kind_entry.path();
-        if !kind_path.is_dir() {
-            continue;
-        }
-        let kind_name = kind_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let is_import_kind = matches!(kind_name.as_str(), "imports" | "media" | "videos");
-        let Ok(children) = fs::read_dir(&kind_path) else {
-            continue;
-        };
-        for child in children.flatten() {
-            let cp = child.path();
-            let Ok(meta) = child.metadata() else { continue };
-            let last_use = meta.modified().unwrap_or(UNIX_EPOCH);
-            let age = now.duration_since(last_use).unwrap_or_default().as_secs();
-            if cp.is_dir() {
-                let done = cp.join(CACHE_DONE_MARKER).is_file();
-                let cp_lower = cp.to_string_lossy().to_ascii_lowercase();
-                let held = is_import_kind
-                    && (editor_open
-                        || referenced.as_ref().is_none_or(|r| r.contains(&cp_lower)));
-                list.push(CacheEntry {
-                    bytes: dir_size_bytes(&cp),
-                    path: cp,
-                    is_dir: true,
-                    import: is_import_kind,
-                    last_use,
-                    busy: held || (!done && age < CACHE_UNFINISHED_GRACE_SECS),
-                });
-            } else {
-                let is_tmp = cp
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .ends_with(".tmp");
-                list.push(CacheEntry {
-                    bytes: meta.len() as i64,
-                    path: cp,
-                    is_dir: false,
-                    import: false,
-                    last_use,
-                    busy: is_tmp && age < CACHE_UNFINISHED_GRACE_SECS,
-                });
-            }
-        }
-    }
-    list
-}
-
-fn remove_cache_entry(entry: &CacheEntry) -> bool {
-    let do_del = || -> bool {
-        if entry.is_dir {
-            fs::remove_dir_all(&entry.path).is_ok()
-        } else {
-            fs::remove_file(&entry.path).is_ok()
-        }
-    };
-    if entry.import {
-        crate::editor::job_coordinator::remove_unused_import(do_del)
-    } else {
-        do_del()
-    }
-}
-
-fn same_path_ci(a: &Path, b: &Path) -> bool {
-    let sa = a.to_string_lossy();
-    let sb = b.to_string_lossy();
-    sa.trim_end_matches('\\')
-        .eq_ignore_ascii_case(sb.trim_end_matches('\\'))
+    crate::clips::clip_cache::touch(path);
 }
 
 pub fn clip_cache_prune(keep: &Path) {
-    let _g = cache_gate().lock().unwrap();
-    let mut entries = collect_cache_entries();
-    let now = SystemTime::now();
-    let mut total: i64 = entries.iter().map(|e| e.bytes).sum();
-    let mut kept_entries = Vec::with_capacity(entries.len());
-    for entry in entries.drain(..) {
-        let idle = now.duration_since(entry.last_use).unwrap_or_default().as_secs();
-        if !entry.busy && !same_path_ci(&entry.path, keep) && idle > CACHE_MAX_IDLE_SECS {
-            if remove_cache_entry(&entry) {
-                total -= entry.bytes;
-                continue;
-            }
-        }
-        kept_entries.push(entry);
-    }
-    if total <= CACHE_BUDGET_BYTES {
-        return;
-    }
-    kept_entries.sort_by_key(|e| e.last_use);
-    for entry in &kept_entries {
-        if total <= CACHE_BUDGET_BYTES {
-            break;
-        }
-        if !entry.busy && !same_path_ci(&entry.path, keep) && remove_cache_entry(entry) {
-            total -= entry.bytes;
-        }
-    }
+    crate::clips::clip_cache::prune(keep);
 }
 
 pub fn clip_cache_total_bytes() -> i64 {
-    let _g = cache_gate().lock().unwrap();
-    collect_cache_entries().iter().map(|e| e.bytes).sum()
+    crate::clips::clip_cache::total_bytes() as i64
 }
 
 pub fn clip_cache_clear() -> (i64, usize) {
-    let _g = cache_gate().lock().unwrap();
-    let mut removed = 0usize;
-    let mut freed = 0i64;
-    for entry in collect_cache_entries() {
-        if !entry.busy && remove_cache_entry(&entry) {
-            removed += 1;
-            freed += entry.bytes;
-        }
-    }
-    (freed, removed)
+    let (freed, removed) = crate::clips::clip_cache::clear();
+    (freed as i64, removed)
 }
 
 // mp4 box reader

@@ -48,7 +48,7 @@ impl BoundedPool {
             return;
         }
         let pool = self.clone();
-        std::thread::spawn(move || {
+        let spawn = std::thread::Builder::new().spawn(move || {
             // an answer of the plugin is what a request holding a slot (and often the settings gate) is waiting on, so it never queues for a slot behind that request; the program picture stream lasts as long as a page shows it, so it holds no slot either
             if skips_slots(&stream) {
                 pool.waiting.fetch_sub(1, Ordering::SeqCst);
@@ -81,6 +81,9 @@ impl BoundedPool {
             let _guard = SlotGuard(pool);
             connection::handle_connection(stream, port);
         });
+        if spawn.is_err() {
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 

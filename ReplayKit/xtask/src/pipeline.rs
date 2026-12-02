@@ -24,6 +24,7 @@ use crate::process_host;
 use crate::share_window;
 use crate::sync_shared;
 use crate::sync_version;
+use crate::update_games;
 use crate::verify_obs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,6 +186,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
     println!("[1/4] Syncing version...");
     sync_version::run(layout)?;
     sync_shared::run(layout)?;
+    update_games::run_for_build(layout);
 
     println!("[2/4] Building helper...");
     build_helper::run(layout, cargo_profile)?;

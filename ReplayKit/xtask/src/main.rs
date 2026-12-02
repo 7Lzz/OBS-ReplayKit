@@ -14,6 +14,7 @@ mod process_host;
 mod share_window;
 mod sync_shared;
 mod sync_version;
+mod update_games;
 mod verify_obs;
 mod vs;
 mod zip_util;
@@ -51,6 +52,7 @@ Commands:
   pack-bundle [--bundle ZIP]               Pack build/cache/setup/assets.bundle.zip
   build-setup [--profile release|dist] [--bundle ZIP] [--out EXE]
                                            Build setup exe and embed ASSETS_BUNDLE_ZIP
+  update-games [--force]                   Check and refresh resources/data/games.json from Discord
   check-ffmpeg                             Check downloads/ffmpeg-tools.zip against gyan.dev"
     );
 }
@@ -292,6 +294,17 @@ fn dispatch(args: &[String]) -> Result<(), (i32, String)> {
                 i += 1;
             }
             build_setup::run(&layout, &profile, &bundle, &out).map_err(|e| (1, e))
+        }
+        "update-games" => {
+            let mut force = false;
+            for arg in rest {
+                if arg == "--force" {
+                    force = true;
+                } else {
+                    return Err((2, format!("Unknown update-games option: {arg}")));
+                }
+            }
+            update_games::update(&layout, force).map(|_| ()).map_err(|e| (1, e))
         }
         "check-ffmpeg" => {
             check_ffmpeg::run(&layout);

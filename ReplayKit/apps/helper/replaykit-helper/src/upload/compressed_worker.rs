@@ -94,6 +94,7 @@ fn run_ffmpeg_pass(
         for line in reader.lines().map_while(Result::ok) {
             if let Some(rest) = line.strip_prefix("out_time_us=")
                 && let Ok(us) = rest.trim().parse::<f64>()
+                && !cancel.load(Ordering::Relaxed)
             {
                 let frac = (us / duration_us).clamp(0.0, 1.0);
                 let pct = (start_percent as f64 + (end_percent - start_percent) as f64 * frac).floor() as i32;
@@ -375,9 +376,13 @@ pub fn start_compressed_streamable_upload(selected: &SafeClipPath) -> Result<Val
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    let (duration, source) = match clip_support::probe_video_duration(&selected.full) {
+    let cancel_probe = reservation.cancel_flag();
+    let (duration, source) = match clip_support::probe_video_duration_cancellable(&selected.full, &cancel_probe) {
         Some((d, s)) if d >= 1.0 => (d, s),
         _ => {
+            if reservation.is_cancelled() {
+                return Ok(json!({ "ok": false, "cancelled": true, "message": "Cancelled" }));
+            }
             let msg = locales::message("storage.couldNotReadVideoDurationFor", &[]);
             set_upload_state(UploadStatePatch {
                 request_id: Some(&request_id),
@@ -466,6 +471,10 @@ pub fn start_compressed_streamable_upload(selected: &SafeClipPath) -> Result<Val
     let temp_out = tmp_dir.join(format!("{safe_base}_{request_id}.mp4"));
     let pass_log = tmp_dir.join(format!("ffmpeg-pass-{request_id}"));
 
+    if reservation.is_cancelled() {
+        return Ok(json!({ "ok": false, "cancelled": true, "message": "Cancelled" }));
+    }
+
     set_upload_state(UploadStatePatch {
         request_id: Some(&request_id),
         state: Some("compressing"),
@@ -501,32 +510,43 @@ pub fn start_compressed_streamable_upload(selected: &SafeClipPath) -> Result<Val
     let clip_full_bg = selected.full.clone();
     let root_bg = selected.root.clone();
     std::thread::spawn(move || {
-        let cancel = guard.cancel_flag();
-        let outcome = run(
-            &req_id_bg,
-            &ffmpeg,
-            &clip_full_bg,
-            &temp_out,
-            &pass_log,
-            eff_cap,
-            video_kbps,
-            audio_kbps,
-            duration,
-            &auth.cookies,
-            auth.required,
-            &cancel,
-        );
-        let _ = fs::remove_file(&temp_out);
-        uploader::handle_upload_completion(
-            &guard,
-            outcome,
-            &req_id_bg,
-            &clip_name_bg,
-            &root_bg,
-            &file_identity,
-            false,
-            Some(&auth),
-        );
+        struct TempOutGuard(PathBuf);
+        impl Drop for TempOutGuard {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let _temp_guard = TempOutGuard(temp_out.clone());
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let cancel = guard.cancel_flag();
+            let outcome = run(
+                &req_id_bg,
+                &ffmpeg,
+                &clip_full_bg,
+                &temp_out,
+                &pass_log,
+                eff_cap,
+                video_kbps,
+                audio_kbps,
+                duration,
+                &auth.cookies,
+                auth.required,
+                &cancel,
+            );
+            uploader::handle_upload_completion(
+                &guard,
+                outcome,
+                &req_id_bg,
+                &clip_name_bg,
+                &root_bg,
+                &file_identity,
+                false,
+                Some(&auth),
+            );
+        }));
+        if res.is_err() {
+            log::write_crash_report("compressed_upload", "compressed upload worker panicked", false);
+        }
     });
 
     Ok(json!({

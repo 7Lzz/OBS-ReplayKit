@@ -50,12 +50,15 @@ impl SlotSemaphore {
     }
 
     fn acquire_cancellable(&self, cancel: &AtomicBool) -> bool {
-        let mut held = self.lock.lock().unwrap();
+        let mut held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         while *held {
             if cancel.load(Ordering::Relaxed) {
                 return false;
             }
-            let (g, _) = self.cv.wait_timeout(held, Duration::from_millis(100)).unwrap();
+            let (g, _) = self
+                .cv
+                .wait_timeout(held, Duration::from_millis(50))
+                .unwrap_or_else(|e| e.into_inner());
             held = g;
         }
         if cancel.load(Ordering::Relaxed) {
@@ -66,9 +69,17 @@ impl SlotSemaphore {
     }
 
     fn release(&self) {
-        let mut held = self.lock.lock().unwrap();
+        let mut held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         *held = false;
         self.cv.notify_one();
+    }
+}
+
+struct SlotGuard(&'static SlotSemaphore);
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        self.0.release();
     }
 }
 
@@ -90,10 +101,49 @@ pub struct CompressOverwriteResult {
 pub fn start_compress_overwrite_file(
     selected: &ClipPath,
     mode_raw: &str,
+    scale_height: i32,
+    expected_size: Option<u64>,
+    expected_write_ft: Option<u64>,
+    expected_version: Option<String>,
+) -> Value {
+    start_compress_overwrite_inner(
+        selected,
+        mode_raw,
+        scale_height,
+        expected_size,
+        expected_write_ft,
+        expected_version,
+        false,
+    )
+}
+
+pub fn start_compress_overwrite_file_for_batch(
+    selected: &ClipPath,
+    mode_raw: &str,
+    scale_height: i32,
+    expected_size: Option<u64>,
+    expected_write_ft: Option<u64>,
+    expected_version: Option<String>,
+) -> Value {
+    start_compress_overwrite_inner(
+        selected,
+        mode_raw,
+        scale_height,
+        expected_size,
+        expected_write_ft,
+        expected_version,
+        true,
+    )
+}
+
+fn start_compress_overwrite_inner(
+    selected: &ClipPath,
+    mode_raw: &str,
     mut scale_height: i32,
     expected_size: Option<u64>,
     expected_write_ft: Option<u64>,
     expected_version: Option<String>,
+    from_batch: bool,
 ) -> Value {
     config::load_config();
     let request_id = file_util::new_request_id();
@@ -111,14 +161,24 @@ pub fn start_compress_overwrite_file(
         return json!({ "ok": false, "message": locales::message("common.clipNotFound", &[]) });
     }
 
-    let reservation = match crate::editor::job_coordinator::try_reserve(
-        &request_id,
-        &selected.name,
-        &selected.full,
-        "compress-overwrite",
-        None,
-        None,
-    ) {
+    let reservation = if from_batch {
+        crate::editor::job_coordinator::try_reserve_for_batch(
+            &request_id,
+            &selected.name,
+            &selected.full,
+            "compress-overwrite",
+        )
+    } else {
+        crate::editor::job_coordinator::try_reserve(
+            &request_id,
+            &selected.name,
+            &selected.full,
+            "compress-overwrite",
+            None,
+            None,
+        )
+    };
+    let reservation = match reservation {
         Ok(r) => r,
         Err(busy) => return json!({ "ok": false, "busy": true, "message": busy }),
     };
@@ -155,7 +215,11 @@ pub fn start_compress_overwrite_file(
         return json!({ "ok": false, "message": locales::message("storage.noCompatibleCompressionEncoderIsAvailable", &[]) });
     }
 
-    let metadata = compression::get_video_metadata(&ffprobe, &ffmpeg, &selected.full);
+    let cancel_flag = reservation.cancel_flag();
+    let metadata = compression::get_video_metadata_cancellable(&ffprobe, &ffmpeg, &selected.full, Some(&cancel_flag));
+    if reservation.is_cancelled() {
+        return json!({ "ok": false, "cancelled": true, "message": "Cancelled" });
+    }
     if metadata.duration < 1.0 {
         return json!({ "ok": false, "message": locales::message("storage.couldNotReadVideoDuration", &[]) });
     }
@@ -168,6 +232,10 @@ pub fn start_compress_overwrite_file(
         .unwrap_or_else(|| ".mp4".into());
     let _ = fs::create_dir_all(constants::scratch_dir());
     let temp_path = constants::scratch_dir().join(format!("replaykit_compress_{request_id}{ext}"));
+
+    if reservation.is_cancelled() {
+        return json!({ "ok": false, "cancelled": true, "message": "Cancelled" });
+    }
 
     file_util::set_upload_state(
         &request_id,
@@ -202,7 +270,7 @@ pub fn start_compress_overwrite_file(
     let video_progress = caps.get("videoEncodeProgress").and_then(Value::as_bool) == Some(true);
     let picked_encoder = chosen_encoder.clone();
 
-    reservation.start(
+    let started = reservation.start(
         move || {
             run_worker(
                 &req_clone,
@@ -222,6 +290,9 @@ pub fn start_compress_overwrite_file(
         },
         move |res| on_complete(res, &request_id, &temp_for_done),
     );
+    if !started {
+        return json!({ "ok": false, "cancelled": true, "message": "Cancelled" });
+    }
 
     json!({
         "ok": true,
@@ -278,7 +349,8 @@ fn run_worker(
             return CompressOverwriteResult { ok: false, message: Some("Cancelled".into()) };
         }
     }
-    let res = encode(
+    let _slot_guard = SlotGuard(slot);
+    encode(
         request_id,
         ffmpeg,
         source_path,
@@ -293,9 +365,7 @@ fn run_worker(
         expected_write_ft,
         expected_version,
         &cancel,
-    );
-    slot.release();
-    res
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -498,6 +568,7 @@ fn encode(
                     if let Ok(pos) = num_str.parse::<f64>()
                         && pos > 0.0
                         && pos.is_finite()
+                        && !cancel.load(Ordering::Relaxed)
                     {
                         let pct = (2.0 + 94.0 * (pos / progress_duration).min(1.0)).floor() as i32;
                         if pct > last_pct {
@@ -617,6 +688,9 @@ fn encode(
         Ok(id) => id,
         Err(e) => {
             let _ = fs::remove_file(temp_path);
+            if cancel.load(Ordering::Relaxed) || e == "Cancelled" {
+                return CompressOverwriteResult { ok: false, message: Some("Cancelled".into()) };
+            }
             let msg = locales::message("common.couldNotReplaceOriginalError", &[("error", e)]);
             file_util::set_upload_state(
                 request_id,
@@ -687,7 +761,7 @@ fn encode(
 }
 
 fn on_complete(res: CompressOverwriteResult, request_id: &str, temp_path: &Path) {
-    let cancelled = {
+    let cancelled = crate::editor::job_coordinator::is_cancelled(request_id) || {
         let us = state().upload_state.lock().unwrap();
         us.jobs
             .get(request_id)

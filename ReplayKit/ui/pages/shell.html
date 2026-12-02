@@ -162,6 +162,18 @@
   // use a neutral placeholder until the view has measured its own layout
   function plainMap(name) {
     var w = innerWidth, h = innerHeight, pad = 28, gap = 16;
+    if (name === "settings") {
+      var sbW = w < 700 ? 146 : w < 900 ? 190 : 222;
+      var blocks = [[1, 0, 0, sbW, h - 8, 8]];
+      for (var ny = 18; ny < h - 90; ny += 38) blocks.push([3, 14, ny, sbW - 44, 12, 6]);
+      var mainX = sbW + 24, mainW = Math.max(240, Math.min(900, w - mainX - 24));
+      blocks.push([1, mainX, 20, mainW, 96, 8], [3, mainX + 18, 36, 140, 14, 6], [2, mainX + 18, 66, mainW - 36, 28, 6]);
+      blocks.push([1, mainX, 132, mainW, Math.max(220, h - 160), 8], [3, mainX + 18, 150, 160, 14, 6]);
+      for (var ry = 186; ry < h - 54; ry += 46) {
+        blocks.push([3, mainX + 18, ry + 8, 140, 12, 6], [2, mainX + 184, ry, Math.max(120, mainW - 204), 30, 6]);
+      }
+      return { w:w, h:h, bg:"", b:blocks };
+    }
     var blocks = [[3, pad, 26, 180, 14, 7], [3, pad, 52, 320, 10, 5]];
     if (name !== "clips") return { w:w, h:h, bg:"", b:blocks };
     var cols = Math.max(1, Math.floor((w - 2 * pad + gap) / (280 + gap)));
@@ -190,6 +202,7 @@
         if (measured && measured.w === innerWidth && measured.h === innerHeight) map = measured;
       } catch (_) {}
     }
+    if (!map) map = RKSkeleton.loadView(name, variant, window, true);
     RKSkeleton.draw(document.getElementById("skel-bones"), map || plainMap(name));
   }
 

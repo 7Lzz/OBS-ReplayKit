@@ -1376,6 +1376,23 @@ pub fn invoke_clip_trim(
         (out_n, tmp, fin)
     };
     let out_path = temp_path.clone();
+    struct TempFileGuard(PathBuf);
+    impl Drop for TempFileGuard {
+        fn drop(&mut self) {
+            if self.0.exists() {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+    }
+    let _temp_guard = TempFileGuard(temp_path.clone());
+    if cancel.load(Ordering::Relaxed) {
+        return TrimResult {
+            ok: false,
+            cancelled: true,
+            message: Some("Cancelled".into()),
+            ..Default::default()
+        };
+    }
 
     let brings_in = audio_edit
         .and_then(|v| v.get("imports"))
@@ -1451,6 +1468,14 @@ pub fn invoke_clip_trim(
             (span_last * 1_000_000.0).round() as i64,
             Some(&cancel),
         );
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return TrimResult {
+            ok: false,
+            cancelled: true,
+            message: Some("Cancelled".into()),
+            ..Default::default()
+        };
     }
     let audio_apart = !composed || composed_seek.is_some();
 
@@ -1992,6 +2017,10 @@ pub fn invoke_clip_trim(
             if screenshot {
                 let src_dir = source.full.parent().unwrap_or_else(|| Path::new("."));
                 file_util::screenshots_folder(Some(&file_util::library_root(src_dir)), false)?;
+            }
+            // re-check inside commit so a concurrently created file is never silently clobbered
+            if final_path.exists() {
+                return Err(locales::message("editor.aClipWithThatOutputName", &[]));
             }
             fs::rename(&temp_path, &final_path).map_err(|e| e.to_string())
         });

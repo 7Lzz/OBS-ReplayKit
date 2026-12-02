@@ -166,6 +166,7 @@ mod tests {
 
     #[test]
     fn upload_state_transitions_and_snapshot() {
+        let _g = upload_state::test_lock();
         let req_id = upload_state::new_request_id();
         upload_state::set_upload_state(upload_state::UploadStatePatch {
             request_id: Some(&req_id),

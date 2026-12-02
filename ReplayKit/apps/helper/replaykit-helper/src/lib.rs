@@ -415,6 +415,7 @@ fn run_server(args: &[String]) -> i32 {
     pipe_client::stop();
     clips::stop_clip_folder_watcher();
     audio::mic_test_stop();
+    playback_wake::release_all();
     if parent_watchdog::parent_died() && crash_popup_suppressed() {
         obs_process::clear_crash_sentinel();
     }

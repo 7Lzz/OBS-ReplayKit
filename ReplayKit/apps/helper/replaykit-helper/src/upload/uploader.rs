@@ -172,6 +172,10 @@ pub fn start_streamable_upload(
         }));
     }
 
+    if reservation.is_cancelled() {
+        return Ok(json!({ "ok": false, "cancelled": true, "message": "Cancelled" }));
+    }
+
     set_upload_state(UploadStatePatch {
         request_id: Some(&request_id),
         state: Some("uploading"),
@@ -193,26 +197,31 @@ pub fn start_streamable_upload(
     let clip_name_bg = clip_name.clone();
     let root_bg = clip.root.clone();
     std::thread::spawn(move || {
-        let cancel = guard.cancel_flag();
-        let outcome = upload_worker::run(
-            &req_id_bg,
-            &upload_full,
-            &auth.cookies,
-            auth.required,
-            0,
-            100,
-            &cancel,
-        );
-        handle_upload_completion(
-            &guard,
-            outcome,
-            &req_id_bg,
-            &clip_name_bg,
-            &root_bg,
-            &file_identity,
-            quiet,
-            Some(&auth),
-        );
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let cancel = guard.cancel_flag();
+            let outcome = upload_worker::run(
+                &req_id_bg,
+                &upload_full,
+                &auth.cookies,
+                auth.required,
+                0,
+                100,
+                &cancel,
+            );
+            handle_upload_completion(
+                &guard,
+                outcome,
+                &req_id_bg,
+                &clip_name_bg,
+                &root_bg,
+                &file_identity,
+                quiet,
+                Some(&auth),
+            );
+        }));
+        if res.is_err() {
+            log::write_crash_report("upload_worker", "upload worker panicked", false);
+        }
     });
 
     Ok(json!({

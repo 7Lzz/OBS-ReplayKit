@@ -2,16 +2,18 @@
 use crate::log;
 use crate::process_host;
 use crate::win32;
+use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Power::{
-    PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired,
-    PowerRequestSystemRequired, PowerSetRequest,
+    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, EXECUTION_STATE, PowerClearRequest,
+    PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired, PowerSetRequest,
+    SetThreadExecutionState,
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, POWER_REQUEST_CONTEXT_FLAGS, REASON_CONTEXT, REASON_CONTEXT_0,
@@ -21,13 +23,14 @@ use windows::core::PWSTR;
 pub const MODE: &str = "--playback-wake";
 const LEASE_SECONDS: u64 = 45;
 const MAX_SOURCES: usize = 16;
+const RETRY_BACKOFF_SECS: u64 = 5;
 
 #[derive(Default)]
 struct WakeState {
     leases: HashMap<String, Instant>,
     holder: Option<Child>,
     failure_logged: bool,
-    gave_up: bool,
+    retry_after: Option<Instant>,
     sweep_running: bool,
 }
 
@@ -37,7 +40,7 @@ fn wake() -> &'static Mutex<WakeState> {
 }
 
 pub fn report(source: &str, playing: bool) -> bool {
-    let mut g = wake().lock().unwrap();
+    let mut g = wake().lock().unwrap_or_else(|e| e.into_inner());
     if playing {
         if !g.leases.contains_key(source) && g.leases.len() >= MAX_SOURCES {
             prune(&mut g);
@@ -50,7 +53,36 @@ pub fn report(source: &str, playing: bool) -> bool {
         g.leases.remove(source);
     }
     update(&mut g);
+    if playing && let Some(child) = g.holder.as_mut() {
+        // ping the holder so it refreshes SetThreadExecutionState and resets the Windows display idle timer
+        if let Some(stdin) = child.stdin.as_mut()
+            && stdin.write_all(b"k\n").and_then(|_| stdin.flush()).is_err()
+        {
+            update(&mut g);
+        }
+    }
     holder_alive(&mut g)
+}
+
+pub fn release_all() {
+    let mut g = wake().lock().unwrap_or_else(|e| e.into_inner());
+    g.leases.clear();
+    release(&mut g);
+    g.retry_after = None;
+}
+
+pub fn status() -> Value {
+    let mut g = wake().lock().unwrap_or_else(|e| e.into_inner());
+    prune(&mut g);
+    let alive = holder_alive(&mut g);
+    let pid = if alive { g.holder.as_ref().map(|c| c.id()) } else { None };
+    json!({
+        "ok": true,
+        "holding": alive,
+        "holderPid": pid,
+        "leaseCount": g.leases.len(),
+        "sources": g.leases.keys().cloned().collect::<Vec<_>>(),
+    })
 }
 
 fn prune(g: &mut WakeState) {
@@ -78,29 +110,38 @@ fn update(g: &mut WakeState) {
                 .unwrap_or_else(|| "unknown".into());
             log_failure_once(g, &format!("the holder ended with code {code}"));
             g.holder = None;
-            g.gave_up = true;
+            g.retry_after = Some(Instant::now() + Duration::from_secs(RETRY_BACKOFF_SECS));
         }
-        if g.holder.is_none() && !g.gave_up {
+        let can_try = g.retry_after.is_none_or(|t| Instant::now() >= t);
+        if g.holder.is_none() && can_try {
             hold(g);
         }
         if !g.sweep_running {
             g.sweep_running = true;
-            std::thread::spawn(|| {
-                loop {
+            let _ = std::thread::Builder::new().spawn(|| {
+                struct SweepGuard;
+                impl Drop for SweepGuard {
+                    fn drop(&mut self) {
+                        let mut st = wake().lock().unwrap_or_else(|e| e.into_inner());
+                        st.sweep_running = false;
+                    }
+                }
+                let _guard = SweepGuard;
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loop {
                     std::thread::sleep(Duration::from_secs(5));
-                    let mut st = wake().lock().unwrap();
+                    let mut st = wake().lock().unwrap_or_else(|e| e.into_inner());
                     update(&mut st);
                     if st.leases.is_empty() {
                         st.sweep_running = false;
                         break;
                     }
-                }
+                }));
             });
         }
         return;
     }
     release(g);
-    g.gave_up = false;
+    g.retry_after = None;
 }
 
 fn hold(g: &mut WakeState) {
@@ -112,11 +153,15 @@ fn hold(g: &mut WakeState) {
         .stderr(Stdio::null())
         .spawn()
     {
-        Ok(child) => g.holder = Some(child),
+        Ok(child) => {
+            g.holder = Some(child);
+            g.retry_after = None;
+            g.failure_logged = false;
+        }
         Err(e) => {
             log_failure_once(g, &format!("the holder could not start: {e}"));
             g.holder = None;
-            g.gave_up = true;
+            g.retry_after = Some(Instant::now() + Duration::from_secs(RETRY_BACKOFF_SECS));
         }
     }
 }
@@ -150,6 +195,11 @@ fn log_failure_once(g: &mut WakeState, what: &str) {
     ));
 }
 
+fn assert_display_awake() -> bool {
+    let flags = ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED;
+    unsafe { SetThreadExecutionState(flags) != EXECUTION_STATE(0) }
+}
+
 pub fn run_holder() -> i32 {
     let mut reason = win32::to_wide("ReplayKit clip playback");
     let ctx = REASON_CONTEXT {
@@ -159,15 +209,21 @@ pub fn run_holder() -> i32 {
             SimpleReasonString: PWSTR(reason.as_mut_ptr()),
         },
     };
-    let handle = match unsafe { PowerCreateRequest(&ctx) } {
-        Ok(h) if !h.is_invalid() && h != INVALID_HANDLE_VALUE => h,
-        _ => return 2,
-    };
-    let display = unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired).is_ok() };
-    let system = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired).is_ok() };
-    if !display && !system {
-        unsafe {
-            let _ = CloseHandle(handle);
+    let handle = unsafe { PowerCreateRequest(&ctx) }
+        .ok()
+        .filter(|h| !h.is_invalid() && *h != INVALID_HANDLE_VALUE);
+    let mut req_display = false;
+    let mut req_system = false;
+    if let Some(h) = handle {
+        req_display = unsafe { PowerSetRequest(h, PowerRequestDisplayRequired).is_ok() };
+        req_system = unsafe { PowerSetRequest(h, PowerRequestSystemRequired).is_ok() };
+    }
+    let exec_ok = assert_display_awake();
+    if !req_display && !req_system && !exec_ok {
+        if let Some(h) = handle {
+            unsafe {
+                let _ = CloseHandle(h);
+            }
         }
         return 3;
     }
@@ -177,11 +233,20 @@ pub fn run_holder() -> i32 {
         if n == 0 {
             break;
         }
+        // refresh on each keepalive so Windows resets both the display idle timer and screensaver countdown
+        let _ = assert_display_awake();
     }
     unsafe {
-        let _ = PowerClearRequest(handle, PowerRequestDisplayRequired);
-        let _ = PowerClearRequest(handle, PowerRequestSystemRequired);
-        let _ = CloseHandle(handle);
+        let _ = SetThreadExecutionState(ES_CONTINUOUS);
+        if let Some(h) = handle {
+            if req_display {
+                let _ = PowerClearRequest(h, PowerRequestDisplayRequired);
+            }
+            if req_system {
+                let _ = PowerClearRequest(h, PowerRequestSystemRequired);
+            }
+            let _ = CloseHandle(h);
+        }
     }
     0
 }

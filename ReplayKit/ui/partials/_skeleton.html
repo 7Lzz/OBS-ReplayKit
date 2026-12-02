@@ -209,13 +209,25 @@
     for (var i = 0; i < covers.length; i++) if (covers[i].root === root) return covers[i];
     return null;
   }
+  function normVariant(v) { return v ? String(v) : ""; }
   // the key the shape of a view of the obs window is kept under: the shell keeps it, and the page of that view takes it over from the shell
-  function viewKey(name, variant) { return "view:" + name + (name === "settings" ? ":" + (variant || "") : ""); }
+  function viewKey(name, variant) { return "view:" + name + (name === "settings" ? ":" + normVariant(variant) : ""); }
   // a page in a window of its own has no title bar or rail of the obs window around it, so its shape is kept apart from the one of the same view inside obs
   function pageKey(c) { return (c.embedded ? "" : "window:") + viewKey(c.view, c.variant); }
 
-  function loadView(name, variant, win) {
-    return load(viewKey(name, variant), win);
+  function loadView(name, variant, win, nearest) {
+    var key = viewKey(name, variant);
+    var exact = load(key, win);
+    if (exact || !nearest) return exact;
+    var maps = keptMaps(key);
+    if (maps.length) return maps[0];
+    if (name === "settings" && normVariant(variant)) {
+      var base = load(viewKey(name, ""), win);
+      if (base) return base;
+      var baseMaps = keptMaps(viewKey(name, ""));
+      if (baseMaps.length) return baseMaps[0];
+    }
+    return null;
   }
 
   function loadingMap(name, variant) {
@@ -249,7 +261,7 @@
   function cover(root, options) {
     if (!root || coverOf(root)) return;
     var doc = root.ownerDocument;
-    var c = { root:root, view:options && options.view, variant:options && options.variant, stage:options && options.stage, blankFirst:!!(options && options.blankFirst), layer:doc.createElement("div") };
+    var c = { root:root, view:options && options.view, variant:normVariant(options && options.variant), stage:options && options.stage, blankFirst:!!(options && options.blankFirst), layer:doc.createElement("div") };
     c.embedded = doc.documentElement.classList.contains("rk-embedded");
     c.delay = c.embedded ? 0 : SHOW_DELAY_MS;
     c.layer.className = "rk-skel-layer";
@@ -286,7 +298,7 @@
       var doc = c.root.ownerDocument;
       doc.dispatchEvent(new Event("replaykit-skeleton-layout"));
       // the page kept its own shape once its first data is in and it has settled; inside obs the shell keeps the same one as well
-      if (c.view && c.variant === doc.body.dataset.skelPage) saveSettled(pageKey(c), doc);
+      if (c.view && c.variant === normVariant(doc.body.dataset.skelPage)) saveSettled(pageKey(c), doc);
     }
     if (!fade) { finish(); return; }
     c.root.animate([{ opacity:0 }, { opacity:1 }], { duration:FADE_MS, easing:"ease" });
@@ -344,11 +356,11 @@
   var settling = {};
   function saveSettled(key, doc) {
     if (settling[key]) settling[key]();
-    var variant = doc.body.dataset.skelPage;
+    var variant = normVariant(doc.body.dataset.skelPage);
     var stopped = false, tries = 0, last = null;
     function step() {
       if (stopped) return;
-      if (variant !== doc.body.dataset.skelPage || ++tries > SETTLE_TRIES) { stop(); return; }
+      if (variant !== normVariant(doc.body.dataset.skelPage) || ++tries > SETTLE_TRIES) { stop(); return; }
       var map = settledState(doc) ? measure(doc.body) : null;
       if (map && sameShape(map, last)) { save(key, map); stop(); return; }
       last = map;

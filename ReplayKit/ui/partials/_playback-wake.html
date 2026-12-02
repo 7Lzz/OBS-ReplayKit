@@ -1,0 +1,68 @@
+<!-- shared partial (helper #include target: playback-wake). keeps the display awake while a clip plays in a card preview, theater mode, fullscreen, deleted history or the editor. scans media elements directly in addition to media events so editor virtual-timeline piece transitions or missed events never drop the wake lock; the helper holds a Windows display request in leases and releases 45 s after the last heartbeat if the page dies -->
+<script>
+(function () {
+  var base = location.origin;
+  var id = "p" + Math.random().toString(36).slice(2, 12);
+  var told = false;
+  var lastTold = 0;
+  var beat = 0;
+  var stopTimer = 0;
+
+  function shown() { return window.RKWindow ? window.RKWindow.up() : !document.hidden; }
+  function anyPlaying() {
+    if (!shown()) return false;
+    var media = document.querySelectorAll("video, audio");
+    for (var i = 0; i < media.length; i++) {
+      var v = media[i];
+      if (!v.isConnected || v.paused || v.ended) continue;
+      if (v.readyState >= 2 || v.currentTime > 0 || v.id === "trim-video") return true;
+    }
+    return false;
+  }
+  function tell(on, unloading) {
+    lastTold = Date.now();
+    var opts = { method: "POST", cache: "no-store" };
+    if (unloading) opts.keepalive = true;
+    fetch(base + "/power/playing?src=" + id + "&state=" + (on ? 1 : 0), opts)
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        // if the helper could not hold the request right now, retry on the next 5 s beat instead of waiting 15 s
+        if (on && (!data || !data.holding)) lastTold = 0;
+      })
+      .catch(function () { if (on) lastTold = 0; });
+  }
+  function evaluate() {
+    if (anyPlaying()) {
+      clearTimeout(stopTimer);
+      stopTimer = 0;
+      if (!told || Date.now() - lastTold >= 15000) { told = true; tell(true, false); }
+      if (!beat) beat = setInterval(evaluate, 5000);
+      return;
+    }
+    if (told && !stopTimer) {
+      // a few seconds of grace so a preview that stops and starts as the pointer moves or scrubs does not flap the request
+      stopTimer = setTimeout(function () {
+        stopTimer = 0;
+        if (anyPlaying()) return;
+        told = false;
+        clearInterval(beat);
+        beat = 0;
+        tell(false, false);
+      }, 3000);
+    }
+  }
+
+  ["play", "playing", "pause", "ended", "emptied", "abort", "error"].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      if (e.target instanceof HTMLMediaElement) evaluate();
+    }, true);
+  });
+  // fallback if a video is advancing without a fresh playing event (looping, editor virtual timeline)
+  document.addEventListener("timeupdate", function (e) {
+    if (!told && e.target instanceof HTMLMediaElement && !e.target.paused && !e.target.ended) evaluate();
+  }, true);
+  document.addEventListener("visibilitychange", evaluate);
+  if (window.RKWindow) window.RKWindow.onChange(evaluate);
+  window.addEventListener("pagehide", function () { if (told) tell(false, true); });
+})();
+</script>

@@ -11,8 +11,8 @@ use std::ffi::{OsString, c_void};
 use std::fs;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::{
@@ -538,39 +538,44 @@ fn pass() {
 }
 
 // native Win32 ReadDirectoryChangesW folder watcher for the clip directory
-static WATCHER_STOP: AtomicBool = AtomicBool::new(false);
-static WATCHER_HANDLE: AtomicIsize = AtomicIsize::new(0);
+struct ActiveWatcher {
+    path: String,
+    handle: isize,
+    stop: Arc<AtomicBool>,
+}
 
-fn watcher_gate() -> &'static Mutex<String> {
-    static WG: OnceLock<Mutex<String>> = OnceLock::new();
-    WG.get_or_init(|| Mutex::new(String::new()))
+fn watcher_gate() -> &'static Mutex<Option<ActiveWatcher>> {
+    static WG: OnceLock<Mutex<Option<ActiveWatcher>>> = OnceLock::new();
+    WG.get_or_init(|| Mutex::new(None))
+}
+
+fn stop_watcher_locked(wg: &mut Option<ActiveWatcher>) {
+    if let Some(w) = wg.take() {
+        w.stop.store(true, Ordering::SeqCst);
+        if w.handle != 0 {
+            // wake ReadDirectoryChangesW; watch_loop owns CloseHandle so the handle is never closed while still in use
+            unsafe {
+                let _ = CancelIoEx(HANDLE(w.handle as *mut c_void), None);
+            }
+        }
+    }
+    let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
+    cm.clip_watcher_path.clear();
 }
 
 pub fn stop_watcher() {
-    WATCHER_STOP.store(true, Ordering::SeqCst);
-    let h = WATCHER_HANDLE.swap(0, Ordering::SeqCst);
-    if h != 0 {
-        unsafe {
-            let _ = CancelIoEx(HANDLE(h as *mut c_void), None);
-            let _ = CloseHandle(HANDLE(h as *mut c_void));
-        }
-    }
     let mut wg = watcher_gate().lock().unwrap_or_else(|e| e.into_inner());
-    wg.clear();
-    let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
-    cm.clip_watcher_path.clear();
+    stop_watcher_locked(&mut wg);
 }
 
 pub fn start_watcher() {
     let root = util::full_path(&config::get_clip_dir());
     let root_str = root.to_string_lossy().to_string();
-    {
-        let wg = watcher_gate().lock().unwrap_or_else(|e| e.into_inner());
-        if *wg == root_str && WATCHER_HANDLE.load(Ordering::SeqCst) != 0 {
-            return;
-        }
+    let mut wg = watcher_gate().lock().unwrap_or_else(|e| e.into_inner());
+    if wg.as_ref().is_some_and(|w| w.path == root_str && !w.stop.load(Ordering::SeqCst)) {
+        return;
     }
-    stop_watcher();
+    stop_watcher_locked(&mut wg);
     if !root.is_dir() {
         return;
     }
@@ -595,24 +600,40 @@ pub fn start_watcher() {
         return;
     }
 
-    WATCHER_STOP.store(false, Ordering::SeqCst);
-    WATCHER_HANDLE.store(h.0 as isize, Ordering::SeqCst);
-    {
-        let mut wg = watcher_gate().lock().unwrap_or_else(|e| e.into_inner());
-        *wg = root_str.clone();
-    }
-    {
-        let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
-        cm.clip_watcher_path = root_str.clone();
-    }
-
     let raw_handle = h.0 as isize;
-    let _ = std::thread::Builder::new()
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_loop = Arc::clone(&stop);
+    match std::thread::Builder::new()
         .name("clip-watcher".into())
-        .spawn(move || watch_loop(raw_handle, root));
+        .spawn(move || watch_loop(raw_handle, stop_loop, root))
+    {
+        Ok(_) => {
+            *wg = Some(ActiveWatcher {
+                path: root_str.clone(),
+                handle: raw_handle,
+                stop,
+            });
+            let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
+            cm.clip_watcher_path = root_str;
+        }
+        Err(_) => unsafe {
+            let _ = CloseHandle(h);
+        },
+    }
 }
 
-fn watch_loop(raw_handle: isize, root: PathBuf) {
+fn watch_loop(raw_handle: isize, stop: Arc<AtomicBool>, root: PathBuf) {
+    struct HandleGuard(isize);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe {
+                    let _ = CloseHandle(HANDLE(self.0 as *mut c_void));
+                }
+            }
+        }
+    }
+    let _handle_guard = HandleGuard(raw_handle);
     let mut buf = vec![0u8; 64 * 1024];
     let filter = FILE_NOTIFY_CHANGE_FILE_NAME
         | FILE_NOTIFY_CHANGE_DIR_NAME
@@ -620,7 +641,7 @@ fn watch_loop(raw_handle: isize, root: PathBuf) {
         | FILE_NOTIFY_CHANGE_SIZE
         | FILE_NOTIFY_CHANGE_CREATION;
 
-    while !WATCHER_STOP.load(Ordering::Relaxed) && !state().is_shutdown() {
+    while !stop.load(Ordering::Relaxed) && !state().is_shutdown() {
         let mut bytes_returned = 0u32;
         let ok = unsafe {
             ReadDirectoryChangesW(
@@ -636,23 +657,13 @@ fn watch_loop(raw_handle: isize, root: PathBuf) {
             .is_ok()
         };
         if !ok || bytes_returned == 0 {
-            if WATCHER_STOP.load(Ordering::Relaxed) || state().is_shutdown() {
+            if stop.load(Ordering::Relaxed) || state().is_shutdown() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(500));
             continue;
         }
         process_notify_buffer(&buf[..(bytes_returned as usize)], &root);
-    }
-
-    // close handle if stop_watcher did not already close it
-    if WATCHER_HANDLE
-        .compare_exchange(raw_handle, 0, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok()
-    {
-        unsafe {
-            let _ = CloseHandle(HANDLE(raw_handle as *mut c_void));
-        }
     }
 }
 

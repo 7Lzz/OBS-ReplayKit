@@ -692,16 +692,6 @@ pub fn run(
 
         let final_url = uploader::streamable_url(shortcode);
         log::write_area(&format!("DONE: {final_url}"), "upload", request_id);
-        write_status(
-            request_id,
-            progress_base,
-            progress_span,
-            "done",
-            "done",
-            100,
-            "",
-            Some(&final_url),
-        );
         Ok(UploadOutcome {
             ok: true,
             url: final_url,

@@ -701,13 +701,25 @@ pub fn serve_preview_path<W: Write>(
         ("Connection", if client_wants_close { "close" } else { "keep-alive" }),
     ]);
 
+    // open and seek before writing 206 headers so a concurrent delete returns 404 instead of a truncated stream
+    let mut f = match File::open(&full) {
+        Ok(f) => f,
+        Err(_) => {
+            drop(_slot_guard);
+            send_plain(stream, 404, "Clip not found");
+            return false;
+        }
+    };
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        drop(_slot_guard);
+        send_plain(stream, 416, "");
+        return false;
+    }
+
     let mut sent_fully = false;
     let res = (|| -> io::Result<()> {
         let head = format_head(206, "Partial Content", &h, length);
         stream.write_all(&head)?;
-        // File::open on Windows shares read/write/delete so a concurrent delete/rename/replace on another worker thread is never blocked mid-stream; Windows keeps this handle's view of the data valid even if unlinked out from under it
-        let mut f = File::open(&full)?;
-        f.seek(SeekFrom::Start(start))?;
         let mut buf = [0u8; 65536];
         let mut remaining = length;
         while remaining > 0 {
@@ -821,26 +833,30 @@ pub fn serve_ranged_file<W: Write>(
     } else {
         (200, "OK")
     };
+    let Ok(mut f) = File::open(path) else {
+        send_plain(stream, 404, "File not found");
+        return false;
+    };
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        send_plain(stream, 416, "");
+        return false;
+    }
     let head = format_head(status, reason, &headers, length);
     if stream.write_all(&head).is_err() {
         return false;
     }
-    if let Ok(mut f) = File::open(path)
-        && f.seek(SeekFrom::Start(start)).is_ok()
-    {
-        let mut buf = [0u8; 65536];
-        let mut remaining = length;
-        while remaining > 0 {
-            let chunk = (buf.len() as u64).min(remaining) as usize;
-            let Ok(n) = f.read(&mut buf[..chunk]) else { break; };
-            if n == 0 {
-                break;
-            }
-            if stream.write_all(&buf[..n]).is_err() {
-                break;
-            }
-            remaining -= n as u64;
+    let mut buf = [0u8; 65536];
+    let mut remaining = length;
+    while remaining > 0 {
+        let chunk = (buf.len() as u64).min(remaining) as usize;
+        let Ok(n) = f.read(&mut buf[..chunk]) else { break; };
+        if n == 0 {
+            break;
         }
+        if stream.write_all(&buf[..n]).is_err() {
+            break;
+        }
+        remaining -= n as u64;
     }
     let _ = stream.flush();
     false

@@ -446,9 +446,24 @@ fn begin(id: String, name: String, source: PathBuf, staging: Option<PathBuf>) ->
 }
 
 fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
+    struct SlotGuard;
+    impl Drop for SlotGuard {
+        fn drop(&mut self) {
+            slots().release();
+        }
+    }
     let dir = root_dir().join(id);
     slots().acquire();
-    let res = extract(name, source, &dir);
+    let _slot_guard = SlotGuard;
+    let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        extract(name, source, &dir)
+    })) {
+        Ok(r) => r,
+        Err(_) => {
+            log::write_crash_report("audio_imports", "audio import worker panicked", false);
+            Err("internal error".to_string())
+        }
+    };
     if let Err(ref e) = res {
         log::write(&format!("AudioImports: {name}: {e}"));
         if dir.exists() {
@@ -456,15 +471,12 @@ fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
         }
     }
     delete_staging(staging);
-    {
-        let mut g = jobs().lock().unwrap();
-        if let Some(job) = g.get_mut(id) {
-            job.running = false;
-            job.error = res.err();
-            job.finished_at = Instant::now();
-        }
+    let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(job) = g.get_mut(id) {
+        job.running = false;
+        job.error = res.err();
+        job.finished_at = Instant::now();
     }
-    slots().release();
 }
 
 fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), String> {

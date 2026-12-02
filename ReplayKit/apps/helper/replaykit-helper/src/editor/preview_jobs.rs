@@ -77,27 +77,35 @@ impl PreviewJobs {
         let jobs_ref = self.jobs.clone();
         let key_owned = key.to_string();
         std::thread::spawn(move || {
-            let err = {
-                let _reader = job_coordinator::read_source(&source);
-                match work() {
-                    Ok(()) => None,
-                    Err(e) => {
-                        log::write(&format!("Preview job: {e}"));
-                        Some(e)
-                    }
-                }
-            };
-            {
-                let mut g = jobs_ref.lock().unwrap();
-                if err.is_none() {
-                    g.remove(&key_owned);
-                } else if let Some(j) = g.get_mut(&key_owned) {
-                    j.running = false;
-                    j.error = err;
-                    j.finished_at = Instant::now();
+            struct SlotDrop;
+            impl Drop for SlotDrop {
+                fn drop(&mut self) {
+                    SLOTS_IN_USE.fetch_sub(1, Ordering::AcqRel);
                 }
             }
-            SLOTS_IN_USE.fetch_sub(1, Ordering::AcqRel);
+            let _slot_guard = SlotDrop;
+            let err = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _reader = job_coordinator::read_source(&source);
+                work()
+            })) {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => {
+                    log::write(&format!("Preview job: {e}"));
+                    Some(e)
+                }
+                Err(_) => {
+                    log::write_crash_report("preview_jobs", "preview worker panicked", false);
+                    Some("internal error".to_string())
+                }
+            };
+            let mut g = jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
+            if err.is_none() {
+                g.remove(&key_owned);
+            } else if let Some(j) = g.get_mut(&key_owned) {
+                j.running = false;
+                j.error = err;
+                j.finished_at = Instant::now();
+            }
         });
         None
     }
