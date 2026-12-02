@@ -1,16 +1,16 @@
-// single source of truth for shared ReplayKit constants; scripts/sync_shared.ps1 reads this file to generate the C++ headers, helper-endpoint.js, and bundle_layout.json, and tools/i18n/messages.py reads LANGUAGE_SUPPORTED_CODES from here
+// single source of truth for shared ReplayKit constants; xtask sync-shared reads these constants directly from replaykit-shared to generate the C++ headers and helper-endpoint.js, xtask pack-bundle reads the BUNDLE_* constants directly, and xtask i18n reads LANGUAGE_SUPPORTED_CODES directly
 
-// where the helper listens, the one place that address is set: compiled into the setup and the helper, and scripts/sync_shared.ps1 writes it out for the native plugin and the controls dock on every build. pages served by the helper take it from their own origin
+// where the helper listens, the one place that address is set: compiled into the setup and the helper, and xtask sync-shared writes it out for the native plugin and the controls dock on every build. pages served by the helper take it from their own origin
 pub const HELPER_ENDPOINT_HOST: &str = "127.0.0.1";
 pub const HELPER_ENDPOINT_PORT: i32 = 8767;
 pub const HELPER_ORIGIN: &str = "http://127.0.0.1:8767";
 
-// the named pipe between the native plugin, which serves it, and the helper: scripts/sync_shared.ps1 writes both values into shared_values.hpp for the plugin
+// the named pipe between the native plugin, which serves it, and the helper: xtask sync-shared writes both values into shared_values.hpp for the plugin
 pub const IPC_PIPE_NAME: &str = "OBSReplayKitIpc";
 // the longest line either side takes, in utf8 bytes without the newline; the plugin drops the connection on a line that runs past it
 pub const IPC_PIPE_MAX_LINE_BYTES: i32 = 61440;
 
-// the folder of replaykit inside the obs config folder (%APPDATA%\obs-studio\obs-replayKit), where everything it installs and keeps lives, and the helper exe in it; every release installs there and the release bundle keeps it under obs-studio, so neither ever changes. scripts/sync_shared.ps1 writes them out for the plugin, the process host and the bundle pack step
+// the folder of replaykit inside the obs config folder (%APPDATA%\obs-studio\obs-replayKit), where everything it installs and keeps lives, and the helper exe in it; every release installs there and the release bundle keeps it under obs-studio, so neither ever changes. xtask sync-shared writes them out for the plugin, the process host and the bundle pack step
 pub const REPLAYKIT_FOLDER_NAME: &str = "obs-replayKit";
 pub const REPLAYKIT_FOLDER_HELPER_EXE: &str = "scripts\\helper\\OBSReplayKit.exe";
 // the folder under %LOCALAPPDATA% with the cached setup exe the in-app uninstall starts, the streamable sign-in profile and the speech engine of auto subtitles, which an uninstall clears
@@ -19,13 +19,13 @@ pub const REPLAYKIT_FOLDER_SETUP_EXE: &str = "OBSReplayKitSetup.exe";
 pub const REPLAYKIT_FOLDER_STREAMABLE_PROFILE_FOLDER: &str = "StreamableProfile";
 pub const REPLAYKIT_FOLDER_SPEECH_FOLDER: &str = "speech";
 
-// the github repository replaykit is released from: the helper checks its releases, the setup names it in its downloads and points to its release page, and scripts/sync_shared.ps1 writes the page into shared_values.hpp for the link in the obs settings column of the plugin
+// the github repository replaykit is released from: the helper checks its releases, the setup names it in its downloads and points to its release page, and xtask sync-shared writes the page into shared_values.hpp for the link in the obs settings column of the plugin
 pub const REPLAYKIT_REPO_OWNER: &str = "7Lzz";
 pub const REPLAYKIT_REPO_NAME: &str = "OBS-ReplayKit";
 pub const REPLAYKIT_REPO_PAGE: &str = "https://github.com/7Lzz/OBS-ReplayKit";
 pub const REPLAYKIT_REPO_LATEST_RELEASE_PAGE: &str = "https://github.com/7Lzz/OBS-ReplayKit/releases/latest";
 
-// where the settings and the saved state of replaykit live: the user-data folder inside obs-replayKit, so the files of the user are apart from what replaykit ships. older installs kept them straight in obs-replayKit, and before that under scripts\ and scripts\helper\; state_layout::run moves them over once, and until a file has been moved resolve keeps pointing at the old copy, so real data is never shadowed by an empty file in the new place. compiled into both the setup and the helper, and scripts/sync_shared.ps1 writes Folder out for the plugin
+// where the settings and the saved state of replaykit live: the user-data folder inside obs-replayKit, so the files of the user are apart from what replaykit ships. older installs kept them straight in obs-replayKit, and before that under scripts\ and scripts\helper\; state_layout::run moves them over once, and until a file has been moved resolve keeps pointing at the old copy, so real data is never shadowed by an empty file in the new place. compiled into both the setup and the helper, and xtask sync-shared writes Folder out for the plugin
 pub const STATE_LAYOUT_FOLDER: &str = "user-data";
 pub const STATE_LAYOUT_STREAMABLE_CREDENTIALS_FOLDER: &str = "OBS Streamable Helper";
 pub const STATE_LAYOUT_STREAMABLE_CREDENTIALS_FILE: &str = "auth.dat";
@@ -60,7 +60,7 @@ pub const STATE_LAYOUT_ROLE_HOST_STOPPED_FILE: &str = "role_host_stopped.txt";
 // the hand-off between the installer and a helper that can still be the one of the release before, so it keeps its place in the folder root
 pub const STATE_LAYOUT_UPDATE_PENDING_FILE: &str = "update_pending.json";
 
-// the places each state file lived before the state folder, relative to the replaykit folder, newest first; plain literals, since scripts/sync_shared.ps1 reads them to give the plugin the same old places
+// the places each state file lived before the state folder, relative to the replaykit folder, newest first; plain literals, since xtask sync-shared reads them to give the plugin the same old places
 pub const STATE_OLD_PLACES: &[(&str, &[&str])] = &[
     ("replaykit_settings.json", &["", "scripts/"]),
     ("hotkey_capture_signal.json", &["", "scripts/"]),
@@ -88,7 +88,7 @@ pub const STATE_OLD_PLACES: &[(&str, &[&str])] = &[
 ];
 
 // what replaykit can lose at any time lives in its own folder under %TEMP%: logs, scratch files, caches. only the names two programs have to agree on are here (the installer, the helper and the plugin each read or write them); a folder only one of them uses is named by that one
-// plain literals, since scripts/sync_shared.ps1 reads them to give the plugin the same folders
+// plain literals, since xtask sync-shared reads them to give the plugin the same folders
 pub const TEMP_LAYOUT_FOLDER: &str = "ReplayKit";
 pub const TEMP_LAYOUT_LOGS_FOLDER: &str = "logs";
 pub const TEMP_LAYOUT_SCRATCH_FOLDER: &str = "scratch";
@@ -103,7 +103,7 @@ pub const TEMP_LAYOUT_SHARE_WINDOW_LOG_FILE: &str = "share-window.log";
 // the helper downloads an update into a folder of this prefix and a guid, and the installer deletes only a folder of that shape
 pub const TEMP_LAYOUT_UPDATE_FOLDER_PREFIX: &str = "update-";
 
-// the names the share window, the plugin, the helper and the installer have to agree on; plain literals, since scripts/sync_shared.ps1 writes them into shared_values.hpp for the plugin and the window
+// the names the share window, the plugin, the helper and the installer have to agree on; plain literals, since xtask sync-shared writes them into shared_values.hpp for the plugin and the window
 // the program that owns the window discord streams for share preview and outlives obs
 pub const SHARE_WINDOW_EXE_NAME: &str = "ReplayKitShare.exe";
 // the folder under obs-replayKit it installs to
@@ -118,7 +118,7 @@ pub const SHARE_WINDOW_WINDOW_CLASS: &str = "ReplayKitShareWindow";
 // bumps whenever the shared state, the pipe commands or what they mean change, so an older window still running after an update is replaced instead of misread
 pub const SHARE_WINDOW_PROTOCOL_VERSION: i32 = 2;
 
-// the live program picture the plugin hands the helper for page previews (the overlay preview of settings and setup); plain literals, since scripts/sync_shared.ps1 writes them into shared_values.hpp for the plugin
+// the live program picture the plugin hands the helper for page previews (the overlay preview of settings and setup); plain literals, since xtask sync-shared writes them into shared_values.hpp for the plugin
 // the session local file mapping the plugin writes the newest jpeg into and the helper reads it from
 pub const PROGRAM_PREVIEW_MAPPING_NAME: &str = "ReplayKitProgramPreview.Frame";
 // the whole mapping, header included; a frame that does not fit is dropped
@@ -129,7 +129,7 @@ pub const PROGRAM_PREVIEW_HEADER_BYTES: i32 = 16;
 pub const PROGRAM_PREVIEW_WIDTH: i32 = 960;
 pub const PROGRAM_PREVIEW_JPEG_QUALITY: i32 = 75;
 
-// the windows replaykit opens beside obs: the titles the helper finds them by and the smallest size each may be resized to, in logical pixels; scripts/sync_shared.ps1 writes them into shared_values.hpp for the plugin, which makes the windows
+// the windows replaykit opens beside obs: the titles the helper finds them by and the smallest size each may be resized to, in logical pixels; xtask sync-shared writes them into shared_values.hpp for the plugin, which makes the windows
 pub const WINDOW_LAYOUT_SETTINGS_TITLE: &str = "ReplayKit Settings";
 pub const WINDOW_LAYOUT_SETTINGS_MIN_WIDTH: i32 = 700;
 pub const WINDOW_LAYOUT_SETTINGS_MIN_HEIGHT: i32 = 500;
@@ -143,7 +143,7 @@ pub const WINDOW_LAYOUT_UPDATE_TITLE: &str = "ReplayKit Update";
 pub const WINDOW_LAYOUT_UPDATE_MIN_WIDTH: i32 = 480;
 pub const WINDOW_LAYOUT_UPDATE_MIN_HEIGHT: i32 = 400;
 
-// the browser dock of obs that carries the controls page: the setup writes its entry into ExtraBrowserDocks of user.ini, and scripts/sync_shared.ps1 writes these into shared_values.hpp for the plugin, which finds the dock by them and keeps its title; installs before 2026-09-08 named it LegacyTitle
+// the browser dock of obs that carries the controls page: the setup writes its entry into ExtraBrowserDocks of user.ini, and xtask sync-shared writes these into shared_values.hpp for the plugin, which finds the dock by them and keeps its title; installs before 2026-09-08 named it LegacyTitle
 pub const CONTROLS_DOCK_UUID: &str = "a59ce0ef-5d6f-4a4f-91d9-c7c3c1d4e2b0";
 pub const CONTROLS_DOCK_TITLE: &str = "Controls";
 pub const CONTROLS_DOCK_LEGACY_TITLE: &str = "Custom Controls";
@@ -157,10 +157,10 @@ pub const THEME_SHEET_OBS_THEME_FILE_PREFIX: &str = "rk_";
 // the AppUserModelID the clip notifications are shown under: the helper registers it for its toasts, and the setup stamps it on the obs start menu shortcut, which windows needs before an unpackaged app may show a toast, and takes it away on uninstall
 pub const TOAST_IDENTITY_APP_ID: &str = "OBS.ReplayKit.Clips";
 
-// the windows mixer shows audio sessions that share a grouping id as one slider; obs (the plugin) and its page host (the browser and helper roles) put their sessions under this one, and scripts/sync_shared.ps1 writes it into obs_audio_group.hpp for both
+// the windows mixer shows audio sessions that share a grouping id as one slider; obs (the plugin) and its page host (the browser and helper roles) put their sessions under this one, and xtask sync-shared writes it into obs_audio_group.hpp for both
 pub const AUDIO_GROUP_OBS_SESSION_GROUP: &str = "3c7e91a4-0b2d-4f6e-8a15-7d9c2e4b6f02";
 
-// the command line every launch of obs by replaykit carries: the installer, the restart, update and elevation relaunch of the helper and the startup shortcut; the elevation of the plugin tells by it whether obs was started that way (scripts/sync_shared.ps1 writes it into shared_values.hpp)
+// the command line every launch of obs by replaykit carries: the installer, the restart, update and elevation relaunch of the helper and the startup shortcut; the elevation of the plugin tells by it whether obs was started that way (xtask sync-shared writes it into shared_values.hpp)
 // a background colour so the window is never white while it starts, and one renderer for every page of the same site with a v8 that favours size over speed, to keep the browser of the window small; obs passes its launch flags on to its browser
 pub const OBS_LAUNCH_ARGUMENTS: &str = "--background-color=ff272a33 --default-background-color=ff272a33 --disable-direct-composition-video-overlays --process-per-site --js-flags=--optimize-for-size";
 // the shortcut in the startup folder of the user that starts obs at sign in, which the installer and the Windows startup setting both write, and the run key value older releases used in its place
@@ -220,7 +220,7 @@ pub const OVERLAY_SCENE_BONGO_SOURCE_WIDTH: f64 = 1280.0;
 pub const OVERLAY_SCENE_BONGO_SOURCE_HEIGHT: f64 = 768.0;
 pub const OVERLAY_SCENE_WASD_SOURCE_NAME: &str = "WASD Overlay";
 pub const OVERLAY_SCENE_MOUSE_SOURCE_NAME: &str = "Mouse Overlay";
-// the group that holds the wasd and mouse overlays, which the plugin makes and the obs requests address by its name like a scene; scripts/sync_shared.ps1 writes it out for the plugin
+// the group that holds the wasd and mouse overlays, which the plugin makes and the obs requests address by its name like a scene; xtask sync-shared writes it out for the plugin
 pub const OVERLAY_SCENE_INPUT_OVERLAY_GROUP_NAME: &str = "Group";
 pub const OVERLAY_SCENE_INPUT_OVERLAY_SOURCE_KIND: &str = "input-overlay";
 pub const OVERLAY_SCENE_OPACITY_FILTER_NAME: &str = "ReplayKit Overlay Opacity";
@@ -230,7 +230,7 @@ pub const OVERLAY_SCENE_MOTION_BLUR_FILTER_NAME: &str = "ReplayKit Motion Blur";
 pub const OVERLAY_SCENE_MOTION_BLUR_FILTER_KIND: &str = "shader_filter";
 // the blur the motion blur filter used before obs-shaderfilter, still matched so it gets replaced
 pub const OVERLAY_SCENE_RETIRED_MOTION_BLUR_FILTER_KIND: &str = "obs_composite_blur";
-// the three captures of the scene collection, which the capture switch shows one at a time; scripts/sync_shared.ps1 writes them out for the plugin
+// the three captures of the scene collection, which the capture switch shows one at a time; xtask sync-shared writes them out for the plugin
 pub const OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME: &str = "Display Capture";
 pub const OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME: &str = "Game Capture";
 pub const OVERLAY_SCENE_WINDOW_CAPTURE_SOURCE_NAME: &str = "Window Capture";
@@ -245,7 +245,7 @@ pub const OVERLAY_SCENE_MIC_SOURCE_NAME: &str = "Audio Input Capture";
 // the rnnoise filter of the microphone, matched by the start of its kind since obs keeps a versioned one
 pub const OVERLAY_SCENE_MIC_NOISE_FILTER_NAME: &str = "ReplayKit Noise Suppression";
 pub const OVERLAY_SCENE_MIC_NOISE_FILTER_KIND_PREFIX: &str = "noise_suppress_filter";
-// the card the capture switch of the plugin shows over the captures while a game of the auto game list is open but not in front; the plugin registers its kind and puts it into every scene with a capture, and scripts/sync_shared.ps1 writes both names out for it
+// the card the capture switch of the plugin shows over the captures while a game of the auto game list is open but not in front; the plugin registers its kind and puts it into every scene with a capture, and xtask sync-shared writes both names out for it
 pub const OVERLAY_SCENE_FOCUS_CARD_SOURCE_NAME: &str = "Game Out of Focus";
 // the key of the modules of a scene collection replaykit keeps its own data under, and the binding of its upload hotkey in it; the plugin saves them and the installer moves the binding the old lua script kept there
 pub const OVERLAY_SCENE_SCENE_MODULE_KEY: &str = "replaykit";
@@ -256,7 +256,7 @@ pub const OVERLAY_SCENE_FALLBACK_CANVAS_WIDTH: i32 = 1920;
 pub const OVERLAY_SCENE_FALLBACK_CANVAS_HEIGHT: i32 = 1080;
 pub const OVERLAY_SCENE_INPUT_OVERLAY_GROUP_REF_HEIGHT: f64 = 1440.0;
 
-// the ids obs registers its video encoders under, since a name obs does not know makes recording fail to start; scripts/sync_shared.ps1 writes them into shared_values.hpp for the plugin, which falls back to them when the profile names an encoder that did not load
+// the ids obs registers its video encoders under, since a name obs does not know makes recording fail to start; xtask sync-shared writes them into shared_values.hpp for the plugin, which falls back to them when the profile names an encoder that did not load
 pub const ENCODER_NVENC_H264: &str = "obs_nvenc_h264_tex";
 pub const ENCODER_NVENC_HEVC: &str = "obs_nvenc_hevc_tex";
 // the amd encoders of obs-ffmpeg texture-amf
@@ -378,7 +378,7 @@ pub const HOTKEY_MODIFIERS_ORDER: &[&str] = &["control", "alt", "shift", "comman
 pub const SLEEP_OVERRIDE_PROCESS: &str = "obs64.exe";
 pub const SLEEP_OVERRIDE_REQUESTS: &[&str] = &["DISPLAY", "SYSTEM", "AWAYMODE"];
 
-// the plugin zips of the release bundle and the folder each keeps its files under; scripts/sync_shared.ps1 writes them into bundle_layout.json for the pack step and the installer opens the zips by the same names, which every earlier release reads too, so they never change
+// the plugin zips of the release bundle and the folder each keeps its files under; xtask sync-shared writes them into bundle_layout.json for the pack step and the installer opens the zips by the same names, which every earlier release reads too, so they never change
 pub const BUNDLE_BANGO_CAT_ZIP: &str = "Bango Cat.zip";
 // bongo_cat strips the root, and what follows it is where the files go under the obs folder
 pub const BUNDLE_BANGO_CAT_ZIP_ROOT: &str = "Bango Cat/";

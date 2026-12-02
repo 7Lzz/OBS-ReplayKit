@@ -77,7 +77,7 @@ Patch 13 now counts the remaining frames in the WASAPI batch before anchoring to
 | `upstream/` | 32 files, byte for byte as git stores them, of https://github.com/Ayrton09/win-capture-audio at commit `d11b381d41333964735a57d60bda54747f2232d9` (tag 2.3.4, root tree `fd06520a6586a6947bcd186b03a82fac070c477c`): `CMakeLists.txt`, `LICENSE`, `src/`, `data/locale/`, `installer/installer.iss.in` (the cmake file reads it) |
 | `MANIFEST.sha256` | the sha256 of every file of `upstream/`; the build refuses to run when one differs, is missing or is extra |
 | `patches/` and `PATCHES.sha256` | the thirteen ReplayKit patches and their hashes, checked the same way |
-| `build.ps1` | fetches the pinned dependencies, verifies the inputs, builds and checks the dll, and stages the plugin files |
+| `xtask build-wca` | (`ReplayKit/xtask/src/plugins/win_capture_audio.rs`) fetches the pinned dependencies, verifies the inputs, builds and checks the dll, and stages the plugin files |
 | `BUILD-RECORD.json` | historical record of the plugin binary. The current build writes its record to `build/cache/native/win-capture-audio/BUILD-RECORD.json` |
 
 Left out on purpose: README, CHANGELOG, CI files, the issue templates and `cmake/bootstrap-obs-sdk.ps1` (it would only run when libobs is not found, and the build supplies libobs itself, so it can never run). The git attributes of this folder (`-text`) keep the vendored files and the patches free of line ending conversion, or the hashes would depend on the checkout.

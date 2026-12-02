@@ -1,2 +1,5 @@
 [build]
 target-dir = "../build/cache/rust/target"
+
+[alias]
+xtask = "run --quiet --package xtask --"

@@ -957,6 +957,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "xtask"
+version = "1.5.1"
+dependencies = [
+ "base64",
+ "regex",
+ "replaykit-shared",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "windows",
+ "windows-core 0.61.2",
+ "zip",
+]
+
+[[package]]
 name = "zip"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

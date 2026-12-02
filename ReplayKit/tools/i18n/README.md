@@ -1,14 +1,14 @@
 # ReplayKit localization
 
-`shared/LanguageMatch.cs` owns the supported language list and Windows language matching. ReplayKit follows the language OBS is using when supported, with English as the fallback. Translation files ship with the installer. There is no translation service at runtime.
+`shared/src/language_match.rs` owns the supported language list and Windows language matching. ReplayKit follows the language OBS is using when supported, with English as the fallback. Translation files ship with the installer. There is no translation service at runtime.
 
 ## Add or edit a message
 
 1. Define a feature-scoped ID such as `clips.showInClips` in `messages/en-US.json`. Give it English `text` and a `context` that explains where it appears. Keep the ID when rewording the same message. Use a new ID for a different meaning, even when the English is identical.
-2. Run `python -B ReplayKit/tools/i18n/messages.py` from the repository root. It prints the messages that need translation or review and the source revision to put in each locale's `source` field. Keep named placeholders intact. Translate the whole sentence, including the words around the placeholders. For an existing translation, update its source revision after reviewing the new English.
-3. Run the checker again and build. Release packaging runs the checker and generates the runtime catalogs. Python 3.10 or newer is required at build time. Keep translator context and revisions in the source files.
+2. Run `cargo xtask i18n` inside `ReplayKit/`. It prints the messages that need translation or review and the source revision to put in each locale's `source` field. Keep named placeholders intact. Translate the whole sentence, including the words around the placeholders. For an existing translation, update its source revision after reviewing the new English.
+3. Run the checker again and build. Release packaging runs the checker and generates the runtime catalogs. Keep translator context and revisions in the source files.
 
-If a message has exactly the same meaning and English text as an OBS frontend message, add its OBS key as `obsKey` in the English catalog. To fill missing values from OBS, run `python -B ReplayKit/tools/i18n/messages.py --seed-obs "C:/Program Files/obs-studio/data/obs-studio/locale"`. The command leaves existing translations intact. Review seeded text in context.
+If a message has exactly the same meaning and English text as an OBS frontend message, add its OBS key as `obsKey` in the English catalog. To fill missing values from OBS, run `cargo xtask i18n --seed-obs "C:/Program Files/obs-studio/data/obs-studio/locale"` inside `ReplayKit/`. The command leaves existing translations intact. Review seeded text in context.
 
 ## Use a message
 

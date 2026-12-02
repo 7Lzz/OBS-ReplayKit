@@ -1,4 +1,4 @@
-# builds input-overlay from the upstream source build.ps1 unpacks (IO_SRC) the way replaykit.dll is built, against the headers and import libs of the oldest obs line, instead of thru the obs plugin template whose bootstrap fetches its own obs sources; the flags are the ones that template sets on windows
+# builds input-overlay from the upstream source xtask unpacks (IO_SRC) the way replaykit.dll is built, against the headers and import libs of the oldest obs line, instead of thru the obs plugin template whose bootstrap fetches its own obs sources; the flags are the ones that template sets on windows
 cmake_minimum_required(VERSION 3.28)
 project(input-overlay LANGUAGES C CXX)
 

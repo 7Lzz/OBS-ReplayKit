@@ -108,8 +108,7 @@ The installer includes options to update, reinstall, or uninstall ReplayKit. Che
 To build the Windows x64 installer, you'll need:
 
 - [Git](https://git-scm.com/) and [GitHub CLI](https://cli.github.com/) (`gh`)
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- .NET Framework 4.8 developer and targeting pack
+- [Rust](https://rustup.rs/) MSVC toolchain (`x86_64-pc-windows-msvc`, 1.100 or newer)
 - [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++, Windows SDK, CMake, and Ninja
 - Visual Studio 2026 with C++, CMake 4.2 or newer, and Windows SDK 10.0.26100.0 for the OBS browser and helper role launchers, matching the upstream OBS build presets
 - [OBS Studio](https://obsproject.com/) installed on Windows x64
@@ -122,23 +121,23 @@ gh auth login
 .\build.bat
 ```
 
-The build creates `build/OBSReplayKit.exe` and `build/OBSReplayKit.exe.sha256`. You can compare the checksum with `Get-FileHash`.
+The build runs through the `xtask` Rust workspace crate (`cargo xtask` inside `ReplayKit/`) and creates `build/OBSReplayKit.exe` (or `build/OBSReplayKit-dev.exe` for `--dev`) and its `.sha256`. You can compare the checksum with `Get-FileHash`.
 
 | Folder | Contents |
 | --- | --- |
 | `build/` | Release installer and checksum |
-| `build/payload/helper/` | Packaged helper executable and WebView2 loader |
+| `build/payload/helper/` | Packaged native Rust helper executable and DLL |
 | `build/payload/share-window/` | Packaged Share Preview executable |
 | `build/payload/process-host/<OBS version>/` | Packaged OBS role host, DLLs, and manifest |
 | `build/payload/plugins/` | Packaged ReplayKit and third-party plugin builds |
-| `build/cache/` | .NET `bin` and `obj`, native build trees, downloads, generated inputs, and verification files |
+| `build/cache/` | Cargo target dir, native build trees, downloads, generated inputs, and verification files |
 
 Git ignores `build/`. To rebuild everything from scratch, close any installer running from that folder, remove `build/`, and run `build.bat`. The build downloads its dependencies again.
 
 The build packages browser and helper role launchers for each tested OBS version. Setup preserves the stock OBS executable and frontend, including its account connections, and keeps a verified copy of the original browser for uninstall. OBS and its child roles use the same executable name and app identity; Windows controls their visual grouping in Task Manager.
 
 > [!NOTE]
-> The plugin build scripts expect OBS at `C:\Program Files\obs-studio` and use specific Visual Studio Build Tools paths. You may need to adjust them if your setup is different.
+> The plugin build steps in `ReplayKit/xtask/` expect OBS at `C:\Program Files\obs-studio` and use specific Visual Studio Build Tools paths. You may need to adjust them if your setup is different.
 
 ## Project status
 

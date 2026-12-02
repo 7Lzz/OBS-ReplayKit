@@ -5,6 +5,7 @@ members = [
     "apps/helper/crates/replaykit-helper",
     "apps/helper/crates/obs-replaykit",
     "apps/setup",
+    "xtask",
 ]
 
 [workspace.package]

@@ -10,7 +10,7 @@ set(REPLAYKIT_VERSION "" CACHE STRING "the release version stamped into the exe"
 set(REPLAYKIT_ICON_DIR "" CACHE PATH "the folder of replaykit.ico and share/obs-swirl-mask.png")
 set(REPLAYKIT_SHARE_MOTION "" CACHE FILEPATH "ui/_share-motion.html, the shader body of the moving theme ground")
 if(NOT REPLAYKIT_VERSION OR NOT REPLAYKIT_ICON_DIR OR NOT REPLAYKIT_SHARE_MOTION)
-    message(FATAL_ERROR "build thru build.ps1, which passes the version, the icon folder and the share motion shader")
+    message(FATAL_ERROR "build thru cargo xtask build-share-window (or build.bat), which passes the version, the icon folder and the share motion shader")
 endif()
 
 # the moving theme ground is one shader body that the card editor runs as glsl, so its timing and its body are read from that page partial and written out as hlsl for fxc
@@ -59,7 +59,7 @@ foreach(shader IN ITEMS "VsMain|vs_4_0" "PsMain|ps_4_0" "PsGround|ps_4_0")
     list(APPEND SHARE_SHADER_HEADERS "${header}")
 endforeach()
 if(NOT EXISTS "${REPLAYKIT_GENERATED_DIR}/share_window_values.hpp")
-    message(FATAL_ERROR "generated share_window_values.hpp is missing; run build.ps1")
+    message(FATAL_ERROR "generated share_window_values.hpp is missing; run cargo xtask sync-shared (or build.bat)")
 endif()
 # the version resource takes four numbers
 string(REPLACE "." ";" REPLAYKIT_VERSION_PARTS "${REPLAYKIT_VERSION}")

@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-// kHelperHost, kHelperPort and kStateFolder, written from shared/ by scripts/sync_shared.ps1
+// kHelperHost, kHelperPort and kStateFolder, written from shared/ by xtask sync-shared
 #include "core/shared_values.hpp"
 
 namespace rk {

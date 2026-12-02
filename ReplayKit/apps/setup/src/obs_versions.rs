@@ -1,4 +1,4 @@
-// the obs versions replaykit supports, read from assets/obs-versions.json bundled in this exe: per line of obs releases (from its first version up to where the next line starts) the build it was tested on and where it loads plugins from. every bundled plugin is one build for all lines, and verify_obs_versions.ps1 checks that at build time, so a new obs release is supported by adding its line there, never by code here
+// the obs versions replaykit supports, read from assets/obs-versions.json bundled in this exe: per line of obs releases (from its first version up to where the next line starts) the build it was tested on and where it loads plugins from. every bundled plugin is one build for all lines, and xtask verify-obs checks that at build time, so a new obs release is supported by adding its line there, never by code here
 use crate::config;
 use crate::error::SetupError;
 use crate::setup_locale;
