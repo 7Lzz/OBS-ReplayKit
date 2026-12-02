@@ -1109,7 +1109,7 @@
   /* the screenshot button is for a clip watched big: theater mode, next to the theater button, and fullscreen, next to the settings */
   .preview .snap-btn { display: none; }
   .card.is-theater-card .preview .snap-btn, .preview:is(:fullscreen, .rk-fs) .snap-btn, .preview:-webkit-full-screen .snap-btn { display: inline-flex; }
-  .snap-btn.is-busy { opacity: .55; cursor: progress; }
+  .snap-btn.is-busy { opacity: .65; cursor: progress; animation: rk-card-pulse 1s ease-in-out infinite; }
   .icon-btn.snap-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .preview:is(:fullscreen, .rk-fs) .settings-wrap,
   .preview:-webkit-full-screen .settings-wrap {
@@ -2031,7 +2031,24 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .btn.is-progress,
-    .btn.is-progress.is-starting .progress-track::after { animation: none; }
+    .btn.is-progress.is-starting .progress-track::after,
+    .snap-btn.is-busy,
+    .card.is-duplicating,
+    .card.is-deleting { animation: none; transition: none; }
+  }
+  /* predictive card feedback for delete and duplicate before the helper finishes disk I/O */
+  .card.is-deleting {
+    opacity: .38;
+    transform: scale(.975);
+    pointer-events: none;
+    transition: opacity 140ms ease-out, transform 140ms ease-out;
+  }
+  .card.is-duplicating {
+    animation: rk-card-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes rk-card-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .68; }
   }
   .btn.is-progress .progress-phase {
     position: absolute;

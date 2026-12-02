@@ -93,6 +93,10 @@
   .ed-gen-cancel svg { width: 12px; height: 12px; fill: currentColor; }
   .ed-tools .btn.ed-gen.is-working, .ed-tools .btn.ed-gen.is-working:hover { background: rgba(var(--accent-rgb), .28); border-color: transparent; opacity: 1; cursor: default; }
   .ed-gen.is-working .ed-gen-fill { opacity: 1; }
+  /* predictive shimmer while /speech/status and audio extraction run before the first percent arrives */
+  .ed-gen.is-working.is-starting::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent 0%, rgba(var(--accent-rgb), .55) 50%, transparent 100%); animation: ed-gen-starting 1.15s ease-in-out infinite; pointer-events: none; z-index: 0; }
+  @keyframes ed-gen-starting { from { transform: translateX(-110%); } to { transform: translateX(240%); } }
+  @media (prefers-reduced-motion: reduce) { .ed-gen.is-working.is-starting::after { animation: none; } }
 
   .ed-tools .combo-button, .ed-sub-edit .combo-button { font:inherit; font-size:12px; }
 
@@ -1904,6 +1908,7 @@
       if (on && focused === els.generate) els.genCancel.focus({ preventScroll: true });
       if (!on && focused === els.genCancel && !els.generate.disabled) els.generate.focus({ preventScroll: true });
       if (!on) {
+        els.generate.classList.remove("is-starting");
         els.genFill.style.width = "0%";
         els.genLabel.textContent = RK_M("editor.generateSubtitles");
         return;
@@ -1914,6 +1919,7 @@
         var t = (performance.now() - job.listenAt) / 1000;
         p = Math.max(p, 90 * (1 - Math.exp(-t / job.listenTau)));
       }
+      els.generate.classList.toggle("is-starting", p <= 0);
       els.genFill.style.width = p + "%";
       els.genLabel.textContent = text + (job.listenAt || p <= 0 ? "..." : " " + Math.round(p) + "%");
     }

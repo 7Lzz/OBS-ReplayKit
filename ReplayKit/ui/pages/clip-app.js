@@ -4029,17 +4029,23 @@ const CLIP_HOVER_PROFILES = {
       const duration = Number(card.dataset.duration) || durationCache.get(name);
       gifExports.add(name);
       closeCardMenu(menuDropdown);
+      // predictively show the card progress bar with starting shimmer while ffmpeg builds the GIF
+      markOverwriteCompressionPending(name);
       showToast(RK_M("clips.exportingGif"), "info");
       try {
         const query = "file=" + encodeURIComponent(name) + "&start=0&end=" + encodeURIComponent(duration);
         const response = await fetch(HELPER + "/gifs/export?" + query, {method:"POST"});
         const data = await response.json();
+        clearPendingCompression(name);
+        if (cancelledUploads.has(name)) return;
         if (!response.ok || !data.ok) throw Error(data.message || RK_M("clips.gifExportFailed"));
         window.dispatchEvent(new Event("replaykit:gif-saved"));
         // the helper shows the result in the popup over the obs window, from any view; a toast stands in only where that popup cannot show (the classic layout)
         if (data.popup) hideToast();
         else { showToast(RK_M("clips.savedToTheGifsSection"), "info", RK_M("clips.gifExported")); scheduleToastHide(2400); }
       } catch (error) {
+        clearPendingCompression(name);
+        if (cancelledUploads.has(name)) return;
         showToast(escapeHtml(error.message), "bad", RK_M("clips.gifExportFailed"));
         scheduleToastHide(TOAST_ERROR_MS);
       } finally {
@@ -4062,6 +4068,7 @@ const CLIP_HOVER_PROFILES = {
       const name = card.dataset.name;
       if (!name || duplicateRequests.has(name)) return;
       duplicateRequests.add(name);
+      card.classList.add("is-duplicating");
       showToast(RK_M("clips.duplicatingClip"), "info");
       try {
         await afterPopupPaint();
@@ -4079,6 +4086,7 @@ const CLIP_HOVER_PROFILES = {
         scheduleToastHide(TOAST_ERROR_MS);
       } finally {
         duplicateRequests.delete(name);
+        card.classList.remove("is-duplicating");
       }
     });
     card.querySelector(".clipboard-clip-item").addEventListener("click", async (e) => {
@@ -4171,7 +4179,8 @@ const CLIP_HOVER_PROFILES = {
   async function deleteClip(card, permanent = false) {
     const filename = card.dataset.name;
     if (!filename) return;
-    // confirmation now happens on the trash icon (the two-click pattern wired up in rendercard). by the time this runs the user has explicitly clicked delete twice, so a redundant browser confirm() would be condescending.
+    // confirmation now happens on the trash icon (the two-click pattern wired up in rendercard). fade the card immediately so the click feels instant, rolling back on error.
+    card.classList.add("is-deleting");
     try {
       const res = await fetch(HELPER + "/delete?file=" + encodeURIComponent(filename) + (permanent ? "&permanent=1" : ""), {
         method: "POST", cache: "no-store",
@@ -4197,6 +4206,7 @@ const CLIP_HOVER_PROFILES = {
       window.dispatchEvent(new Event("replaykit:deleted-changed"));
       scheduleNextPoll(250);
     } catch (e) {
+      card.classList.remove("is-deleting");
       showToast(RK_M("clips.deleteFailedError", { error: escapeHtml(e.message || e) }));
       scheduleToastHide(TOAST_ERROR_MS);
     }
@@ -6833,7 +6843,12 @@ const CLIP_HOVER_PROFILES = {
     let trashed = 0;
     const failed = [];
     let firstFailure = "";
+    const setCardDeleting = (name, on) => {
+      document.querySelectorAll('.card[data-name="' + CSS.escape(name) + '"]')
+        .forEach((c) => c.classList.toggle("is-deleting", on));
+    };
     try {
+      for (const n of names) setCardDeleting(n, true);
       for (let i = 0; i < names.length; i++) {
         const count = { done: i + 1, total: names.length };
         showToast(toTrashRun ? RK_M("clips.movingToTrashDoneTotal", count) : RK_M("clips.deletingDoneTotal", count), "info");
@@ -6848,6 +6863,7 @@ const CLIP_HOVER_PROFILES = {
           if (data.kept) trashed++;
         } catch (err) {
           failed.push(names[i]);
+          setCardDeleting(names[i], false);
           if (!firstFailure) firstFailure = (err && err.message) || "";
         }
       }
@@ -6857,6 +6873,7 @@ const CLIP_HOVER_PROFILES = {
         scheduleNextPoll(50);
       }
     } finally {
+      for (const n of names) setCardDeleting(n, false);
       bulkDeleting = false;
       if (bulkDeleteBtn) bulkDeleteBtn.disabled = false;
       if (bulkClearBtn) bulkClearBtn.disabled = false;
