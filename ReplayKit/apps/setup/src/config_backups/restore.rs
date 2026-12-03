@@ -149,14 +149,24 @@ pub(super) struct RestoreChange {
     installed: bool,
 }
 
-pub(super) fn target_for(relative: &str) -> PathBuf {
+pub(super) fn target_for_root(
+    obs_root: &Path,
+    prefs_root: Option<&Path>,
+    relative: &str,
+) -> PathBuf {
     if relative.eq_ignore_ascii_case(&format!("prefs/{INSTALLER_PREFS}")) {
-        return prefs::prefs_file();
+        return match prefs_root {
+            Some(p) => p.join(INSTALLER_PREFS),
+            None => prefs::prefs_file(),
+        };
     }
     if relative.eq_ignore_ascii_case(&format!("prefs/{CACHED_PREFS}")) {
-        return prefs::setup_cache_prefs_file();
+        return match prefs_root {
+            Some(p) => p.join(CACHED_PREFS),
+            None => prefs::setup_cache_prefs_file(),
+        };
     }
-    config::obs_config().join(relative.replace('/', "\\"))
+    obs_root.join(relative.replace('/', "\\"))
 }
 
 pub fn rollback(
@@ -192,11 +202,25 @@ pub fn rollback(
     )
 }
 
-pub(super) fn restore(snapshot: &mut Snapshot, mut log: Option<&mut dyn FnMut(&str)>) -> Result<(), SetupError> {
+pub(super) fn restore(snapshot: &mut Snapshot, log: Option<&mut dyn FnMut(&str)>) -> Result<(), SetupError> {
+    restore_to(
+        snapshot,
+        config::obs_config(),
+        None,
+        &config::get().replaykit_setup_cache,
+        log,
+    )
+}
+
+pub(super) fn restore_to(
+    snapshot: &mut Snapshot,
+    obs_root: &Path,
+    prefs_root: Option<&Path>,
+    staging_root: &Path,
+    mut log: Option<&mut dyn FnMut(&str)>,
+) -> Result<(), SetupError> {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let staging = config::get()
-        .replaykit_setup_cache
-        .join(format!("config-restore-{id}"));
+    let staging = staging_root.join(format!("config-restore-{id}"));
     let mut changes: Vec<RestoreChange> = Vec::new();
     let mut pinned_targets = PinnedPath::empty();
     let mut staging_identity: Option<FileIdentity> = None;
@@ -216,7 +240,7 @@ pub(super) fn restore(snapshot: &mut Snapshot, mut log: Option<&mut dyn FnMut(&s
             }
             for f in manifest.files {
                 changes.push(RestoreChange {
-                    target: target_for(&f.path),
+                    target: target_for_root(obs_root, prefs_root, &f.path),
                     source: Some(f),
                     incoming: None,
                     previous: None,
@@ -224,7 +248,7 @@ pub(super) fn restore(snapshot: &mut Snapshot, mut log: Option<&mut dyn FnMut(&s
                     installed: false,
                 });
             }
-            for (key, val) in config_files(config::obs_config(), None, false)? {
+            for (key, val) in config_files(obs_root, prefs_root, false)? {
                 if !included.contains(&key.to_ascii_lowercase()) {
                     changes.push(RestoreChange {
                         target: val,
@@ -434,5 +458,141 @@ pub(super) fn same_file(left: &ArchivedFile, right: &ArchivedFile) -> bool {
     left.path == right.path
         && left.size == right.size
         && left.sha256.eq_ignore_ascii_case(&right.sha256)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use std::fs;
+    use std::io::Write;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "rk-setup-test-{label}-{}",
+                uuid::Uuid::new_v4().simple()
+            ));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn backup_save_dedupe_and_atomic_restore_roundtrip() {
+        let tmp = TempDir::new("backup-roundtrip");
+        let obs_root = tmp.0.join("obs-studio");
+        let prefs_root = tmp.0.join("prefs");
+        let backups_dir = tmp.0.join("backups");
+        let staging_root = tmp.0.join("staging");
+        fs::create_dir_all(obs_root.join("basic/profiles/Untitled")).unwrap();
+        fs::create_dir_all(obs_root.join("basic/scenes")).unwrap();
+        fs::create_dir_all(obs_root.join(format!("{REPLAYKIT_FOLDER_NAME}/{STATE_LAYOUT_FOLDER}"))).unwrap();
+        fs::create_dir_all(&prefs_root).unwrap();
+        fs::create_dir_all(&backups_dir).unwrap();
+        fs::create_dir_all(&staging_root).unwrap();
+
+        let orig_user_ini = "[General]\nConfirmOnExit=true\n";
+        let orig_scene = "{\"current_scene\":\"Main\"}\n";
+        let orig_basic_ini = "[AdvOut]\nRecRB=true\n";
+        let orig_settings = "{\"replaySeconds\":90}\n";
+        let orig_prefs = "{\"recordingPreset\":\"balanced\"}\n";
+
+        fs::write(obs_root.join("user.ini"), orig_user_ini).unwrap();
+        fs::write(obs_root.join("basic/profiles/Untitled/basic.ini"), orig_basic_ini).unwrap();
+        fs::write(obs_root.join("basic/scenes/Untitled.json"), orig_scene).unwrap();
+        fs::write(
+            obs_root.join(format!("{REPLAYKIT_FOLDER_NAME}/{STATE_LAYOUT_FOLDER}/replaykit_settings.json")),
+            orig_settings,
+        )
+        .unwrap();
+        fs::write(prefs_root.join(INSTALLER_PREFS), orig_prefs).unwrap();
+
+        let archive_path = backups_dir.join("20261202-120000-update.zip");
+        let snap = save(
+            &archive_path,
+            "update",
+            Utc::now(),
+            &obs_root,
+            Some(&prefs_root),
+            None,
+            None,
+        )
+        .expect("save backup");
+        assert!(archive_path.is_file());
+        // release the exclusive creation handle before checking dedupe against the finished archive on disk
+        drop(snap);
+
+        // saving again with unchanged files reuses the existing archive instead of writing a duplicate
+        let second_path = backups_dir.join("20261202-120001-update.zip");
+        let mut deduped = save(
+            &second_path,
+            "update",
+            Utc::now(),
+            &obs_root,
+            Some(&prefs_root),
+            Some(&archive_path),
+            None,
+        )
+        .expect("dedupe backup");
+        assert_eq!(deduped.path, archive_path);
+        assert!(!second_path.exists());
+
+        // simulate a failed setup run: mutate user.ini, delete Untitled.json, add an unexpected scene file
+        fs::write(obs_root.join("user.ini"), "[General]\nConfirmOnExit=BROKEN\n").unwrap();
+        fs::remove_file(obs_root.join("basic/scenes/Untitled.json")).unwrap();
+        fs::write(obs_root.join("basic/scenes/Stray.json"), "{}").unwrap();
+        fs::write(prefs_root.join(INSTALLER_PREFS), "{\"corrupt\":true}").unwrap();
+
+        restore_to(&mut deduped, &obs_root, Some(&prefs_root), &staging_root, None)
+            .expect("restore backup");
+
+        assert_eq!(fs::read_to_string(obs_root.join("user.ini")).unwrap(), orig_user_ini);
+        assert_eq!(fs::read_to_string(obs_root.join("basic/scenes/Untitled.json")).unwrap(), orig_scene);
+        assert_eq!(fs::read_to_string(obs_root.join("basic/profiles/Untitled/basic.ini")).unwrap(), orig_basic_ini);
+        assert_eq!(fs::read_to_string(prefs_root.join(INSTALLER_PREFS)).unwrap(), orig_prefs);
+        assert!(
+            !obs_root.join("basic/scenes/Stray.json").exists(),
+            "files created after snapshot should be removed on rollback"
+        );
+    }
+
+    #[test]
+    fn read_archive_rejects_tampered_file_hash() {
+        let tmp = TempDir::new("backup-tamper");
+        let zip_path = tmp.0.join("20261202-120000-update.zip");
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("user.ini", opts).unwrap();
+            zw.write_all(b"[General]\nTampered=true\n").unwrap();
+            let bad_manifest = Manifest {
+                format: 1,
+                created: Utc::now().to_rfc3339(),
+                reason: "update".into(),
+                replaykit_version: "1.0.0".into(),
+                obs_version: None,
+                files: vec![ArchivedFile {
+                    path: "user.ini".into(),
+                    size: 24,
+                    sha256: "0".repeat(64),
+                }],
+                omitted: Vec::new(),
+            };
+            zw.start_file(MANIFEST_NAME, opts).unwrap();
+            zw.write_all(serde_json::to_string(&bad_manifest).unwrap().as_bytes())
+                .unwrap();
+            zw.finish().unwrap();
+        }
+        let mut f = File::open(&zip_path).unwrap();
+        assert!(read_archive(&mut f, "update", None).is_err());
+    }
 }
 

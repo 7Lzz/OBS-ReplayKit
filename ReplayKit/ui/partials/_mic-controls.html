@@ -13,7 +13,6 @@
   .form-row.tight { min-height:30px; }
   /* the hidden attribute otherwise loses to the display:grid on .form-row, and setup.html has no rule for it */
   .form-row[hidden] { display:none; }
-  .combo.sep-after-first .combo-option:first-child { border-bottom:1px solid var(--line2); border-radius:0; margin-bottom:3px; padding-bottom:3px; }
 
 
   .mic-test { flex:1; min-width:0; display:flex; align-items:center; gap:12px; }
@@ -109,7 +108,6 @@
   var senseTarget = 0, senseDisplay = 0, lastSenseLvl = -1;
 
   var combo = document.getElementById("micDevice");
-  var comboLabel = combo.querySelector(".combo-label"), comboMenu = combo.querySelector(".combo-menu");
   var noise = document.getElementById("micNoise");
   var testBtn = document.getElementById("micTestBtn");
   var meter = document.getElementById("micMeter");
@@ -120,7 +118,6 @@
   var resetSens = document.querySelector('[data-mic-reset="micInputSensitivity"]');
   var bars = [];
 
-  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
   function clampVol(v) { v = Number(v); return Number.isFinite(v) ? Math.max(VOL_MIN, Math.min(VOL_MAX, Math.round(v))) : DEF.micVolume; }
   function clampSens(v) { v = Number(v); return Number.isFinite(v) ? Math.max(SENS_MIN, Math.min(SENS_MAX, Math.round(v))) : DEF.micInputSensitivity; }
   function fire() { host.onChange(); }
@@ -136,30 +133,25 @@
   }
 
   function deviceOptions() {
-    var opts = devices.slice();
+    var opts = devices.map(function (o) {
+      return Object.assign({}, o, { raw: isDeviceOption(o) });
+    });
     var cur = String(st.micDeviceId || "default").toLowerCase();
     // a saved device that is unplugged still has to show as selected, otherwise the box would claim Default while obs is still pointed at the missing one
     if (cur !== "default" && !opts.some(function (o) { return o.value.toLowerCase() === cur; }))
-      opts.push({ value:st.micDeviceId, label:RK_M("settings.unavailableDevice"), unavailable:true, blurb:RK_M("settings.micNotConnected") });
+      opts.push({ value:st.micDeviceId, label:RK_M("settings.unavailableDevice"), unavailable:true, blurb:RK_M("settings.micNotConnected"), raw:false });
     return opts;
   }
   // device names are user content; the built in Default and Unavailable entries are ui text
   function isDeviceOption(o) { return o.value !== "default" && !o.unavailable; }
+  var deviceCombo = RKCombo.bind(combo, function (value) { choose(value); }, {
+    live: true,
+    caseInsensitive: true,
+    beforeOpen: function () { loadDevices(); },
+  });
   function renderCombo() {
-    var opts = deviceOptions();
-    var cur = String(st.micDeviceId || "default").toLowerCase();
-    var sel = opts.find(function (o) { return o.value.toLowerCase() === cur; }) || opts[0];
-    if (isDeviceOption(sel)) comboLabel.setAttribute("translate", "no"); else comboLabel.removeAttribute("translate");
-    comboLabel.textContent = sel.label;
-    var sig = sel.value + "|" + JSON.stringify(opts);
-    // rebuilding the open menu replays the option animation, so only touch it when something actually changed
-    if (comboMenu.dataset.sig === sig) return;
-    comboMenu.dataset.sig = sig;
-    comboMenu.innerHTML = opts.map(function (o) {
-      var blurb = o.blurb ? '<span class="option-blurb">- ' + esc(o.blurb) + "</span>" : "";
-      var on = o === sel;
-      return '<div class="combo-option' + (on ? " is-selected" : "") + '" role="option" aria-selected="' + on + '" data-v="' + esc(o.value) + '"><span' + (isDeviceOption(o) ? ' translate="no"' : "") + ">" + esc(o.label) + "</span>" + blurb + "</div>";
-    }).join("");
+    deviceCombo.setOptions(deviceOptions());
+    deviceCombo.value = st.micDeviceId || "default";
   }
   function loadDevices() {
     return api("GET", "mic/devices?t=" + Date.now()).then(function (d) {
@@ -168,18 +160,6 @@
     }).catch(function () {});
   }
 
-  function closeCombo() { combo.classList.remove("is-open"); combo.setAttribute("aria-expanded", "false"); }
-  function openCombo() {
-    // the host page owns other combos and cannot see this click, so shut them here to keep one menu open at a time
-    document.querySelectorAll(".combo.is-open").forEach(function (c) {
-      if (c === combo) return;
-      c.classList.remove("is-open");
-      c.setAttribute("aria-expanded", "false");
-    });
-    combo.classList.add("is-open");
-    combo.setAttribute("aria-expanded", "true");
-    loadDevices();
-  }
   function choose(value) {
     if (String(value).toLowerCase() === String(st.micDeviceId).toLowerCase()) return;
     st.micDeviceId = value;
@@ -192,27 +172,6 @@
     noteError = "";
     applyVisibility();
   }
-  combo.querySelector(".combo-button").addEventListener("click", function (e) {
-    e.stopPropagation();
-    if (combo.classList.contains("is-open")) closeCombo(); else openCombo();
-  });
-  comboMenu.addEventListener("click", function (e) {
-    var o = e.target.closest(".combo-option");
-    if (!o) return;
-    choose(o.dataset.v);
-    closeCombo();
-  });
-  combo.addEventListener("keydown", function (e) {
-    var opts = deviceOptions();
-    var cur = Math.max(0, opts.findIndex(function (o) { return o.value.toLowerCase() === String(st.micDeviceId).toLowerCase(); }));
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (combo.classList.contains("is-open")) closeCombo(); else openCombo(); }
-    else if (e.key === "Escape") { e.preventDefault(); closeCombo(); }
-    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      choose(opts[(cur + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length].value);
-    }
-  });
-  document.addEventListener("click", closeCombo);
 
   noise.addEventListener("change", function () {
     st.micNoiseSuppression = noise.checked;

@@ -30,7 +30,7 @@ QColor ColorForName(const QString &name)
 	uint hash = 2166136261u;
 	for (const QChar c : name.toLower())
 		hash = (hash ^ c.unicode()) * 16777619u;
-	return QColor::fromHslF((hash % 360) / 360.0, 0.52, 0.42);
+	return QColor::fromHslF((hash % 360) / 360.0f, 0.52f, 0.42f);
 }
 
 QString InitialOf(const QString &name)

@@ -1157,12 +1157,15 @@
     updateFooter();
   }
 
-  function comboOptionHtml(option, selectedValue) {
-    const selected = option.value === selectedValue ? " is-selected" : "";
-    const disabled = option.disabled ? " is-disabled" : "";
-    return '<div class="combo-option' + selected + disabled + '" role="option" data-value="' +
-      escapeHtml(option.value) + '" aria-selected="' + (option.value === selectedValue ? "true" : "false") + '">' +
-      '<span' + (option.font ? ' style="font-family:&quot;' + escapeHtml(option.font) + '&quot;, sans-serif"' : '') + '>' + escapeHtml(option.label) + '</span></div>';
+  function ensureCombo(combo) {
+    return RKCombo.get(combo) || RKCombo.bind(
+      combo,
+      () => combo.dispatchEvent(new CustomEvent("combochange", { bubbles:true })),
+      {
+        inlineBlurb: false,
+        preview: (option) => updateComboNote(combo, option ? option.value : undefined),
+      }
+    );
   }
 
   function updateComboNote(combo, value) {
@@ -1179,7 +1182,7 @@
       (label || combo.parentElement).appendChild(note);
       combo.setAttribute("aria-describedby", [combo.getAttribute("aria-describedby"), note.id].filter(Boolean).join(" "));
     }
-    const current = value === undefined ? (combo.dataset.noteValue === undefined ? comboValue(combo) : combo.dataset.noteValue) : value;
+    const current = value === undefined ? comboValue(combo) : value;
     const blurbs = options.filter((entry) => !!entry.blurb);
     const key = JSON.stringify(blurbs.map((entry) => [entry.value, entry.blurb]));
     if (note.dataset.blurbs !== key) {
@@ -1197,103 +1200,38 @@
   }
 
   function comboValue(combo) {
-    return combo.dataset.value || "";
+    const ctl = RKCombo.get(combo);
+    return ctl ? ctl.value : "";
   }
 
   function comboOptions(combo) {
-    try { return JSON.parse(combo.dataset.options || "[]"); }
-    catch { return []; }
+    const ctl = RKCombo.get(combo);
+    return ctl ? ctl.options : [];
   }
 
   function selectedComboOption(combo) {
-    const value = comboValue(combo);
-    return comboOptions(combo).find((o) => o.value === value) || null;
-  }
-
-  function renderCombo(combo) {
-    const options = comboOptions(combo);
-    const value = comboValue(combo);
-    const option = options.find((o) => o.value === value) || options[0] || { label:"" };
-    const label = combo.querySelector(".combo-label");
-    label.textContent = option.label || "";
-    label.style.fontFamily = option.font ? '"' + option.font + '", sans-serif' : "";
-    updateComboNote(combo);
-    // rebuild the option list only when it actually changed. re-setting innerHTML recreates every .combo-option, which restarts the rk-option-in entrance animation -- refreshExternalSettings re-fills combos every 2s, so an open menu would visibly re-animate on a loop. value + options json fully determines the rendered markup.
-    const menu = combo.querySelector(".combo-menu");
-    const sig = value + "|" + (combo.dataset.options || "");
-    if (menu.dataset.sig === sig) return;
-    menu.dataset.sig = sig;
-    menu.innerHTML = options.map((o) => comboOptionHtml(o, value)).join("");
+    const ctl = RKCombo.get(combo);
+    return ctl ? ctl.selectedOption : null;
   }
 
   function setComboValue(combo, value, notify) {
-    const options = comboOptions(combo);
-    const selected = options.find((o) => o.value === value && !o.disabled) || options.find((o) => !o.disabled);
-    combo.dataset.value = selected ? selected.value : "";
-    renderCombo(combo);
-    if (notify) combo.dispatchEvent(new CustomEvent("combochange", { bubbles:true }));
+    ensureCombo(combo).setValue(value, !!notify);
   }
 
   function fillCombo(combo, options) {
-    combo.dataset.options = JSON.stringify(options || []);
-    setComboValue(combo, comboValue(combo), false);
+    ensureCombo(combo).setOptions(options || []);
   }
 
   function setComboDisabled(combo, disabled) {
     if (!combo) return;
-    combo.classList.toggle("is-disabled", !!disabled);
-    combo.setAttribute("aria-disabled", disabled ? "true" : "false");
-    combo.tabIndex = disabled ? -1 : 0;
-    const button = combo.querySelector(".combo-button");
-    if (button) button.disabled = !!disabled;
-    if (disabled) {
-      combo.classList.remove("is-open");
-      combo.setAttribute("aria-expanded", "false");
-      delete combo.dataset.noteValue;
-      updateComboNote(combo);
-    }
+    ensureCombo(combo).setDisabled(!!disabled);
   }
 
   function closeCombos(except) {
-    document.querySelectorAll(".combo.is-open").forEach((combo) => {
-      if (combo !== except) {
-        combo.classList.remove("is-open");
-        combo.setAttribute("aria-expanded", "false");
-        delete combo.dataset.noteValue;
-        const menu = combo.querySelector(".combo-menu");
-        if (menu) { menu.style.removeProperty("max-height"); menu.style.removeProperty("top"); menu.style.removeProperty("bottom"); }
-        updateComboNote(combo);
-      }
-    });
+    RKCombo.closeAll(except);
   }
 
-  function openCombo(combo) {
-    if (combo.classList.contains("is-disabled")) return;
-    closeCombos(combo);
-    combo.classList.add("is-open");
-    combo.setAttribute("aria-expanded", "true");
-    positionCombo(combo);
-  }
-
-  function positionCombo(combo) {
-    const menu = combo.querySelector(".combo-menu");
-    const rect = combo.getBoundingClientRect();
-    const bounds = combo.closest(".main").getBoundingClientRect();
-    const width = rect.width;
-    const left = Math.max(bounds.left + 12, Math.min(rect.right - width, bounds.right - width - 12));
-    menu.style.width = width + "px";
-    menu.style.left = (left - rect.left) + "px";
-    menu.style.right = "auto";
-    const below = bounds.bottom - rect.bottom - 8;
-    const above = rect.top - bounds.top - 8;
-    const height = Math.min(320, menu.scrollHeight + 2);
-    const up = below < height && above > below;
-    menu.style.top = up ? "auto" : "calc(100% + 2px)";
-    menu.style.bottom = up ? "calc(100% + 2px)" : "auto";
-    menu.style.maxHeight = Math.max(32, Math.min(height, up ? above : below)) + "px";
-  }
-  window.addEventListener("resize", () => document.querySelectorAll(".combo.is-open:not([data-self-wired])").forEach(positionCombo));
-  document.querySelector(".main").addEventListener("scroll", () => closeCombos());
+  document.querySelector(".main").addEventListener("scroll", () => closeCombos(), { passive: true });
 
   const setHotkeyCapture = RKHotkeys.captureClient(HELPER);
   let hotkeyCaptureReady = false;
@@ -2187,67 +2125,8 @@
     restoreSettingsHistory(k === "y" || e.shiftKey);
   }, true);
 
-  // the shared partials wire their own combos (data-self-wired); claiming those here put two toggle handlers on one button, which opened then immediately closed the menu
-  document.querySelectorAll(".combo:not([data-self-wired])").forEach((combo) => {
-    combo.querySelector(".combo-button").addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (combo.classList.contains("is-disabled")) return;
-      if (combo.classList.contains("is-open")) closeCombos();
-      else openCombo(combo);
-    });
-    combo.addEventListener("click", (e) => {
-      if (combo.classList.contains("is-disabled")) return;
-      const option = e.target.closest(".combo-option");
-      if (!option || option.classList.contains("is-disabled")) return;
-      setComboValue(combo, option.dataset.value, true);
-      closeCombos();
-    });
-    combo.querySelector(".combo-menu").addEventListener("mouseover", (e) => {
-      const option = e.target.closest(".combo-option");
-      if (option && combo.classList.contains("is-open")) {
-        combo.dataset.noteValue = option.dataset.value;
-        updateComboNote(combo, option.dataset.value);
-      }
-    });
-    combo.querySelector(".combo-menu").addEventListener("mouseleave", () => {
-      delete combo.dataset.noteValue;
-      updateComboNote(combo);
-    });
-    combo.addEventListener("keydown", (e) => {
-      if (combo.classList.contains("is-disabled")) return;
-      const options = comboOptions(combo).filter((o) => !o.disabled);
-      if (!options.length) return;
-      const current = Math.max(0, options.findIndex((o) => o.value === comboValue(combo)));
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        if (combo.classList.contains("is-open")) closeCombos();
-        else openCombo(combo);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        closeCombos();
-      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        delete combo.dataset.noteValue;
-        const delta = e.key === "ArrowDown" ? 1 : -1;
-        const next = options[(current + delta + options.length) % options.length];
-        setComboValue(combo, next.value, true);
-      } else if (e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        // a letter goes to the next option that starts with it, the way the dropdowns of the editor do; an option can carry a second name to match, like the english name of a language
-        e.preventDefault();
-        const letter = e.key.toLowerCase();
-        for (let offset = 1; offset <= options.length; offset++) {
-          const next = options[(current + offset) % options.length];
-          if (![next.label, next.alias].some((name) => String(name || "").trim().toLowerCase().startsWith(letter))) continue;
-          delete combo.dataset.noteValue;
-          setComboValue(combo, next.value, true);
-          const row = combo.querySelector(".combo-option.is-selected");
-          if (row && combo.classList.contains("is-open")) row.scrollIntoView({ block:"nearest" });
-          break;
-        }
-      }
-    });
-  });
-  document.addEventListener("click", () => closeCombos());
+  // the shared partials wire their own combos (data-self-wired); bind all remaining page combos through RKCombo
+  document.querySelectorAll(".combo:not([data-self-wired])").forEach((combo) => ensureCombo(combo));
 
   // per-field "reset to default" buttons -- shared across the overlay, capture-effects, screenshare and sound sliders/combos.
   const fieldResetBtns = {};

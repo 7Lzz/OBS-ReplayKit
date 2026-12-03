@@ -69,21 +69,27 @@
 
     function captureClient(helper) {
       const owner = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-      let wanted = false;
+      let wanted = null;
       let transition = Promise.resolve(true);
       return function setCapture(active, keepalive) {
         if (wanted === active) return transition;
         wanted = active;
-        transition = transition.then(async () => {
+        const req = transition.then(async () => {
           try {
             const response = await fetch(helper + "/settings/hotkey-capture?active=" + (active ? "1" : "0") + "&owner=" + owner, {
               method:"POST", cache:"no-store", keepalive:!!keepalive,
             });
             const body = await response.json();
-            return response.ok && body.ok === true && body.active === active;
-          } catch (_) { return false; }
+            const ok = response.ok && body.ok === true && body.active === active;
+            if (!ok && wanted === active) wanted = null;
+            return ok;
+          } catch (_) {
+            if (wanted === active) wanted = null;
+            return false;
+          }
         });
-        return transition;
+        transition = req;
+        return req;
       };
     }
 

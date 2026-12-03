@@ -157,11 +157,20 @@ pub fn bind_listener(port: u16) -> io::Result<TcpListener> {
 
 // single-threaded accept loop dispatching into persistent worker pools so hot requests never spawn OS threads
 pub fn run_accept_loop(listener: TcpListener, port: u16, enforce_parent: bool) -> io::Result<()> {
+    run_accept_loop_with_stop(listener, port, enforce_parent, None)
+}
+
+fn run_accept_loop_with_stop(
+    listener: TcpListener,
+    port: u16,
+    enforce_parent: bool,
+    stop: Option<&std::sync::atomic::AtomicBool>,
+) -> io::Result<()> {
     let main_pool = WorkerPool::new("http-worker", constants::max_connection_threads(), true);
     // plugin replies must never wait behind main workers blocked on OBS IPC
     let reply_pool = WorkerPool::new("http-reply", REPLY_POOL_THREADS, false);
     let mut idle_tick = Instant::now();
-    while !state().is_shutdown() {
+    while !state().is_shutdown() && !stop.is_some_and(|s| s.load(Ordering::Acquire)) {
         if enforce_parent && !parent_watchdog::check_alive() {
             break;
         }
@@ -201,4 +210,151 @@ pub fn run_accept_loop(listener: TcpListener, port: u16, enforce_parent: bool) -
     reply_pool.close();
     events::notify_shutdown();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::atomic::AtomicBool;
+
+    fn read_http_response(reader: &mut BufReader<TcpStream>) -> (String, Vec<(String, String)>, String) {
+        let mut status = String::new();
+        reader.read_line(&mut status).expect("read status line");
+        let mut headers = Vec::new();
+        let mut content_len = 0usize;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).expect("read header line");
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some((k, v)) = trimmed.split_once(':') {
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim().to_string();
+                if key == "content-length" {
+                    content_len = val.parse().unwrap_or(0);
+                }
+                headers.push((key, val));
+            }
+        }
+        let mut body = vec![0u8; content_len];
+        if content_len > 0 {
+            reader.read_exact(&mut body).expect("read response body");
+        }
+        (status, headers, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    #[test]
+    fn worker_pool_supports_keep_alive_origin_gate_concurrency_and_sse_push() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral loopback");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let server_thread = std::thread::spawn(move || {
+            run_accept_loop_with_stop(listener, port, false, Some(&stop_bg)).unwrap();
+        });
+
+        // 1. Multiple HTTP/1.1 keep-alive GET /status requests over a single TCP socket
+        {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect keep-alive");
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let req = format!(
+                "GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
+            );
+            for i in 0..3 {
+                stream.write_all(req.as_bytes()).unwrap();
+                stream.flush().unwrap();
+                let (status, headers, body) = read_http_response(&mut reader);
+                assert!(status.starts_with("HTTP/1.1 200"), "req {i}: {status}");
+                assert!(
+                    headers
+                        .iter()
+                        .any(|(k, v)| k == "connection" && v.eq_ignore_ascii_case("keep-alive")),
+                    "req {i}: expected keep-alive header, got {headers:?}"
+                );
+                let parsed: serde_json::Value = serde_json::from_str(&body).expect("valid status JSON");
+                assert!(parsed.get("clipSave").is_some());
+            }
+        }
+
+        // 2. Host/Origin gate rejects untrusted origins with 403
+        {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect origin gate");
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let req = format!(
+                "GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://evil.example\r\n\r\n"
+            );
+            stream.write_all(req.as_bytes()).unwrap();
+            let (status, _, _) = read_http_response(&mut reader);
+            assert!(status.starts_with("HTTP/1.1 403"), "expected 403, got {status}");
+        }
+
+        // 3. Concurrent requests across the worker pool all succeed
+        let handles: Vec<_> = (0..6)
+            .map(|_| {
+                std::thread::spawn(move || {
+                    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let req = format!(
+                        "GET /status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+                    );
+                    stream.write_all(req.as_bytes()).unwrap();
+                    let (status, _, _) = read_http_response(&mut reader);
+                    assert!(status.starts_with("HTTP/1.1 200"), "concurrent: {status}");
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        // 4. GET /events SSE stream delivers live events::emit() pushes immediately
+        {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect sse");
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let req = format!(
+                "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\n\r\n"
+            );
+            stream.write_all(req.as_bytes()).unwrap();
+            stream.flush().unwrap();
+
+            let mut reader = BufReader::new(stream);
+            let mut head = String::new();
+            loop {
+                let mut line = String::new();
+                let n = reader.read_line(&mut line).expect("read sse header");
+                assert!(n > 0, "unexpected EOF before SSE connected");
+                head.push_str(&line);
+                if head.contains(": connected\n\n") {
+                    break;
+                }
+            }
+            assert!(head.contains("text/event-stream"), "missing SSE content-type: {head}");
+
+            events::emit("clips");
+
+            let mut event_chunk = String::new();
+            loop {
+                let mut line = String::new();
+                let n = reader.read_line(&mut line).expect("read sse event");
+                assert!(n > 0, "unexpected EOF waiting for SSE event");
+                event_chunk.push_str(&line);
+                if event_chunk.contains("event: clips\n") && line == "\n" {
+                    break;
+                }
+            }
+            assert!(event_chunk.contains("event: clips\n"), "got {event_chunk}");
+            assert!(event_chunk.contains("data: {\"seq\":"), "got {event_chunk}");
+        }
+
+        stop.store(true, Ordering::Release);
+        server_thread.join().unwrap();
+    }
 }

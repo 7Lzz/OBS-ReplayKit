@@ -168,15 +168,15 @@ void ShellBadge::paintEvent(QPaintEvent *)
 		QColor edge = ChromeInk(0.0);
 		if (m_live) {
 			fill = danger;
-			fill.setAlphaF(m_down ? 0.34 : m_hover ? 0.28 : 0.20);
+			fill.setAlphaF(m_down ? 0.34f : m_hover ? 0.28f : 0.20f);
 			edge = danger;
-			edge.setAlphaF(0.55);
+			edge.setAlphaF(0.55f);
 		} else if (m_armed) {
 			// clipping is on: the chip takes a little of the status green, less than a recording takes of the red
 			fill = g_chromeSuccess;
-			fill.setAlphaF(m_down ? 0.26 : m_hover ? 0.2 : 0.13);
+			fill.setAlphaF(m_down ? 0.26f : m_hover ? 0.20f : 0.13f);
 			edge = g_chromeSuccess;
-			edge.setAlphaF(0.42);
+			edge.setAlphaF(0.42f);
 		}
 		p.setPen((m_live || m_armed) ? QPen(edge, 1.0) : Qt::NoPen);
 		p.setBrush(fill);

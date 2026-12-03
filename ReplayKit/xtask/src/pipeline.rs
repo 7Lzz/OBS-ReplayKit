@@ -5,10 +5,13 @@ use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 
-use windows::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_DELETE_ON_CLOSE, MOVEFILE_REPLACE_EXISTING, MoveFileExW,
+};
 use windows::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
-    GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleMode, SetConsoleTitleW,
+    GetConsoleScreenBufferInfo, GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW,
+    STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode, SetConsoleTitleW,
 };
 use windows::core::PCWSTR;
 
@@ -86,6 +89,47 @@ fn set_console_title(title: &str) {
     }
 }
 
+// read a single console keypress without waiting for Enter; returns None if stdin is redirected
+fn read_console_choice() -> Option<Result<BuildKind, String>> {
+    unsafe {
+        let stdin = GetStdHandle(STD_INPUT_HANDLE).ok()?;
+        let mut mode = Default::default();
+        GetConsoleMode(stdin, &mut mode).ok()?;
+        loop {
+            let mut rec = INPUT_RECORD::default();
+            let mut read = 0u32;
+            if ReadConsoleInputW(stdin, std::slice::from_mut(&mut rec), &mut read).is_err()
+                || read == 0
+            {
+                return Some(Err("Could not read build choice.".to_string()));
+            }
+            if rec.EventType as u32 != KEY_EVENT {
+                continue;
+            }
+            let key = rec.Event.KeyEvent;
+            if !key.bKeyDown.as_bool() {
+                continue;
+            }
+            let ch = key.uChar.UnicodeChar;
+            match ch {
+                0x31 => {
+                    println!("1");
+                    return Some(Ok(BuildKind::Dev));
+                }
+                0x32 => {
+                    println!("2");
+                    return Some(Ok(BuildKind::Release));
+                }
+                0x03 | 0x1b => {
+                    println!();
+                    return Some(Err("Build cancelled.".to_string()));
+                }
+                _ => continue,
+            }
+        }
+    }
+}
+
 /// prompts for dev vs release with the centered figlet wordmark when launched interactively without --dev/--release
 pub fn prompt_build_kind() -> Result<BuildKind, String> {
     const ART: &[&str] = &[
@@ -112,17 +156,26 @@ pub fn prompt_build_kind() -> Result<BuildKind, String> {
     println!();
     println!("{yellow}  1  Development build  - fast, build\\OBSReplayKit-dev.exe{reset}");
     println!("{green}  2  Release build      - slow and optimized, build\\OBSReplayKit.exe{reset}");
+    print!("Build which one? [1/2] ");
+    let _ = io::stdout().flush();
+    if let Some(choice) = read_console_choice() {
+        return choice;
+    }
     loop {
-        print!("Build which one? [1/2] ");
-        let _ = io::stdout().flush();
         let mut input = String::new();
-        io::stdin()
+        let n = io::stdin()
             .read_line(&mut input)
             .map_err(|e| format!("Could not read build choice: {e}"))?;
+        if n == 0 {
+            return Err("Build cancelled.".to_string());
+        }
         match input.trim() {
             "1" => return Ok(BuildKind::Dev),
             "2" => return Ok(BuildKind::Release),
-            _ => continue,
+            _ => {
+                print!("Build which one? [1/2] ");
+                let _ = io::stdout().flush();
+            }
         }
     }
 }
@@ -144,6 +197,19 @@ fn move_replace(from: &Path, to: &Path) -> Result<(), String> {
             )
         })
     }
+}
+
+fn acquire_build_lock(lock_path: &Path) -> Result<fs::File, String> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        // delete automatically when the handle closes (normal exit, error, or crash)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0)
+        .open(lock_path)
+        .map_err(|e| format!("Could not lock the ReplayKit build directory: {e}"))
 }
 
 pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
@@ -174,14 +240,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
     fs::create_dir_all(&layout.build_root)
         .map_err(|e| format!("Could not create {}: {e}", layout.build_root.display()))?;
 
-    let _lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .open(&lock_path)
-        .map_err(|e| format!("Could not lock the ReplayKit build directory: {e}"))?;
+    let _lock = acquire_build_lock(&lock_path)?;
 
     println!("Building the {} build ({installer_name})", kind.as_str());
     println!("[1/4] Syncing version...");
@@ -242,16 +301,24 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
         if !bundle.is_file() || bundle_size < 4 * 1024 * 1024 {
             return Err("Embedded asset bundle is missing.".to_string());
         }
-        let hash = sha256_file_lower(&exe)?;
-        let checksum_file = publish_dir.join(format!("{installer_name}.sha256"));
-        fs::write(&checksum_file, format!("{hash}  {installer_name}\n").as_bytes())
-            .map_err(|e| format!("Could not write {}: {e}", checksum_file.display()))?;
-        move_replace(&exe, &installer)?;
-        move_replace(&checksum_file, &checksum)?;
-        println!(
-            "Built {} ({size} bytes) and {installer_name}.sha256.",
-            installer.display()
-        );
+        if kind == BuildKind::Release {
+            let hash = sha256_file_lower(&exe)?;
+            let checksum_file = publish_dir.join(format!("{installer_name}.sha256"));
+            fs::write(&checksum_file, format!("{hash}  {installer_name}\n").as_bytes())
+                .map_err(|e| format!("Could not write {}: {e}", checksum_file.display()))?;
+            move_replace(&exe, &installer)?;
+            move_replace(&checksum_file, &checksum)?;
+            println!(
+                "Built {} ({size} bytes) and {installer_name}.sha256.",
+                installer.display()
+            );
+        } else {
+            move_replace(&exe, &installer)?;
+            if checksum.exists() {
+                let _ = fs::remove_file(&checksum);
+            }
+            println!("Built {} ({size} bytes).", installer.display());
+        }
         Ok(())
     })();
 
@@ -261,4 +328,32 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
     // last, so the notice is the final thing on screen and only shows once everything built
     check_ffmpeg::run(layout);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_lock_is_exclusive_and_deleted_on_drop() {
+        let dir = std::env::temp_dir().join(format!(
+            "rk-xtask-lock-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let lock_path = dir.join(".build.lock");
+
+        let lock = acquire_build_lock(&lock_path).expect("acquire lock");
+        assert!(lock_path.exists());
+        assert!(
+            acquire_build_lock(&lock_path).is_err(),
+            "second concurrent lock must fail"
+        );
+        drop(lock);
+        assert!(
+            !lock_path.exists(),
+            ".build.lock should be removed automatically when lock drops"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

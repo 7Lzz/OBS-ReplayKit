@@ -502,7 +502,7 @@
     Object.keys(frames).forEach(function (k) {
       try {
         var d = frames[k].el.contentDocument;
-        if (d && d.fullscreenElement) d.exitFullscreen();
+        if (d && d.fullscreenElement) Promise.resolve(d.exitFullscreen()).catch(function () {});
       } catch (_) {}
     });
   }

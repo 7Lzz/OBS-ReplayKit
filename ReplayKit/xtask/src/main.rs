@@ -15,6 +15,7 @@ mod process_host;
 mod share_window;
 mod sync_shared;
 mod sync_version;
+mod test_ui;
 mod update_games;
 mod verify_obs;
 mod vs;
@@ -55,6 +56,7 @@ Commands:
                                            Build setup exe and embed ASSETS_BUNDLE_ZIP
   update-games [--force]                   Check and refresh resources/data/games.json from Discord
   check-ui                                 Validate UI #include targets and JS syntax
+  test-ui                                  Run opt-in headless Chrome/Edge UI smoke & footer layout tests
   check-ffmpeg                             Check downloads/ffmpeg-tools.zip against gyan.dev"
     );
 }
@@ -309,6 +311,7 @@ fn dispatch(args: &[String]) -> Result<(), (i32, String)> {
             update_games::update(&layout, force).map(|_| ()).map_err(|e| (1, e))
         }
         "check-ui" => check_ui::run(&layout).map_err(|e| (1, e)),
+        "test-ui" => test_ui::run(&layout).map_err(|e| (1, e)),
         "check-ffmpeg" => {
             check_ffmpeg::run(&layout);
             Ok(())

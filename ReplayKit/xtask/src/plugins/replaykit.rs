@@ -71,24 +71,44 @@ pub fn run(
     println!("building against OBS {}", sdk.version);
 
     let build_dir = work_dir.join("build");
-    remove_work_dir(&work_dir, &build_dir)?;
-    fs::create_dir_all(&build_dir)
-        .map_err(|e| format!("Could not create {}: {e}", build_dir.display()))?;
+    let stamp_path = build_dir.join("configure-stamp.txt");
+    let configure_stamp = format!(
+        "obs={}\nqt={}\ngen={}\nhdr={}\nimp={}\nsrc={}\n",
+        sdk.version,
+        sdk.qt.display(),
+        layout.generated.display(),
+        sdk.headers.display(),
+        sdk.implibs.display(),
+        plugin_src.display(),
+    );
+    let existing_stamp = fs::read_to_string(&stamp_path).unwrap_or_default();
+    let needs_configure = !build_dir.join("build.ninja").is_file()
+        || !build_dir.join("CMakeCache.txt").is_file()
+        || existing_stamp != configure_stamp;
 
-    let mut cfg = Command::new("cmake");
-    apply_vs_env(&mut cfg)?;
-    cfg.current_dir(&build_dir)
-        .args([
-            "-G",
-            "Ninja",
-            "-DCMAKE_BUILD_TYPE=Release",
-            &format!("-DCMAKE_PREFIX_PATH={}", sdk.qt.display()),
-            &format!("-DREPLAYKIT_GENERATED_DIR={}", layout.generated.display()),
-            &format!("-DOBS_HEADERS_DIR={}", sdk.headers.display()),
-            &format!("-DOBS_IMPLIB_DIR={}", sdk.implibs.display()),
-        ])
-        .arg(&plugin_src);
-    run_streaming(&mut cfg, "cmake configure failed")?;
+    if needs_configure {
+        remove_work_dir(&work_dir, &build_dir)?;
+        fs::create_dir_all(&build_dir)
+            .map_err(|e| format!("Could not create {}: {e}", build_dir.display()))?;
+
+        let mut cfg = Command::new("cmake");
+        apply_vs_env(&mut cfg)?;
+        cfg.current_dir(&build_dir)
+            .args([
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=Release",
+                &format!("-DCMAKE_PREFIX_PATH={}", sdk.qt.display()),
+                &format!("-DREPLAYKIT_GENERATED_DIR={}", layout.generated.display()),
+                &format!("-DOBS_HEADERS_DIR={}", sdk.headers.display()),
+                &format!("-DOBS_IMPLIB_DIR={}", sdk.implibs.display()),
+            ])
+            .arg(&plugin_src);
+        run_streaming(&mut cfg, "cmake configure failed")?;
+
+        fs::write(&stamp_path, &configure_stamp)
+            .map_err(|e| format!("Could not write {}: {e}", stamp_path.display()))?;
+    }
 
     let mut build = Command::new("cmake");
     apply_vs_env(&mut build)?;

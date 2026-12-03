@@ -427,6 +427,7 @@
     if (item.url) parts.push('<div class="ctx-separator"></div>', '<div class="ctx-item" data-action="open-link">' + LINK_ICON + "<span>" + escapeHtml(item.linkLabel || RK_M("notifications.openReleasePage")) + "</span></div>");
     parts.push('<div class="ctx-separator"></div>', '<div class="ctx-item is-danger" data-action="delete">' + TRASH_ICON + "<span data-i18n='common.delete'></span></div>");
     ctxMenu.innerHTML = parts.join("");
+    if (window.RK_I18N && typeof RK_I18N.render === "function") RK_I18N.render(ctxMenu);
     ctxMenu.classList.add("is-open");
     const width = ctxMenu.offsetWidth || 180;
     const height = ctxMenu.offsetHeight || 120;
@@ -440,7 +441,15 @@
     if (menuBtn) {
       e.stopPropagation();
       const menuRow = menuBtn.closest(".item");
-      if (menuRow) openCtxMenuFor(menuRow.dataset.id, e.clientX, e.clientY);
+      if (menuRow) {
+        let x = e.clientX, y = e.clientY;
+        if (!x && !y) {
+          const r = menuBtn.getBoundingClientRect();
+          x = Math.round(r.left);
+          y = Math.round(r.bottom + 4);
+        }
+        openCtxMenuFor(menuRow.dataset.id, x, y);
+      }
       return;
     }
     const deleteBtn = e.target.closest(".item-delete-btn");
@@ -450,6 +459,14 @@
       if (row) triggerDelete(deleteBtn, row.dataset.id);
       return;
     }
+    const bodyLink = e.target.closest(".item-body a[href]");
+    if (bodyLink) {
+      e.preventDefault();
+      e.stopPropagation();
+      helperJson("notifications/open-link?url=" + encodeURIComponent(bodyLink.href), { method:"POST" }).catch(() => {});
+      return;
+    }
+    if (e.target.closest(".item-body")) return;
     const row = e.target.closest(".item");
     if (!row) return;
     const id = row.dataset.id;
@@ -513,6 +530,7 @@
   });
   document.addEventListener("click", (e) => { if (!e.target.closest(".ctx-menu")) closeCtxMenu(); }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCtxMenu(); });
+  window.addEventListener("blur", closeCtxMenu);
 
   // pulls the installed versions own release from github (not just the latest one), so this still works after the update notice for it has been read, cleared, or was never announced in the first place. a real persisted notification now (see /update/notes), not a client-side-only one -- closing the panel used to lose it entirely
   whatsNewEl.addEventListener("click", async () => {
@@ -540,18 +558,19 @@
   markAllEl.addEventListener("click", () => {
     items.forEach((i) => { i.read = true; });
     render();
-    helperJson("notifications/read-all", { method:"POST" }).catch(load);
+    queueItemWrite("notifications/read-all");
   });
 
   clearAllEl.addEventListener("click", () => {
     items = [];
     openId = "";
     render();
-    helperJson("notifications/clear", { method:"POST" }).catch(load);
+    queueItemWrite("notifications/clear");
   });
 
   // called by the native plugin every time the panel is shown -- the window is reused, so a fresh open has to re-read the list and restart the drop-open itself rather than relying on a page load.
   window.__replaykitShowNotifications = function () {
+    closeCtxMenu();
     openId = "";
     const panel = document.querySelector(".clip");
     if (panel) {

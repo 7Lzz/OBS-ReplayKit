@@ -197,17 +197,31 @@
     }
     paint();
   }
+  var summaryBusy = false, summaryAgain = false;
   async function pollSummary() {
-    try { S.summary = await api("/home/summary"); } catch (e) { console.warn("home summary failed: " + e.message); }
-    try { S.storage = await api("/storage/summary"); } catch (e) { console.warn("home storage failed: " + e.message); }
-    paint();
+    if (summaryBusy) { summaryAgain = true; return; }
+    summaryBusy = true;
+    try {
+      try { S.summary = await api("/home/summary"); } catch (e) { console.warn("home summary failed: " + e.message); }
+      try { S.storage = await api("/storage/summary"); } catch (e) { console.warn("home storage failed: " + e.message); }
+      paint();
+    } finally {
+      summaryBusy = false;
+      if (summaryAgain) { summaryAgain = false; pollSummary(); }
+    }
   }
+  var updateBusy = false, updateCheckedOnce = false, updateInitTimer = 0;
   async function checkUpdate() {
+    if (updateBusy) return;
+    updateBusy = true;
+    updateCheckedOnce = true;
     try {
       var d = await api("/update/check");
       S.update = d.updateAvailable && d.latestVersion ? { latest: d.latestVersion } : null;
     } catch (e) {
       console.warn("home update check failed: " + e.message);
+    } finally {
+      updateBusy = false;
     }
     paint();
   }
@@ -226,9 +240,18 @@
   function startPolling() {
     stopPolling();
     Promise.allSettled([pollState(), pollSummary()]).then(function () { readyResolve(); });
-    timers = [setInterval(pollState, STATE_POLL_MS), setInterval(pollSummary, SUMMARY_POLL_MS), setInterval(checkUpdate, UPDATE_POLL_MS)];
+    timers = [
+      setInterval(pollState, STATE_POLL_MS),
+      setInterval(function () { if (!(window.RKEvents && window.RKEvents.connected())) pollSummary(); }, SUMMARY_POLL_MS),
+      setInterval(checkUpdate, UPDATE_POLL_MS),
+    ];
+    if (!updateCheckedOnce) updateInitTimer = setTimeout(function () { updateInitTimer = 0; checkUpdate(); }, 4000);
   }
-  function stopPolling() { timers.forEach(clearInterval); timers = []; }
+  function stopPolling() {
+    timers.forEach(clearInterval);
+    timers = [];
+    if (updateInitTimer) { clearTimeout(updateInitTimer); updateInitTimer = 0; }
+  }
 
   function mount(el) {
     root = el;
@@ -239,7 +262,15 @@
       if (fn) fn(t);
     });
     paint();
-    setTimeout(checkUpdate, 4000);
+    if (window.RKEvents) {
+      var sseKick = 0;
+      var kickSummary = function () {
+        if ((window.RKWindow && !RKWindow.up()) || sseKick) return;
+        sseKick = setTimeout(function () { sseKick = 0; if (!window.RKWindow || RKWindow.up()) pollSummary(); }, 120);
+      };
+      window.RKEvents.on("clips", kickSummary);
+      window.RKEvents.on("storage", kickSummary);
+    }
     if (window.RKWindow) RKWindow.onChange(function (up) { if (up) startPolling(); else stopPolling(); });
     if (!window.RKWindow || RKWindow.up()) startPolling();
   }

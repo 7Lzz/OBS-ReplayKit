@@ -56,7 +56,9 @@ window.RKScreenshots = {
       dialog.id = kind.list + "-dialog";
       dialog.querySelector(".screenshot-dialog-head h2").id = kind.list + "-dialog-title";
       dialog.setAttribute("aria-labelledby", kind.list + "-dialog-title");
-      dialog.querySelector(".screenshot-dialog-head button").setAttribute("aria-label", say(RK_M("clips.closeScreenshot"), RK_M("clips.closeGif")));
+      const dialogCloseBtn = dialog.querySelector(".screenshot-dialog-head button");
+      dialogCloseBtn.setAttribute("data-i18n-aria-label", kind.list === "gifs" ? "clips.closeGif" : "clips.closeScreenshot");
+      dialogCloseBtn.setAttribute("aria-label", say(RK_M("clips.closeScreenshot"), RK_M("clips.closeGif")));
       template.after(dialog);
     }
     const title = dialog.querySelector(".screenshot-dialog-head h2");
@@ -228,6 +230,8 @@ window.RKScreenshots = {
         card.addEventListener("focusin", () => play(true));
         card.addEventListener("focusout", event => { if (!card.contains(event.relatedTarget) && !card.matches(":hover")) play(false); });
       }
+      card._row = row;
+      const currentRow = () => card._row;
       const open = document.createElement("button");
       open.type = "button";
       open.className = "screenshot-open";
@@ -235,11 +239,13 @@ window.RKScreenshots = {
       open.appendChild(thumb);
       const expand = fullscreen.cloneNode(true);
       expand.removeAttribute("id");
+      expand.removeAttribute("data-i18n-aria-label");
+      expand.removeAttribute("data-i18n-data-tooltip");
       expand.setAttribute("aria-label", RK_M("clips.fullscreenName", { name: row.name }));
       expand.dataset.tooltip = RK_M("clips.fullscreen");
       expand.querySelector('[data-i="player/fullscreen"]').removeAttribute("hidden");
       expand.querySelector('[data-i="player/fullscreen-exit"]').setAttribute("hidden", "");
-      expand.addEventListener("click", event => { event.stopPropagation(); preview(row); toggleFullscreen(); });
+      expand.addEventListener("click", event => { event.stopPropagation(); preview(currentRow()); toggleFullscreen(); });
       picture.append(open, expand);
       const body = document.createElement("div");
       body.className = "body";
@@ -272,14 +278,14 @@ window.RKScreenshots = {
       copyButton.type = "button";
       copyButton.className = "btn action-link-btn";
       copyButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">' + icons.CLIPBOARD + '</svg><span class="btn-label">' + kind.copyLabel + '</span>';
-      copyButton.addEventListener("click", event => { event.stopPropagation(); copy(row, copyButton); });
+      copyButton.addEventListener("click", event => { event.stopPropagation(); copy(currentRow(), copyButton); });
       actions.appendChild(copyButton);
       card.append(picture, body, actions);
       options.resize(card);
       if (options.relabel) options.relabel(card);
       const menu = body.querySelector(".menu-dropdown");
       const revealItem = menu.querySelector('[data-act="reveal"]');
-      if (kind.games && window.RKClipGames && revealItem) revealItem.after(RKClipGames.menuAction(() => row, true, options.closeMenus));
+      if (kind.games && window.RKClipGames && revealItem) revealItem.after(RKClipGames.menuAction(currentRow, true, options.closeMenus));
       const closeMenu = () => { menu.classList.remove("is-open"); card.classList.remove("menu-open"); };
       async function remove(trigger, inMenu, event) {
         // the same two clicks as a clip: the first arms the button, the second deletes
@@ -294,7 +300,7 @@ window.RKScreenshots = {
         options.resetDeletes();
         options.closeMenus();
         try {
-          const done = await act(row, "delete", permanent ? "&permanent=1" : "");
+          const done = await act(currentRow(), "delete", permanent ? "&permanent=1" : "");
           refresh();
           if (done.kept) window.dispatchEvent(new Event("replaykit:deleted-changed"));
         } catch (error) { options.notify(error.message); }
@@ -304,14 +310,14 @@ window.RKScreenshots = {
         if (!button) return;
         event.stopPropagation();
         if (button.classList.contains("menu-btn")) { options.openMenu(card, menu, event); return; }
-        if (button.classList.contains("edit-btn")) { rename(card, row); return; }
+        if (button.classList.contains("edit-btn")) { rename(card, currentRow()); return; }
         if (button.matches(".title-actions > .delete-btn")) { remove(button, false, event); return; }
         const action = button.dataset.act;
         if (action === "delete" || action === "delete-permanent") { remove(button, true, event); return; }
         closeMenu();
-        if (action === "rename") rename(card, row);
-        else if (action === "copy") copy(row);
-        else if (action === "reveal") act(row, "reveal").catch(error => options.notify(error.message));
+        if (action === "rename") rename(card, currentRow());
+        else if (action === "copy") copy(currentRow());
+        else if (action === "reveal") act(currentRow(), "reveal").catch(error => options.notify(error.message));
       });
       body.addEventListener("keydown", event => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -327,7 +333,7 @@ window.RKScreenshots = {
         event.stopPropagation();
         options.openMenu(card, menu, event);
       });
-      card.addEventListener("click", event => { if (event.target.closest(".preview")) preview(row); });
+      card.addEventListener("click", event => { if (event.target.closest(".preview")) preview(currentRow()); });
       options.hovers(card);
       return card;
     }
@@ -348,7 +354,7 @@ window.RKScreenshots = {
           keep.add(id);
           let card = cards.get(id);
           if (!card) { card = buildCard(row); cards.set(id, card); }
-          else details(row, card.querySelector(".meta"));
+          else { card._row = row; details(row, card.querySelector(".meta")); }
           if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
         });
         cards.forEach((card, id) => { if (!keep.has(id)) { card.remove(); cards.delete(id); } });
@@ -358,6 +364,7 @@ window.RKScreenshots = {
       if (dialog.open) {
         const row = shown.find(item => rowKey(item) === selected);
         if (!row) dialog.close();
+        else details(row, detailsEl);
       }
     }
     let refreshing = null, refreshQueued = false;
@@ -419,7 +426,21 @@ window.RKScreenshots = {
     });
     window.addEventListener(kind.saved, refresh);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-    setInterval(() => { if (!refreshing && (active || Date.now() - refreshedAt >= IDLE_REFRESH_MS)) refresh(); }, 5000);
+    if (window.RKEvents) {
+      let sseKick = 0;
+      const kick = () => {
+        if (document.hidden || sseKick) return;
+        sseKick = setTimeout(() => { sseKick = 0; if (!document.hidden) refresh(); }, 120);
+      };
+      window.RKEvents.on("clips", kick);
+      window.RKEvents.on("jobs", kick);
+      window.RKEvents.on("storage", kick);
+    }
+    setInterval(() => {
+      if (refreshing || document.hidden) return;
+      const sseUp = !!(window.RKEvents && window.RKEvents.connected());
+      if ((!sseUp && active) || Date.now() - refreshedAt >= IDLE_REFRESH_MS) refresh();
+    }, 5000);
     return {
       refresh: refresh,
       paint: paint,

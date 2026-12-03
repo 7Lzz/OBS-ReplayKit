@@ -89,6 +89,10 @@
     /* the height and padding hold until the slide out ends, so a closing menu fades and slides like an opening one instead of collapsing at once */
     transition:opacity 150ms ease, transform var(--anim_menu) var(--ease_smooth), visibility 0s linear var(--anim_menu), max-height 0s linear var(--anim_menu), padding 0s linear var(--anim_menu);
   }
+  .combo.is-up .combo-menu {
+    transform:translateY(6px);
+    transform-origin:bottom center;
+  }
   .combo.is-open .combo-menu {
     max-height:300px;
     overflow-x:hidden;
@@ -143,6 +147,9 @@
     cursor:default;
     background:transparent;
   }
+  .combo-option.is-disabled:hover, .combo-option.is-disabled:focus-visible {
+    background:transparent;
+  }
   .combo-option .option-blurb {
     color:var(--muted);
     margin-left:4px;
@@ -166,12 +173,34 @@
 <script>
 (function () {
   const bindings = new WeakMap();
+  function closeAll(except) {
+    document.querySelectorAll(".combo.is-open").forEach((other) => {
+      if (other === except) return;
+      const entry = bindings.get(other);
+      if (entry) entry.close();
+      else {
+        other.classList.remove("is-open", "is-up");
+        other.setAttribute("aria-expanded", "false");
+        const menu = other.querySelector(".combo-menu");
+        if (menu) { menu.style.removeProperty("max-height"); menu.style.removeProperty("top"); menu.style.removeProperty("bottom"); }
+      }
+    });
+  }
   function bind(combo, changed, config) {
     config = config || {};
     const events = config.signal ? { signal:config.signal } : undefined;
     const button = combo.querySelector(".combo-button");
     const label = combo.querySelector(".combo-label");
     const menu = combo.querySelector(".combo-menu");
+    const staticRaw = label.getAttribute("translate") === "no";
+    const inlineBlurb = config.inlineBlurb !== false;
+    const ci = !!config.caseInsensitive;
+    const matchValue = (a, b) => ci ? String(a).toLowerCase() === String(b).toLowerCase() : String(a) === String(b);
+    const matchesSearch = (row, text) => {
+      if (!text) return true;
+      if (row.textContent.toLocaleLowerCase().includes(text)) return true;
+      return !!(row.dataset.alias && row.dataset.alias.toLocaleLowerCase().includes(text));
+    };
     const search = config.search ? document.createElement("input") : null;
     if (search) {
       search.className = "combo-search";
@@ -180,26 +209,33 @@
       search.setAttribute("aria-label", config.search);
       search.addEventListener("input", () => {
         const text = search.value.trim().toLocaleLowerCase();
-        menu.querySelectorAll(".combo-option").forEach(row => { row.hidden = !row.textContent.toLocaleLowerCase().includes(text); });
+        menu.querySelectorAll(".combo-option").forEach((row) => { row.hidden = !matchesSearch(row, text); });
         place();
       }, events);
     }
-    let options = [], value = "", updating = false;
+    let options = [], value = "", updating = false, lastOptionsSig = null;
     // config.multi lets several rows be picked at once; value is then their values joined with commas in the order of the menu, and a row named in config.only stands alone, so picking it lets the others go and it comes back when nothing else is left
     const multi = !!config.multi;
     const only = (config.only || []).map(String);
     let picked = [];
     if (multi) { combo.classList.add("is-multi"); menu.setAttribute("aria-multiselectable", "true"); }
+    function isDisabled() { return combo.classList.contains("is-disabled"); }
+    function selectedOption() {
+      return options.find((entry) => matchValue(entry.value, value)) || null;
+    }
     function close() {
-      combo.classList.remove("is-open");
+      const wasOpen = combo.classList.contains("is-open");
+      combo.classList.remove("is-open", "is-up");
       combo.setAttribute("aria-expanded", "false");
       button.setAttribute("aria-expanded", "false");
       menu.style.removeProperty("max-height");
+      menu.style.removeProperty("top");
+      menu.style.removeProperty("bottom");
       window.removeEventListener("keydown", menuKey, true);
-      preview();
+      if (wasOpen) preview();
     }
     function preview(option) {
-      if (config.preview) config.preview(option || options.find((entry) => entry.value === value));
+      if (config.preview) config.preview(option || selectedOption());
     }
     function place() {
       if (!combo.classList.contains("is-open")) return;
@@ -211,26 +247,20 @@
         top = Math.max(top, bounds.top + parent.clientTop + 4);
         bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight - 4);
       }
-      const below = bottom - rect.bottom;
-      const above = rect.top - top;
+      const below = Math.max(0, bottom - rect.bottom);
+      const above = Math.max(0, rect.top - top);
       const height = Math.min(300, menu.scrollHeight + 2);
       const up = below < height && above > below;
+      combo.classList.toggle("is-up", up);
       menu.style.top = up ? "auto" : "calc(100% + 2px)";
       menu.style.bottom = up ? "calc(100% + 2px)" : "auto";
       menu.style.maxHeight = Math.max(28, Math.min(height, up ? above : below)) + "px";
     }
     function open() {
+      if (isDisabled()) return;
       if (config.beforeOpen) config.beforeOpen();
       if (!options.length) return;
-      document.querySelectorAll(".combo.is-open").forEach((other) => {
-        if (other !== combo) {
-          if (bindings.has(other)) bindings.get(other)();
-          else {
-            other.classList.remove("is-open");
-            other.setAttribute("aria-expanded", "false");
-          }
-        }
-      });
+      closeAll(combo);
       combo.classList.add("is-open");
       combo.setAttribute("aria-expanded", "true");
       button.setAttribute("aria-expanded", "true");
@@ -242,16 +272,26 @@
       }
       if (search) search.focus({ preventScroll:true });
     }
+    function setDisabled(disabled) {
+      const flag = !!disabled;
+      combo.classList.toggle("is-disabled", flag);
+      combo.setAttribute("aria-disabled", flag ? "true" : "false");
+      combo.tabIndex = flag ? -1 : 0;
+      button.disabled = flag;
+      if (flag) close();
+    }
     function select(next, notify) {
       if (multi) { pick(String(next).split(","), notify); return; }
-      const option = options.find((entry) => entry.value === String(next)) || options[0];
+      const option = options.find((entry) => matchValue(entry.value, next) && !entry.disabled)
+        || options.find((entry) => !entry.disabled)
+        || options[0];
       value = option ? option.value : "";
       // an option marked raw is user content (a device or track name) that the page translator leaves alone
-      if (option && option.raw) label.setAttribute("translate", "no"); else label.removeAttribute("translate");
+      if (staticRaw || (option && option.raw)) label.setAttribute("translate", "no"); else label.removeAttribute("translate");
       label.textContent = option ? option.label : "";
       label.style.fontFamily = option && option.font ? '"' + option.font + '", sans-serif' : "";
       menu.querySelectorAll(".combo-option").forEach((row) => {
-        const selected = row.dataset.value === value;
+        const selected = matchValue(row.dataset.value, value);
         row.classList.toggle("is-selected", selected);
         row.setAttribute("aria-selected", String(selected));
       });
@@ -259,15 +299,15 @@
       if (notify && changed) changed(value);
     }
     function pick(list, notify) {
-      let chosen = options.filter((entry) => list.includes(entry.value));
-      const alone = chosen.find((entry) => only.includes(entry.value));
+      let chosen = options.filter((entry) => !entry.disabled && list.some((v) => matchValue(entry.value, v)));
+      const alone = chosen.find((entry) => only.some((v) => matchValue(entry.value, v)));
       if (alone) chosen = [alone];
-      if (!chosen.length) chosen = options.slice(0, 1);
+      if (!chosen.length) chosen = options.filter((entry) => !entry.disabled).slice(0, 1);
       picked = chosen.map((entry) => entry.value);
       value = picked.join(",");
       label.textContent = chosen.map((entry) => entry.label).join(", ");
       menu.querySelectorAll(".combo-option").forEach((row) => {
-        const selected = picked.includes(row.dataset.value);
+        const selected = picked.some((v) => matchValue(row.dataset.value, v));
         row.classList.toggle("is-selected", selected);
         row.setAttribute("aria-selected", String(selected));
       });
@@ -275,16 +315,21 @@
     }
     // a row picked in a menu that takes several turns on or off, and a row that stands alone replaces the rest
     function toggle(rowValue) {
-      if (only.includes(rowValue)) { pick([rowValue], true); return; }
-      const rest = picked.filter((v) => !only.includes(v));
-      pick(rest.includes(rowValue) ? rest.filter((v) => v !== rowValue) : rest.concat([rowValue]), true);
+      if (only.some((v) => matchValue(v, rowValue))) { pick([rowValue], true); return; }
+      const rest = picked.filter((v) => !only.some((o) => matchValue(o, v)));
+      const has = rest.some((v) => matchValue(v, rowValue));
+      pick(has ? rest.filter((v) => !matchValue(v, rowValue)) : rest.concat([rowValue]), true);
+    }
+    function rowStartsWith(row, letter) {
+      if (row.textContent.trim().toLowerCase().startsWith(letter)) return true;
+      return !!(row.dataset.alias && row.dataset.alias.trim().toLowerCase().startsWith(letter));
     }
     function menuKey(event) {
-      if (!combo.classList.contains("is-open")) return;
+      if (!combo.classList.contains("is-open") || isDisabled()) return;
       const key = event.key;
       if (event.target === search && key !== "Escape" && key !== "ArrowDown") return;
       if (key !== "Escape" && config.footer && config.footer.contains(event.target)) return;
-      const rows = Array.from(menu.querySelectorAll(".combo-option:not([hidden])"));
+      const rows = Array.from(menu.querySelectorAll(".combo-option:not([hidden]):not(.is-disabled)"));
       const focused = rows.indexOf(document.activeElement);
       let next = -1;
       if (key === "Escape") {
@@ -295,15 +340,17 @@
         if (multi) { toggle(rows[focused].dataset.value); return; }
         select(rows[focused].dataset.value, true); close(); button.focus(); return;
       }
-      const current = focused >= 0 ? focused : options.findIndex((entry) => entry.value === value);
+      if (!rows.length) return;
+      const current = focused >= 0 ? focused : rows.findIndex((row) => matchValue(row.dataset.value, value));
       if (key === "ArrowDown") next = Math.min(rows.length - 1, current + 1);
       else if (key === "ArrowUp") next = Math.max(0, current - 1);
       else if (key === "Home") next = 0;
       else if (key === "End") next = rows.length - 1;
       else if (key.length === 1 && /\S/.test(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const letter = key.toLowerCase();
         for (let offset = 1; offset <= rows.length; offset++) {
           const index = (current + offset + rows.length) % rows.length;
-          if (rows[index].textContent.trim().toLowerCase().startsWith(key.toLowerCase())) { next = index; break; }
+          if (rowStartsWith(rows[index], letter)) { next = index; break; }
         }
         event.preventDefault(); event.stopPropagation();
       }
@@ -311,11 +358,12 @@
         event.preventDefault(); event.stopPropagation();
         rows[next].focus({ preventScroll:true });
         rows[next].scrollIntoView({ block:"nearest" });
-        preview(options[next]);
+        preview(options.find((entry) => matchValue(entry.value, rows[next].dataset.value)));
       }
     }
     button.addEventListener("click", (event) => {
       event.stopPropagation();
+      if (isDisabled()) return;
       if (combo.classList.contains("is-open")) close(); else open();
     }, events);
     menu.addEventListener("mousedown", (event) => {
@@ -326,8 +374,9 @@
       event.preventDefault();
     }, events);
     menu.addEventListener("click", (event) => {
+      if (isDisabled()) return;
       const row = event.target.closest(".combo-option");
-      if (!row || !menu.contains(row)) return;
+      if (!row || !menu.contains(row) || row.classList.contains("is-disabled")) return;
       event.stopPropagation();
       if (multi) { toggle(row.dataset.value); return; }
       select(row.dataset.value, true);
@@ -335,11 +384,13 @@
       button.focus();
     }, events);
     menu.addEventListener("mouseover", (event) => {
+      if (!combo.classList.contains("is-open")) return;
       const row = event.target.closest(".combo-option");
-      if (row && menu.contains(row)) preview(options.find((entry) => entry.value === row.dataset.value));
+      if (row && menu.contains(row)) preview(options.find((entry) => matchValue(entry.value, row.dataset.value)));
     }, events);
-    menu.addEventListener("mouseleave", () => preview(), events);
+    menu.addEventListener("mouseleave", () => { if (combo.classList.contains("is-open")) preview(); }, events);
     combo.addEventListener("keydown", (event) => {
+      if (isDisabled()) return;
       const key = event.key;
       if (event.target === search && key !== "Escape" && key !== "ArrowDown") return;
       if (key !== "Escape" && config.footer && config.footer.contains(event.target)) return;
@@ -352,24 +403,62 @@
       } else if (key === "Enter" || key === " ") {
         event.preventDefault(); event.stopPropagation();
         if (combo.classList.contains("is-open")) close(); else open();
-      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(key) && options.length && !multi) {
-        event.preventDefault(); event.stopPropagation();
-        const current = Math.max(0, options.findIndex((entry) => entry.value === value));
-        const next = key === "Home" ? 0 : key === "End" ? options.length - 1
-          : (current + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-        select(options[next].value, true);
+      } else if (!multi) {
+        const enabled = options.filter((entry) => !entry.disabled);
+        if (!enabled.length) return;
+        const current = Math.max(0, enabled.findIndex((entry) => matchValue(entry.value, value)));
+        if (["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
+          event.preventDefault(); event.stopPropagation();
+          const next = key === "Home" ? 0 : key === "End" ? enabled.length - 1
+            : (current + (key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length;
+          select(enabled[next].value, true);
+        } else if (key.length === 1 && /\S/.test(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          event.preventDefault(); event.stopPropagation();
+          const letter = key.toLowerCase();
+          for (let offset = 1; offset <= enabled.length; offset++) {
+            const candidate = enabled[(current + offset) % enabled.length];
+            if (![candidate.label, candidate.alias].some((name) => String(name || "").trim().toLowerCase().startsWith(letter))) continue;
+            select(candidate.value, true);
+            const row = menu.querySelector(".combo-option.is-selected");
+            if (row && combo.classList.contains("is-open")) row.scrollIntoView({ block:"nearest" });
+            break;
+          }
+        }
       }
     }, events);
     combo.addEventListener("focusout", (event) => { if (!updating && !combo.contains(event.relatedTarget)) close(); }, events);
     document.addEventListener("pointerdown", (event) => { if (!combo.contains(event.target)) close(); }, { capture:true, signal:config.signal });
     window.addEventListener("resize", place, events);
     if (config.signal) config.signal.addEventListener("abort", close, { once:true });
-    bindings.set(combo, close);
-    return {
+    const controller = {
       get value() { return value; },
       set value(next) { select(next, false); },
       get options() { return options.slice(); },
+      get selectedOption() { return selectedOption(); },
+      get disabled() { return isDisabled(); },
+      set disabled(flag) { setDisabled(flag); },
+      setDisabled,
+      setValue: select,
       setOptions(next) {
+        const normalized = (next || []).map((entry) => Object.assign({}, entry, {
+          value: String(entry.value),
+          label: String(entry.label),
+          font: entry.font || "",
+          description: entry.description || "",
+          icon: entry.icon || "",
+          detail: entry.detail || "",
+          blurb: entry.blurb || "",
+          alias: entry.alias || "",
+          raw: !!entry.raw,
+          disabled: !!entry.disabled,
+        }));
+        const sig = JSON.stringify(normalized);
+        if (sig === lastOptionsSig) {
+          options = normalized;
+          select(value, false);
+          return;
+        }
+        lastOptionsSig = sig;
         const keepOpen = !!config.live && combo.classList.contains("is-open");
         const query = search ? search.value : "";
         const focused = document.activeElement;
@@ -377,15 +466,17 @@
         const focusValue = focused && focused.dataset.value;
         updating = true;
         if (!keepOpen) close();
-        options = next.map((entry) => ({ value:String(entry.value), label:String(entry.label), font:entry.font || "", description:entry.description || "", icon:entry.icon || "", detail:entry.detail || "" }));
+        options = normalized;
         menu.replaceChildren();
         if (search) { search.value = ""; menu.appendChild(search); }
         options.forEach((entry) => {
           const row = document.createElement("div");
-          row.className = "combo-option";
+          row.className = "combo-option" + (entry.disabled ? " is-disabled" : "");
           row.tabIndex = -1;
           row.setAttribute("role", "option");
+          if (entry.disabled) row.setAttribute("aria-disabled", "true");
           row.dataset.value = entry.value;
+          if (entry.alias) row.dataset.alias = entry.alias;
           if (multi) {
             const mark = document.createElement("span");
             mark.className = "combo-option-pick";
@@ -409,6 +500,12 @@
             detail.textContent = entry.detail;
             row.appendChild(detail);
           }
+          if (entry.blurb && inlineBlurb) {
+            const blurb = document.createElement("span");
+            blurb.className = "option-blurb";
+            blurb.textContent = "- " + entry.blurb;
+            row.appendChild(blurb);
+          }
           if (entry.font) row.style.fontFamily = '"' + entry.font + '", sans-serif';
           if (entry.raw) text.setAttribute("translate", "no");
           menu.appendChild(row);
@@ -418,15 +515,24 @@
         if (keepOpen) {
           if (search) search.value = query;
           const rows = Array.from(menu.querySelectorAll(".combo-option"));
-          rows.forEach(row => { row.hidden = !row.textContent.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()); });
+          const needle = query.trim().toLocaleLowerCase();
+          rows.forEach((row) => { row.hidden = !matchesSearch(row, needle); });
           place();
-          if (restoreFocus) (rows.find(row => row.dataset.value === focusValue) || search || button).focus({preventScroll:true});
+          if (restoreFocus) (rows.find((row) => matchValue(row.dataset.value, focusValue)) || search || button).focus({ preventScroll:true });
         }
         updating = false;
       },
+      open,
       close,
+      place,
     };
+    bindings.set(combo, { close, controller });
+    return controller;
   }
-  window.RKCombo = { bind };
+  window.RKCombo = {
+    bind,
+    get(combo) { const entry = bindings.get(combo); return entry ? entry.controller : null; },
+    closeAll,
+  };
 })();
 </script>

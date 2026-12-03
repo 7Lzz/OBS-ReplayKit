@@ -267,46 +267,11 @@
     return value === undefined || value === null || value === "" ? (window.RK_SETTING_DEFAULTS || {})[key] : value;
   }
 
-  function comboValue(c) { return c.dataset.value || ""; }
-  function renderCombo(c) {
-    var opts = c._opts || [];
-    var v = c.dataset.value;
-    var cur = opts.find(function (o) { return o.value === v; }) || opts[0] || { label: "" };
-    var lbl = c.querySelector(".combo-label"); if (lbl) lbl.textContent = cur.label || "";
-    var menu = c.querySelector(".combo-menu");
-    if (!menu) return;
-    menu.textContent = "";
-    opts.forEach(function (o) {
-      var item = document.createElement("div");
-      item.className = "combo-option" + (o.value === v ? " is-selected" : "");
-      item.dataset.value = o.value;
-      item.textContent = o.label;
-      menu.appendChild(item);
-    });
-  }
-  function fillCombo(c, opts) {
-    c._opts = opts || [];
-    if (!c.dataset.value && opts && opts[0]) c.dataset.value = opts[0].value;
-    renderCombo(c);
-  }
+  var gradientTypeCombo = null;
+  function comboValue(c) { var ctl = window.RKCombo && RKCombo.get(c); return ctl ? ctl.value : ""; }
   function setComboValue(c, v, notify) {
-    c.dataset.value = v; renderCombo(c);
-    if (notify) c.dispatchEvent(new CustomEvent("combochange", { bubbles: true }));
-  }
-  function wireCombo(c) {
-    c.querySelector(".combo-button").addEventListener("click", function (e) {
-      e.stopPropagation();
-      var open = !c.classList.contains("is-open");
-      // the host owns other combos and cannot see this click (stopPropagation keeps our own document listener from closing us), so shut them here to keep one menu open at a time
-      if (open) document.querySelectorAll(".combo.is-open").forEach(function (o) { if (o !== c) { o.classList.remove("is-open"); o.setAttribute("aria-expanded", "false"); } });
-      c.classList.toggle("is-open", open);
-      c.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-    c.addEventListener("click", function (e) {
-      var o = e.target.closest(".combo-option"); if (!o) return;
-      setComboValue(c, o.dataset.value, true); c.classList.remove("is-open");
-    });
-    document.addEventListener("click", function () { c.classList.remove("is-open"); });
+    var ctl = window.RKCombo && RKCombo.get(c);
+    if (ctl) ctl.setValue(v, !!notify);
   }
 
   var els = {};
@@ -936,8 +901,10 @@
   });
 
   function boot() {
-    fillCombo(els.themeGradientType, [{ value: "linear", label: RK_M("settings.linear") }, { value: "radial", label: RK_M("settings.radial") }]);
-    wireCombo(els.themeGradientType);
+    gradientTypeCombo = RKCombo.bind(els.themeGradientType, function () {
+      els.themeGradientType.dispatchEvent(new CustomEvent("combochange", { bubbles: true }));
+    }, { menuKeys: true });
+    gradientTypeCombo.setOptions([{ value: "linear", label: RK_M("settings.linear") }, { value: "radial", label: RK_M("settings.radial") }]);
     renderThemeGrid();
     renderAppIconGrid();
     if (els.appIconRecordingDot) {

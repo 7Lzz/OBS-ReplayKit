@@ -75,6 +75,7 @@ const CLIP_HOVER_PROFILES = {
   const POLL_FAST_MS = 2500;
   const POLL_UPLOAD_MS = 250;
   const POLL_IDLE_MS = 1000;
+  const POLL_SSE_IDLE_MS = 5000;
   const CLIPS_FORCE_REFRESH_EVERY = 4;
   const STREAMABLE_PROCESSING_TIMEOUT_SEC = 30 * 60;
   const VIDEO_SEEK_STEP_SECONDS = 5;
@@ -5487,8 +5488,9 @@ const CLIP_HOVER_PROFILES = {
         ssePollPending = false;
         scheduleNextPoll(80);
       } else {
+        const sseIdle = window.RKEvents && window.RKEvents.connected() && !activeJobs.length && !pendingClipSave;
         scheduleNextPoll(uploadCompleted || hasActiveStreamableUpload ? POLL_UPLOAD_MS : pendingClipSave ? SAVE_GHOST_POLL_MS
-          : anyUploading && !hasActiveOverwriteCompression ? POLL_FAST_MS : POLL_IDLE_MS);
+          : anyUploading && !hasActiveOverwriteCompression ? POLL_FAST_MS : sseIdle ? POLL_SSE_IDLE_MS : POLL_IDLE_MS);
       }
     }
   }
@@ -5957,7 +5959,8 @@ const CLIP_HOVER_PROFILES = {
 
   // poll-loop watchdog. CEF hosts dont reliably deliver visibilitychange on the windows own hide()/show(), so the loop can stall after the popup is backgrounded (e.g. during a helper restart) and never re-arm -- leaving a stuck "Helper offline". if were visible and havent polled in a while, kick it.
   setInterval(() => {
-    if (!document.hidden && !pollInFlight && Date.now() - lastPollAt > 6000) poll();
+    const staleMs = (window.RKEvents && window.RKEvents.connected()) ? 12000 : 6000;
+    if (!document.hidden && !pollInFlight && Date.now() - lastPollAt > staleMs) poll();
   }, 3000);
 
   // subscribe to helper SSE push events so clip saves, deletes, renames, and job transitions wake poll() immediately instead of waiting for the next poll tick

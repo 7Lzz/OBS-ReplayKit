@@ -485,101 +485,17 @@
   // tooltips come from the shared _tooltip partial; watch() also adopts native title= attributes, including on markup added later
   if (window.RKTooltip) RKTooltip.watch(document.body);
 
-  // ---- combos (verbatim behaviour from settings.html) ----
-  function comboOptionHtml(option, selectedValue) {
-    const selected = option.value === selectedValue ? " is-selected" : "";
-    const blurb = option.blurb ? '<span class="option-blurb">- ' + escapeHtml(option.blurb) + '</span>' : "";
-    return '<div class="combo-option' + selected + '" role="option" data-value="' + escapeHtml(option.value) +
-      '" aria-selected="' + (option.value === selectedValue ? "true" : "false") + '"><span>' + escapeHtml(option.label) + '</span>' + blurb + '</div>';
+  // ---- combos (shared RKCombo widget) ----
+  function ensureCombo(combo) {
+    return RKCombo.get(combo) || RKCombo.bind(combo, () => combo.dispatchEvent(new CustomEvent("combochange", { bubbles:true })));
   }
-  function comboValue(combo) { return combo.dataset.value || ""; }
-  function comboOptions(combo) { try { return JSON.parse(combo.dataset.options || "[]"); } catch { return []; } }
-  function renderCombo(combo) {
-    const options = comboOptions(combo);
-    const value = comboValue(combo);
-    const option = options.find((o) => o.value === value) || options[0] || { label:"" };
-    combo.querySelector(".combo-label").textContent = option.label || "";
-    const menu = combo.querySelector(".combo-menu");
-    const sig = value + "|" + (combo.dataset.options || "");
-    if (menu.dataset.sig === sig) return;
-    menu.dataset.sig = sig;
-    menu.innerHTML = options.map((o) => comboOptionHtml(o, value)).join("");
-  }
-  function setComboValue(combo, value, notify) {
-    const options = comboOptions(combo);
-    const selected = options.find((o) => o.value === value) || options[0];
-    combo.dataset.value = selected ? selected.value : "";
-    renderCombo(combo);
-    if (notify) combo.dispatchEvent(new CustomEvent("combochange", { bubbles:true }));
-  }
-  function fillCombo(combo, options) { combo.dataset.options = JSON.stringify(options || []); setComboValue(combo, comboValue(combo), false); }
-  function closeCombos(except) {
-    document.querySelectorAll(".combo.is-open").forEach((c) => {
-      if (c === except) return;
-      c.classList.remove("is-open", "is-up");
-      c.setAttribute("aria-expanded", "false");
-      const m = c.querySelector(".combo-menu");
-      if (m) { m.style.removeProperty("max-height"); m.style.removeProperty("top"); m.style.removeProperty("bottom"); }
-    });
-  }
-  function openCombo(combo) {
-    closeCombos(combo);
-    const menu = combo.querySelector(".combo-menu");
-    const box = combo.closest(".box");
-    const rect = combo.getBoundingClientRect();
-    const bounds = box ? box.getBoundingClientRect() : { top: 8, bottom: window.innerHeight - 8 };
-    const below = Math.max(0, bounds.bottom - rect.bottom - 10);
-    const above = Math.max(0, rect.top - bounds.top - 10);
-    const up = below < 160 && above > below;
-    combo.classList.toggle("is-up", up);
-    if (menu) {
-      menu.style.maxHeight = Math.max(96, Math.min(260, up ? above : below)) + "px";
-      menu.style.top = up ? "auto" : "calc(100% + 4px)";
-      menu.style.bottom = up ? "calc(100% + 4px)" : "auto";
-    }
-    combo.classList.add("is-open");
-    combo.setAttribute("aria-expanded", "true");
-  }
+  function comboValue(combo) { const ctl = RKCombo.get(combo); return ctl ? ctl.value : ""; }
+  function setComboValue(combo, value, notify) { ensureCombo(combo).setValue(value, !!notify); }
+  function fillCombo(combo, options) { ensureCombo(combo).setOptions(options || []); }
+  function closeCombos(except) { RKCombo.closeAll(except); }
   document.querySelector(".box").addEventListener("scroll", () => closeCombos(), { passive: true });
-  // the shared partials bring their own combos and wire them themselves -- claiming those here put two toggle handlers on one button, which opened then immediately closed the menu
-  document.querySelectorAll(".combo:not([data-self-wired])").forEach((combo) => {
-    combo.querySelector(".combo-button").addEventListener("click", (e) => {
-      e.stopPropagation();
-      combo.classList.contains("is-open") ? closeCombos() : openCombo(combo);
-    });
-    combo.addEventListener("click", (e) => {
-      const option = e.target.closest(".combo-option");
-      if (!option) return;
-      setComboValue(combo, option.dataset.value, true);
-      closeCombos();
-    });
-    combo.addEventListener("keydown", (e) => {
-      const options = comboOptions(combo);
-      if (!options.length) return;
-      const current = Math.max(0, options.findIndex((o) => o.value === comboValue(combo)));
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); combo.classList.contains("is-open") ? closeCombos() : openCombo(combo); }
-      else if (e.key === "Escape") { e.preventDefault(); closeCombos(); }
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const delta = e.key === "ArrowDown" ? 1 : -1;
-        setComboValue(combo, options[(current + delta + options.length) % options.length].value, true);
-      }
-      else if (e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        // a letter goes to the next option that starts with it, by its own name or the second name it carries
-        e.preventDefault();
-        const letter = e.key.toLowerCase();
-        for (let offset = 1; offset <= options.length; offset++) {
-          const next = options[(current + offset) % options.length];
-          if (![next.label, next.alias].some((name) => String(name || "").trim().toLowerCase().startsWith(letter))) continue;
-          setComboValue(combo, next.value, true);
-          const row = combo.querySelector(".combo-option.is-selected");
-          if (row && combo.classList.contains("is-open")) row.scrollIntoView({ block:"nearest" });
-          break;
-        }
-      }
-    });
-  });
-  document.addEventListener("click", () => closeCombos());
+  // the shared partials bring their own combos and wire them themselves -- only bind the wizard's own combos here
+  document.querySelectorAll(".combo:not([data-self-wired])").forEach((combo) => ensureCombo(combo));
   els.recordingPreset.addEventListener("combochange", () => { state.recordingPreset = comboValue(els.recordingPreset); });
   els.captureDisplay.addEventListener("combochange", () => { state.captureDisplay = comboValue(els.captureDisplay) || "primary"; });
   els.recordingBuffer.addEventListener("combochange", () => { state.recordingBuffer = comboValue(els.recordingBuffer) || "disk"; });

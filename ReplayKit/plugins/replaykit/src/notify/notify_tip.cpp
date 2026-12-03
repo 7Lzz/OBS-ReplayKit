@@ -212,13 +212,13 @@ void NotifyTip::PaintSettled(QPainter &p)
 
 	// mirrors #rk-tip in _tooltip.html: the ground is 88% opaque so the controls behind still read thru it, and it is laid down once over body and arrow together so the arrow joins the body without a seam
 	QColor tipFill = g_notifyTipBg;
-	tipFill.setAlphaF(0.88);
+	tipFill.setAlphaF(0.88f);
 	p.setPen(Qt::NoPen);
 	p.setBrush(tipFill);
 	p.drawPath(shape);
 	// the hairline of the css tip, the text colour at .16, drawn inside the edge so the size of the tip does not change: a stroke twice as wide as the line, cut to the shape
 	QColor edge = g_notifyTipFg;
-	edge.setAlphaF(0.16);
+	edge.setAlphaF(0.16f);
 	p.save();
 	p.setClipPath(shape);
 	QPen ring(edge, 2.0);

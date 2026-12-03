@@ -467,7 +467,10 @@ pub fn handle_window(r: &mut RouteRequest<'_>) -> Option<bool> {
                 .ok()
                 .and_then(|v| v.get("kind").and_then(Value::as_str).map(ToOwned::to_owned))
                 .unwrap_or_default();
-            if kind != "sharepreview-setup" && kind != "streamable-relogin" {
+            if !matches!(
+                kind.as_str(),
+                "sharepreview-setup" | "streamable-relogin" | "restart-obs"
+            ) {
                 response::send_json(
                     r.stream,
                     400,

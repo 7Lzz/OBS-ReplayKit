@@ -276,3 +276,195 @@ pub fn apply_preferences(
         _ => Ok(content.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    // serialize tests that toggle global CLEAN_REINSTALL
+    static CLEAN_LOCK: Mutex<()> = Mutex::new(());
+
+    fn sample_prefs() -> Preferences {
+        let mut recording_keybind = serde_json::Map::new();
+        recording_keybind.insert("key".into(), json!("OBS_KEY_F10"));
+        Preferences {
+            recording_preset: "balanced".into(),
+            replay_buffer_seconds: 90,
+            recording_path: r"C:\Clips\TestFolder".into(),
+            disable_obs_close_warning: true,
+            screenshare_capture_mode: "game_window".into(),
+            overlay_style: "bongo_cat".into(),
+            bongo_mode: "standard".into(),
+            recording_keybind,
+            ..Preferences::default()
+        }
+    }
+
+    #[test]
+    fn apply_basic_ini_sets_replay_buffer_paths_and_hotkeys() {
+        let prefs = sample_prefs();
+        let seed = "[General]\nName=Untitled\n[Video]\nBaseCX=1280\nBaseCY=720\n[AdvOut]\nRecRB=false\n";
+        let out = apply_basic_ini(seed, &prefs).expect("apply_basic_ini");
+
+        assert_eq!(obs_ini::get(&out, "AdvOut", "RecRB").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "AdvOut", "RecRBTime").as_deref(), Some("90"));
+        let rb_size: i32 = obs_ini::get(&out, "AdvOut", "RecRBSize")
+            .expect("RecRBSize")
+            .parse()
+            .expect("numeric RecRBSize");
+        assert!(rb_size >= 32, "expected scaled replay buffer size >= 32 MB, got {rb_size}");
+        assert_eq!(obs_ini::get(&out, "SimpleOutput", "FilePath").as_deref(), Some("C:/Clips/TestFolder"));
+        assert_eq!(obs_ini::get(&out, "AdvOut", "RecFilePath").as_deref(), Some("C:/Clips/TestFolder"));
+        assert_eq!(obs_ini::get(&out, "AdvOut", "FFFilePath").as_deref(), Some("C:/Clips/TestFolder"));
+        assert_eq!(obs_ini::get(&out, "Video", "ScaleType").as_deref(), Some("lanczos"));
+        assert!(obs_ini::get(&out, "AdvOut", "RecEncoder").is_some_and(|v| !v.is_empty()));
+        assert!(obs_ini::get(&out, "Hotkeys", "OBSBasic.SaveReplayBuffer").is_some());
+        assert!(obs_ini::get(&out, "Hotkeys", "OBSBasic.StartRecording").is_some());
+    }
+
+    #[test]
+    fn apply_user_ini_preserves_live_docks_and_window_keys_and_deduplicates_managed_dock() {
+        let _guard = CLEAN_LOCK.lock().unwrap();
+        set_clean_reinstall(false);
+        let prefs = sample_prefs();
+        let bundled = concat!(
+            "[Appearance]\nTheme=com.obsproject.obs-studio.System\n",
+            "[BasicWindow]\n",
+            "ShowListboxToolbars=false\n",
+            "ShowStatusBar=false\n",
+            "DockState=BUNDLED_DOCK\n",
+            "geometry=BUNDLED_GEO\n",
+            "SysTrayWhenStarted=false\n",
+            "ExtraBrowserDocks=[{\"title\":\"Custom Controls\",\"url\":\"http://127.0.0.1:8767/controls_app.html\"}]\n",
+            "[General]\nConfirmOnExit=true\n",
+        );
+        let live = concat!(
+            "[Appearance]\nTheme=UserCustomTheme\n",
+            "[BasicWindow]\n",
+            "ShowListboxToolbars=true\n",
+            "ShowStatusBar=true\n",
+            "DockState=LIVE_DOCK\n",
+            "geometry=LIVE_GEO\n",
+            "SysTrayWhenStarted=true\n",
+            "ExtraBrowserDocks=[{\"title\":\"Chat\",\"url\":\"https://example.com/chat\"},{\"title\":\"OBS ReplayKit\",\"url\":\"file:///C:/old/obs-replaykit/obs-custom-dock/controls.html\"}]\n",
+        );
+
+        let out = apply_user_ini_with_live(bundled, &prefs, Some(live)).expect("apply_user_ini");
+        assert_eq!(obs_ini::get(&out, "Appearance", "Theme").as_deref(), Some("UserCustomTheme"));
+        assert_eq!(obs_ini::get(&out, "BasicWindow", "ShowListboxToolbars").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "BasicWindow", "ShowStatusBar").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "BasicWindow", "DockState").as_deref(), Some("LIVE_DOCK"));
+        assert_eq!(obs_ini::get(&out, "BasicWindow", "geometry").as_deref(), Some("LIVE_GEO"));
+        assert_eq!(obs_ini::get(&out, "BasicWindow", "SysTrayWhenStarted").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "General", "ConfirmOnExit").as_deref(), Some("false"));
+
+        let docks_raw = obs_ini::get(&out, "BasicWindow", "ExtraBrowserDocks")
+            .expect("ExtraBrowserDocks")
+            .replace("\\\\", "\\");
+        let docks: Vec<Value> = serde_json::from_str(&docks_raw).expect("valid docks JSON");
+        assert_eq!(docks.len(), 2, "expected user dock + single canonical ReplayKit dock: {docks:?}");
+        assert!(docks.iter().any(|d| d["title"] == "Chat"));
+        let managed: Vec<_> = docks.iter().filter(|d| is_obs_replaykit_dock(d)).collect();
+        assert_eq!(managed.len(), 1);
+        assert_eq!(managed[0]["uuid"], CONTROLS_DOCK_UUID);
+
+        // clean reinstall resets toolbars & status bar to bundled values while keeping DockState
+        set_clean_reinstall(true);
+        let clean_out = apply_user_ini_with_live(bundled, &prefs, Some(live)).expect("clean apply_user_ini");
+        set_clean_reinstall(false);
+        assert_eq!(obs_ini::get(&clean_out, "BasicWindow", "ShowListboxToolbars").as_deref(), Some("false"));
+        assert_eq!(obs_ini::get(&clean_out, "BasicWindow", "ShowStatusBar").as_deref(), Some("false"));
+        assert_eq!(obs_ini::get(&clean_out, "BasicWindow", "DockState").as_deref(), Some("LIVE_DOCK"));
+    }
+
+    #[test]
+    fn apply_global_ini_preserves_existing_and_enforces_required_flags() {
+        let prefs = sample_prefs();
+        let bundled = "[General]\nBrowserHWAccel=false\n";
+        let existing = "[General]\nInstallGUID=abc-123\nBrowserHWAccel=false\n[Audio]\nDisableAudioDucking=false\n";
+        let out = apply_global_ini_with_existing(bundled, &prefs, Some(existing));
+        assert_eq!(obs_ini::get(&out, "General", "InstallGUID").as_deref(), Some("abc-123"));
+        assert_eq!(obs_ini::get(&out, "General", "BrowserHWAccel").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "Audio", "DisableAudioDucking").as_deref(), Some("true"));
+        assert_eq!(obs_ini::get(&out, "General", "ConfirmOnExit").as_deref(), Some("false"));
+    }
+
+    #[test]
+    fn apply_scenes_json_sets_capture_visibility_injects_window_capture_and_retires_lua_script() {
+        let prefs = sample_prefs();
+        let scene_json = json!({
+            "current_scene": "Scene",
+            "modules": {
+                "scripts-tool": [
+                    {
+                        "path": "C:/Users/Test/AppData/Roaming/obs-studio/obs-replayKit/scripts/replaykit.lua",
+                        "settings": { "hotkey": [{ "key": "OBS_KEY_F9" }] }
+                    },
+                    {
+                        "path": "C:/other/user-script.lua",
+                        "settings": {}
+                    }
+                ]
+            },
+            "sources": [
+                {
+                    "id": "monitor_capture",
+                    "name": OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME,
+                    "uuid": "disp-uuid",
+                    "settings": {}
+                },
+                {
+                    "id": "game_capture",
+                    "name": OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME,
+                    "uuid": "game-uuid",
+                    "settings": {}
+                },
+                {
+                    "id": "scene",
+                    "name": "Scene",
+                    "settings": {
+                        "id_counter": 2,
+                        "items": [
+                            { "id": 1, "name": OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME, "source_uuid": "disp-uuid", "visible": true },
+                            { "id": 2, "name": OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME, "source_uuid": "game-uuid", "visible": true }
+                        ]
+                    }
+                }
+            ],
+            "groups": []
+        });
+
+        let out_str = apply_scenes_json(&scene_json.to_string(), &prefs, false).expect("apply_scenes_json");
+        let parsed: Value = serde_json::from_str(&out_str).expect("valid output JSON");
+
+        // legacy replaykit.lua retired and its hotkey migrated; user script kept
+        let scripts = parsed["modules"]["scripts-tool"].as_array().expect("scripts-tool");
+        assert_eq!(scripts.len(), 1);
+        assert!(scripts[0]["path"].as_str().unwrap().contains("user-script.lua"));
+        assert_eq!(
+            parsed["modules"][OVERLAY_SCENE_SCENE_MODULE_KEY][OVERLAY_SCENE_UPLOAD_HOTKEY_KEY][0]["key"],
+            "OBS_KEY_F9"
+        );
+
+        // capture visibility matches game_window mode and Window Capture was injected
+        let scene = parsed["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "scene")
+            .expect("scene source");
+        let items = scene["settings"]["items"].as_array().expect("items");
+        let vis = |name: &str| {
+            items
+                .iter()
+                .find(|i| i["name"] == name)
+                .and_then(|i| i["visible"].as_bool())
+        };
+        assert_eq!(vis(OVERLAY_SCENE_DISPLAY_CAPTURE_SOURCE_NAME), Some(false));
+        assert_eq!(vis(OVERLAY_SCENE_WINDOW_CAPTURE_SOURCE_NAME), Some(true));
+        assert_eq!(vis(OVERLAY_SCENE_GAME_CAPTURE_SOURCE_NAME), Some(false));
+        assert_eq!(vis(OVERLAY_SCENE_BONGO_SOURCE_NAME), Some(true));
+    }
+}

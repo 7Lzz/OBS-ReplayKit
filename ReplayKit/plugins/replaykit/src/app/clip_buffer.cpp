@@ -570,7 +570,7 @@ bool BuildEncoders(config_t *config)
 	const std::string rescale = ProfileString(config, "AdvOut", "RecRescaleRes");
 	const int filter = (int)config_get_int(config, "AdvOut", "RecRescaleFilter");
 	unsigned int cx = 0, cy = 0;
-	if (!useStream && filter != OBS_SCALE_DISABLE && sscanf(rescale.c_str(), "%ux%u", &cx, &cy) == 2 && cx >= 16 && cy >= 16) {
+	if (!useStream && filter != OBS_SCALE_DISABLE && sscanf_s(rescale.c_str(), "%ux%u", &cx, &cy) == 2 && cx >= 16 && cy >= 16) {
 		obs_encoder_set_scaled_size(g_video, cx, cy);
 		obs_encoder_set_gpu_scale_type(g_video, (enum obs_scale_type)filter);
 	}

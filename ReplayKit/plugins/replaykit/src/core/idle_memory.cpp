@@ -75,15 +75,15 @@ Memory ReadMemory()
 DWORD HelperProcessId(DWORD &error)
 {
 	ULONG size = 0;
-	DWORD result = GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
-	if (result != ERROR_INSUFFICIENT_BUFFER) {
-		error = result;
+	DWORD status = GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+	if (status != ERROR_INSUFFICIENT_BUFFER) {
+		error = status;
 		return 0;
 	}
 	std::vector<BYTE> buffer(size);
-	result = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
-	if (result != NO_ERROR) {
-		error = result;
+	status = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+	if (status != NO_ERROR) {
+		error = status;
 		return 0;
 	}
 	const auto *table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(buffer.data());
@@ -137,69 +137,69 @@ bool ChildExecutable(const std::wstring &ownPath, const wchar_t *childPath)
 
 ChildResult TrimChildProcesses(unsigned current, bool requireUserIdle = false, DWORD lastInputTick = 0)
 {
-	ChildResult result;
+	ChildResult summary;
 	DWORD error = 0;
 	const DWORD helper = HelperProcessId(error);
 	if (!helper) {
-		result.error = error;
-		return result;
+		summary.error = error;
+		return summary;
 	}
 
 	std::vector<wchar_t> ownPath(32768);
 	DWORD ownPathSize = static_cast<DWORD>(ownPath.size());
 	if (!QueryFullProcessImageNameW(GetCurrentProcess(), 0, ownPath.data(), &ownPathSize)) {
-		result.error = GetLastError();
-		return result;
+		summary.error = GetLastError();
+		return summary;
 	}
 	const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
 	if (snapshot == INVALID_HANDLE_VALUE) {
-		result.error = GetLastError();
-		return result;
+		summary.error = GetLastError();
+		return summary;
 	}
 	PROCESSENTRY32W process{};
 	process.dwSize = sizeof(process);
 	if (!Process32FirstW(snapshot, &process)) {
-		result.error = GetLastError();
+		summary.error = GetLastError();
 		CloseHandle(snapshot);
-		return result;
+		return summary;
 	}
 	do {
 		if (stopping.load() || generation.load() != current || (requireUserIdle && !UserStillIdle(lastInputTick))) {
-			result.cancelled = true;
+			summary.cancelled = true;
 			break;
 		}
 		if (process.th32ParentProcessID == GetCurrentProcessId() && process.th32ProcessID != helper) {
 			HANDLE child = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, FALSE, process.th32ProcessID);
 			if (!child) {
-				++result.failures;
-				result.error = GetLastError();
+				++summary.failures;
+				summary.error = GetLastError();
 			} else {
 				std::vector<wchar_t> childPath(32768);
 				DWORD childPathSize = static_cast<DWORD>(childPath.size());
 				const bool eligible = QueryFullProcessImageNameW(child, 0, childPath.data(), &childPathSize) &&
 						      ChildExecutable(ownPath.data(), childPath.data());
 				if (eligible) {
-					++result.processes;
+					++summary.processes;
 					PROCESS_MEMORY_COUNTERS_EX counters{};
 					counters.cb = sizeof(counters);
 					if (!GetProcessMemoryInfo(child, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof(counters))) {
-						++result.failures;
-						result.error = GetLastError();
+						++summary.failures;
+						summary.error = GetLastError();
 					} else {
-						AddMemory(result.before, counters);
+						AddMemory(summary.before, counters);
 						if (EmptyWorkingSet(child))
-							++result.trimmed;
+							++summary.trimmed;
 						else {
-							++result.failures;
-							result.error = GetLastError();
+							++summary.failures;
+							summary.error = GetLastError();
 						}
 						counters = {};
 						counters.cb = sizeof(counters);
 						if (GetProcessMemoryInfo(child, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters), sizeof(counters)))
-							AddMemory(result.after, counters);
+							AddMemory(summary.after, counters);
 						else {
-							++result.failures;
-							result.error = GetLastError();
+							++summary.failures;
+							summary.error = GetLastError();
 						}
 					}
 				}
@@ -209,7 +209,7 @@ ChildResult TrimChildProcesses(unsigned current, bool requireUserIdle = false, D
 		process.dwSize = sizeof(process);
 	} while (Process32NextW(snapshot, &process));
 	CloseHandle(snapshot);
-	return result;
+	return summary;
 }
 
 bool Hidden(QWidget *window)

@@ -92,16 +92,6 @@ pub(super) fn merge_extra_browser_docks_value(existing: &str) -> String {
         .replace('\\', "\\\\")
 }
 
-// raw value from the live user.ini, or None.
-pub(super) fn read_live_user_ini_value(key: &str, section: &str) -> Option<String> {
-    let live_path = config::obs_config().join("user.ini");
-    if !live_path.is_file() {
-        return None;
-    }
-    let live_text = fs::read_to_string(&live_path).ok()?;
-    obs_ini::get(&live_text, section, key)
-}
-
 // basicwindow toggles that only ever take the bundled seed on a genuine fresh install (no live user.ini yet) -- a later run of this (an update, a repair, re-running setup) leaves whatever the user has now alone, same idea as ExtraBrowserDocks below; covers the View menu Toolbars + Status Bar checkboxes, off by default for a cleaner first look, and a user who turns either back on keeps that. DockState and geometry belong here too: the bundle carries the dock layout and window position of the machine it was made on, and the plugin folds the scenes, sources and mixer panels away only once per layout (layoutDocksApplied in window_state.ini), so a bundled DockState put back over a live one left those panels showing under the clean shell. SysTrayWhenStarted is here too since replaykit mirrors it as the start minimized setting, so an update must not put the bundled value back over the one the user chose
 pub(super) const FRESH_INSTALL_ONLY_BASIC_WINDOW_KEYS: &[&str] = &[
     "ShowListboxToolbars",
@@ -113,16 +103,33 @@ pub(super) const FRESH_INSTALL_ONLY_BASIC_WINDOW_KEYS: &[&str] = &[
 
 // write one canonical custom controls dock entry and reset stale dock layout state.
 pub fn apply_user_ini(text: &str, prefs: &Preferences) -> Result<String, SetupError> {
+    let live_path = config::obs_config().join("user.ini");
+    let live_text = if live_path.is_file() {
+        fs::read_to_string(&live_path).ok()
+    } else {
+        None
+    };
+    apply_user_ini_with_live(text, prefs, live_text.as_deref())
+}
+
+pub(crate) fn apply_user_ini_with_live(
+    text: &str,
+    prefs: &Preferences,
+    live_text: Option<&str>,
+) -> Result<String, SetupError> {
+    let live_get = |section: &str, key: &str| -> Option<String> {
+        live_text.and_then(|raw| obs_ini::get(raw, section, key))
+    };
     let mut text = text.to_string();
     let clean = clean_reinstall();
     if !clean
-        && let Some(theme) = read_live_user_ini_value("Theme", "Appearance")
+        && let Some(theme) = live_get("Appearance", "Theme")
     {
         text = obs_ini::set(&text, "Appearance", "Theme", &theme);
     }
     if let Some(mut seed) = obs_ini::get(&text, "BasicWindow", "ExtraBrowserDocks") {
         // fold the live ini into the bundle seed so user-added docks are preserved.
-        let live_value = read_live_user_ini_value("ExtraBrowserDocks", "BasicWindow").unwrap_or_default();
+        let live_value = live_get("BasicWindow", "ExtraBrowserDocks").unwrap_or_default();
         if !live_value.is_empty() && live_value != seed {
             seed = combine_extra_browser_docks(&seed, &live_value);
         }
@@ -144,7 +151,7 @@ pub fn apply_user_ini(text: &str, prefs: &Preferences) -> Result<String, SetupEr
         if clean && (key == "ShowListboxToolbars" || key == "ShowStatusBar") {
             continue;
         }
-        if let Some(live) = read_live_user_ini_value(key, "BasicWindow") {
+        if let Some(live) = live_get("BasicWindow", key) {
             text = obs_ini::set(&text, "BasicWindow", key, &live);
         }
     }
@@ -212,16 +219,24 @@ pub(super) fn confirm_on_exit_value(prefs: &Preferences) -> &'static str {
 // merge the bundled global.ini into the users existing file -- preserves installguid, [crashhandler], [locations], input-overlay plugin settings; force-sets browserhwaccel + disableaudioducking.
 pub fn apply_global_ini(text: &str, prefs: &Preferences) -> Result<String, SetupError> {
     let existing_path = config::obs_config().join("global.ini");
-    let mut base = if existing_path.is_file() {
-        config::read_text_file_flexible(&existing_path)?
+    let existing = if existing_path.is_file() {
+        Some(config::read_text_file_flexible(&existing_path)?)
     } else {
-        text.to_string() // fresh install -- start from the bundled defaults.
+        None
     };
+    Ok(apply_global_ini_with_existing(text, prefs, existing.as_deref()))
+}
+
+pub(crate) fn apply_global_ini_with_existing(
+    text: &str,
+    prefs: &Preferences,
+    existing: Option<&str>,
+) -> String {
+    let mut base = existing.unwrap_or(text).to_string();
     for &(section, key, value) in ENFORCED_GLOBAL_INI {
         base = obs_ini::set(&base, section, key, value);
     }
-    base = obs_ini::set(&base, "General", "ConfirmOnExit", confirm_on_exit_value(prefs));
-    Ok(base)
+    obs_ini::set(&base, "General", "ConfirmOnExit", confirm_on_exit_value(prefs))
 }
 
 // scenes json editing

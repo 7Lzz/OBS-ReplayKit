@@ -177,23 +177,31 @@
   function planLabel(plan) { return plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : RK_M("account.freePlan"); }
 
   function render(busyText) {
+    if (busyText !== undefined) flow.busyText = busyText;
+    const activeBusy = flow.active ? (flow.busyText || RK_M("common.openingStreamable")) : "";
     const on = auth.signedIn;
     els.avatar.className = "av " + (on ? "on" : "anon") + (picture.version ? " pic" : "");
     if (picture.version) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.src = HELPER + "/profile-picture?v=" + encodeURIComponent(picture.version);
-      els.avatar.replaceChildren(img);
+      const existing = els.avatar.querySelector("img");
+      if (!existing || existing.dataset.version !== picture.version) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.dataset.version = picture.version;
+        img.src = HELPER + "/profile-picture?v=" + encodeURIComponent(picture.version);
+        els.avatar.replaceChildren(img);
+        if (EDIT_SVG) els.avatar.insertAdjacentHTML("beforeend", '<span class="av-edit" aria-hidden="true">' + EDIT_SVG + "</span>");
+      }
       els.avatar.style.background = "";
     } else if (on) {
       const hue = hueOf(auth.name);
       els.avatar.textContent = initialOf(auth.name);
       els.avatar.style.background = "linear-gradient(135deg, hsl(" + hue + " 54% 50%), hsl(" + hue + " 52% 36%))";
+      if (EDIT_SVG) els.avatar.insertAdjacentHTML("beforeend", '<span class="av-edit" aria-hidden="true">' + EDIT_SVG + "</span>");
     } else {
       els.avatar.innerHTML = ANON_SVG;
       els.avatar.style.background = "";
+      if (EDIT_SVG) els.avatar.insertAdjacentHTML("beforeend", '<span class="av-edit" aria-hidden="true">' + EDIT_SVG + "</span>");
     }
-    if (EDIT_SVG) els.avatar.insertAdjacentHTML("beforeend", '<span class="av-edit" aria-hidden="true">' + EDIT_SVG + "</span>");
     els.avatar.disabled = picture.picking;
     els.changePicture.disabled = picture.picking;
     els.removePicture.disabled = picture.picking;
@@ -205,9 +213,9 @@
     els.note.innerHTML = on
       ? RK_MH("account.uploadsGoToYourStreamableAccount", { days: auth.retentionDays })
       : RK_MH("account.clipsYouShareUploadWithoutAn", { days: auth.retentionDays });
-    const working = !!busyText;
+    const working = !!activeBusy;
     els.busy.hidden = !working;
-    if (working) els.busyText.textContent = busyText;
+    if (working) els.busyText.textContent = activeBusy;
     els.note.hidden = working;
     const error = picture.error || signInError || signOutError;
     els.note.classList.toggle("is-error", !!error);
@@ -249,43 +257,56 @@
   }
 
   function stopFlow() {
-    clearInterval(flow.poll);
+    clearTimeout(flow.poll);
     clearTimeout(flow.timeout);
     flow.poll = 0;
     flow.timeout = 0;
+    flow.gen = (flow.gen || 0) + 1;
+    flow.busyText = "";
     if (!flow.active) return;
     flow.active = false;
     // any sign-in window still open (ours or one streamable spawned) is closed from the helper side, which js cannot do across origins
     fetch(HELPER + "/close-signin-windows", { method:"POST", cache:"no-store" }).catch(() => {});
-    render();
+    render("");
   }
 
-  // one poller drives the whole flow: the first call opens the window and every later one only reads its state, so a status read can never race ahead of the open and be mistaken for a window closed without signing in
+  // one sequenced poller drives the whole flow: the first call opens the window and subsequent polls only run after the prior request finishes, so a status read can never race ahead of the open
   function startSignIn() {
     if (flow.active) return;
     signInError = "";
     flow.active = true;
+    const myGen = (flow.gen = (flow.gen || 0) + 1);
     let sawWindow = false;
     render(RK_M("common.openingStreamable"));
     async function poll(first) {
-      if (!flow.active) return;
+      if (!flow.active || flow.gen !== myGen) return;
       let res, data;
       try {
         res = await fetch(HELPER + "/import-session?source=owned" + (first ? "&start=1" : ""), { method:"POST", cache:"no-store" });
         data = await res.json().catch(() => ({}));
-      } catch (_) { return; }
-      if (!flow.active) return;
-      if (!res.ok) {
-        if (data.message) { signInError = data.message; stopFlow(); }
+      } catch (_) {
+        if (flow.active && flow.gen === myGen) flow.poll = setTimeout(() => poll(false), LOGIN_POLL_MS);
         return;
       }
-      if (data.signedIn) { apply(data); stopFlow(); render(); return; }
-      if (data.pending === true) { sawWindow = true; render(RK_M("common.signInInTheStreamableWindow")); return; }
-      if (sawWindow) { stopFlow(); return; }
-      render(RK_M("common.openingStreamable"));
+      if (!flow.active || flow.gen !== myGen) return;
+      if (!res.ok) {
+        signInError = data.message || ("HTTP " + res.status);
+        stopFlow();
+        return;
+      }
+      if (data.signedIn) { apply(data); stopFlow(); return; }
+      if (data.pending === true) {
+        sawWindow = true;
+        render(RK_M("common.signInInTheStreamableWindow"));
+      } else if (sawWindow) {
+        stopFlow();
+        return;
+      } else {
+        render(RK_M("common.openingStreamable"));
+      }
+      if (flow.active && flow.gen === myGen) flow.poll = setTimeout(() => poll(false), LOGIN_POLL_MS);
     }
     poll(true);
-    flow.poll = setInterval(() => poll(false), LOGIN_POLL_MS);
     flow.timeout = setTimeout(stopFlow, LOGIN_TIMEOUT_MS);
   }
 

@@ -655,14 +655,21 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
       .forEach((b) => b.classList.toggle("is-disconnected", !yes));
   }
 
-  function flashButton(btn, text, cls, ms, fallbackText) {
+  function flashButton(btn, text, cls, ms, onDone) {
+    if (btn._flashTimer) clearTimeout(btn._flashTimer);
+    btn._flashing = true;
     btn.textContent = text;
     btn.classList.remove("is-flash-success", "is-flash-error");
     if (cls) btn.classList.add(cls);
-    setTimeout(() => {
+    btn._flashTimer = setTimeout(() => {
+      btn._flashTimer = 0;
+      btn._flashing = false;
       btn.classList.remove("is-flash-success", "is-flash-error");
-      btn.textContent = fallbackText;
-      btn.disabled = false;
+      if (typeof onDone === "function") onDone();
+      else {
+        btn.textContent = onDone;
+        btn.disabled = false;
+      }
     }, ms);
   }
 
@@ -696,10 +703,12 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
   function renderSharePreview(enabled, available) {
     sharePreviewAvailable = available !== false;
     sharePreviewEnabled = sharePreviewAvailable && !!enabled;
-    modeBtn.classList.toggle("projector-mode", sharePreviewEnabled);
-    // not set up -> greyed out but still clickable (the click opens the setup prompt)
-    modeBtn.classList.toggle("is-muted", !sharePreviewAvailable);
-    modeBtn.textContent = sharePreviewLabel(sharePreviewEnabled, sharePreviewAvailable);
+    if (!sharePreviewActionInFlight) {
+      modeBtn.classList.toggle("projector-mode", sharePreviewEnabled);
+      // not set up -> greyed out but still clickable (the click opens the setup prompt)
+      modeBtn.classList.toggle("is-muted", !sharePreviewAvailable);
+      if (!modeBtn._flashing) modeBtn.textContent = sharePreviewLabel(sharePreviewEnabled, sharePreviewAvailable);
+    }
     modeBtn.disabled = sharePreviewActionInFlight;
     modeBtn.title = !sharePreviewAvailable
       ? RK_M("controls.setUpDiscordScreenshareSoDiscord")
@@ -714,7 +723,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
 
   // start / Stop Clipping = OBS replay buffer. save-clip is only useful while it is running.
   function renderClipState() {
-    if (!clipActionInFlight) clipToggleBtn.textContent = replayBufferActive ? RK_M("common.stopClipping") : RK_M("common.startClipping");
+    if (!clipActionInFlight && !clipToggleBtn._flashing) clipToggleBtn.textContent = replayBufferActive ? RK_M("common.stopClipping") : RK_M("common.startClipping");
     clipToggleBtn.classList.toggle("is-on", replayBufferActive && !clipActionInFlight);
     clipToggleBtn.title = replayBufferActive
       ? RK_M("controls.stopTheReplayBufferYouWill")
@@ -724,7 +733,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
   }
 
   function renderRecordState() {
-    if (!recordActionInFlight) recordBtn.textContent = recordActive ? RK_M("common.stopRecording2") : RK_M("common.startRecording2");
+    if (!recordActionInFlight && !recordBtn._flashing) recordBtn.textContent = recordActive ? RK_M("common.stopRecording2") : RK_M("common.startRecording2");
     recordBtn.classList.toggle("is-recording", recordActive && !recordActionInFlight);
   }
 
@@ -733,9 +742,9 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
     try {
       const s = await helperJson("controls-state?t=" + Date.now());
       setConnected(true);
-      renderSharePreview(!!s.sharePreviewEnabled, s.sharePreviewAvailable !== false);
-      if (typeof s.replayBufferActive === "boolean") { replayBufferActive = s.replayBufferActive; renderClipState(); }
-      if (typeof s.recordActive === "boolean") { recordActive = s.recordActive; renderRecordState(); }
+      if (!sharePreviewActionInFlight) renderSharePreview(!!s.sharePreviewEnabled, s.sharePreviewAvailable !== false);
+      if (typeof s.replayBufferActive === "boolean" && !clipActionInFlight) { replayBufferActive = s.replayBufferActive; renderClipState(); }
+      if (typeof s.recordActive === "boolean" && !recordActionInFlight) { recordActive = s.recordActive; renderRecordState(); }
     } catch {
       setConnected(false);
     }
@@ -901,8 +910,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
       const r = await helperJson("obs/replay-buffer", { method: "POST" });
       if (typeof r.active === "boolean") replayBufferActive = r.active;
     } catch (e) {
-      flashButton(clipToggleBtn, RK_M("controls.failedError", { error: e.message || e }).slice(0, 40), "is-flash-error", 2500,
-                  replayBufferActive ? RK_M("common.stopClipping") : RK_M("common.startClipping"));
+      flashButton(clipToggleBtn, RK_M("controls.failedError", { error: e.message || e }).slice(0, 40), "is-flash-error", 2500, renderClipState);
     } finally {
       clipActionInFlight = false;
       clipToggleBtn.classList.remove("is-busy");
@@ -919,8 +927,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
       const r = await helperJson("obs/record", { method: "POST" });
       if (typeof r.active === "boolean") recordActive = r.active;
     } catch (e) {
-      flashButton(recordBtn, RK_M("controls.failedError", { error: e.message || e }).slice(0, 40), "is-flash-error", 2500,
-                  recordActive ? RK_M("common.stopRecording2") : RK_M("common.startRecording2"));
+      flashButton(recordBtn, RK_M("controls.failedError", { error: e.message || e }).slice(0, 40), "is-flash-error", 2500, renderRecordState);
     } finally {
       recordActionInFlight = false;
       recordBtn.classList.remove("is-busy");
@@ -934,7 +941,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
     try {
       await rkNativeConfirm("sharepreview-setup");
     } catch (e) {
-      flashButton(modeBtn, RK_M("controls.setupFailedError", { error: e.message || e }).slice(0, 42), "is-flash-error", 3000, RK_M("controls.enableSharePreview"));
+      flashButton(modeBtn, RK_M("controls.setupFailedError", { error: e.message || e }).slice(0, 42), "is-flash-error", 3000, () => renderSharePreview(sharePreviewEnabled, sharePreviewAvailable));
     }
   }
 
@@ -954,15 +961,17 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
       });
       const enabled = !!(result && result.enabled);
       const available = !(result && result.available === false);
+      sharePreviewActionInFlight = false;
       renderSharePreview(enabled, available);
       const warnings = Array.isArray(result && result.warnings) ? result.warnings : [];
       flashButton(modeBtn, !available ? RK_M("controls.previewDisabled") : warnings.length ? RK_M("controls.previewWarning") : (enabled ? RK_M("controls.previewEnabled") : RK_M("controls.previewDisabled")),
                   warnings.length ? "is-flash-error" : "is-flash-success",
                   warnings.length ? 3000 : 1400,
-                  sharePreviewLabel(enabled, available));
+                  () => renderSharePreview(sharePreviewEnabled, sharePreviewAvailable));
     } catch (e) {
+      sharePreviewActionInFlight = false;
       flashButton(modeBtn, RK_M("controls.previewFailedError", { error: e.message || e }).slice(0, 42),
-                  "is-flash-error", 3000, sharePreviewLabel(sharePreviewEnabled, sharePreviewAvailable));
+                  "is-flash-error", 3000, () => renderSharePreview(sharePreviewEnabled, sharePreviewAvailable));
     } finally {
       modeBtn.classList.remove("is-busy");
       sharePreviewActionInFlight = false;
@@ -1071,14 +1080,16 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
       renderAuth();
     }
   }
+  let loginFlowGen = 0;
   function clearLoginTimers() {
-    if (importPollTimer)   { clearInterval(importPollTimer);   importPollTimer = null; }
+    if (importPollTimer)   { clearTimeout(importPollTimer);    importPollTimer = null; }
     if (popupCloseTimer)   { clearInterval(popupCloseTimer);   popupCloseTimer = null; }
     if (loginTimeoutTimer) { clearTimeout(loginTimeoutTimer);  loginTimeoutTimer = null; }
   }
   function cleanupLoginFlow() {
     clearLoginTimers();
     loginFlowActive = false;
+    ++loginFlowGen;
     setSigningIn(false);
     // tier 1: try window.close() from js. cef refuses this for cross-origin popups so it usually does nothing, but its free.
     if (loginPopup && !loginPopup.closed) {
@@ -1111,29 +1122,48 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
     let sawWindowOpen = false;
     setSigningIn(true, RK_M("common.openingStreamable2"));
 
+    const myGen = ++loginFlowGen;
     async function pollStatus(isStartCall) {
-      if (!loginFlowActive) return;
+      if (!loginFlowActive || myGen !== loginFlowGen) return;
       let res, data;
       try {
         res = await fetch(HELPER_HTTP_URL + "import-session?source=owned" + (isStartCall ? "&start=1" : ""), {
           method: "POST", cache: "no-store",
         });
         data = await res.json().catch(() => ({}));
-      } catch { return; } // helper unreachable this tick -- leave the label as-is rather than flipping it off a transient blip
-      if (!loginFlowActive || !res.ok) return; // cleanup may have already fired while this request was in flight
+      } catch {
+        // helper unreachable this tick -- keep retrying on the sequenced timer
+        if (loginFlowActive && myGen === loginFlowGen) {
+          importPollTimer = setTimeout(() => pollStatus(false), LOGIN_IMPORT_POLL_MS);
+        }
+        return;
+      }
+      if (!loginFlowActive || myGen !== loginFlowGen) return;
+      if (!res.ok) {
+        cleanupLoginFlow();
+        return;
+      }
       if (data.signedIn) {
         applyAuthData(data);
         setSigningIn(true, RK_M("controls.signedInCleaningUp"));
         cleanupLoginFlow();
         return;
       }
-      if (data.pending === true) { sawWindowOpen = true; setSigningIn(true, RK_M("controls.signInInTheStreamableWindow")); return; }
-      if (sawWindowOpen) { cleanupLoginFlow(); return; } // really did close without finishing
-      setSigningIn(true, RK_M("common.openingStreamable2")); // pending:false before weve ever seen it open -- still starting up
+      if (data.pending === true) {
+        sawWindowOpen = true;
+        setSigningIn(true, RK_M("controls.signInInTheStreamableWindow"));
+      } else if (sawWindowOpen) {
+        cleanupLoginFlow();
+        return;
+      } else {
+        setSigningIn(true, RK_M("common.openingStreamable2"));
+      }
+      if (loginFlowActive && myGen === loginFlowGen) {
+        importPollTimer = setTimeout(() => pollStatus(false), LOGIN_IMPORT_POLL_MS);
+      }
     }
 
-    pollStatus(true); // opens the window (or focuses the existing one) and seeds status in the same call
-    importPollTimer = setInterval(() => pollStatus(false), LOGIN_IMPORT_POLL_MS);
+    pollStatus(true); // opens the window (or focuses the existing one) and only schedules subsequent polls once start=1 resolves
 
     // hard timeout: leave the user a usable sign-in button if the window was closed.
     loginTimeoutTimer = setTimeout(() => {

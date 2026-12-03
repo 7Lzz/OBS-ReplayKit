@@ -858,7 +858,7 @@
       if (cmp.phase === "pick") loadCandidates();
     });
     clearInterval(pollTimer);
-    pollTimer = setInterval(() => { if (shown && !busy) refresh(false); }, 5000);
+    pollTimer = setInterval(() => { if (shown && !busy && !(window.RKEvents && window.RKEvents.connected())) refresh(false); }, 5000);
   };
   window.__replaykitHideStorage = function () {
     shown = false;
@@ -871,7 +871,7 @@
   // the window is activated when it opens; if the call above never got through, this still wakes the polling and reads the numbers again
   window.addEventListener("focus", () => {
     shown = true;
-    if (!pollTimer) pollTimer = setInterval(() => { if (shown && !busy) refresh(false); }, 5000);
+    if (!pollTimer) pollTimer = setInterval(() => { if (shown && !busy && !(window.RKEvents && window.RKEvents.connected())) refresh(false); }, 5000);
     refresh(false);
     if (!cmp.timer) pollCompress();
   });

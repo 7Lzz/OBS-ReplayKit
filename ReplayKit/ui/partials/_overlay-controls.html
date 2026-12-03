@@ -107,10 +107,6 @@
     if (sliders[k] || colors[k]) resets[k] = b;
   });
 
-  function escHtml(s) {
-    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-
   function clamp(v, lo, hi, dflt) { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : dflt; }
   function normHex(v, dflt) { v = String(v || "").trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(v) ? v : dflt; }
   function fire() { host.onChange(); }
@@ -128,37 +124,16 @@
   // a self-wired combo over one of the lists above; picked runs after the new value is in st
   function wireCombo(id, key, options, fallback, picked) {
     var combo = document.getElementById(id);
-    var label = combo.querySelector(".combo-label"), menu = combo.querySelector(".combo-menu");
-    function close() { combo.classList.remove("is-open"); combo.setAttribute("aria-expanded", "false"); }
-    combo.querySelector(".combo-button").addEventListener("click", function (e) {
-      e.stopPropagation();
-      var open = !combo.classList.contains("is-open");
-      // the host page owns other combos and cannot see this click (stopPropagation keeps our own document listener from closing us), so shut them here to keep one menu open at a time
-      if (open) document.querySelectorAll(".combo.is-open").forEach(function (c) {
-        if (c === combo) return;
-        c.classList.remove("is-open");
-        c.setAttribute("aria-expanded", "false");
-      });
-      combo.classList.toggle("is-open", open);
-      combo.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-    menu.addEventListener("click", function (e) {
-      var o = e.target.closest(".combo-option");
-      if (!o) return;
-      st[key] = o.dataset.v;
-      renderCombos(); close();
+    var ctl = RKCombo.bind(combo, function (value) {
+      st[key] = value;
+      renderCombos();
       host.set(key, st[key]);
       picked();
     });
-    document.addEventListener("click", close);
     return function render() {
+      ctl.setOptions(options);
       var cur = options.find(function (o) { return o.value === st[key]; }) || options[fallback] || options[0];
-      if (!cur) { label.textContent = ""; menu.innerHTML = ""; return; }
-      label.textContent = cur.label;
-      menu.innerHTML = options.map(function (o) {
-        var blurb = o.blurb ? '<span class="option-blurb">- ' + escHtml(o.blurb) + '</span>' : "";
-        return '<div class="combo-option' + (o.value === cur.value ? " is-selected" : "") + '" role="option" data-v="' + escHtml(o.value) + '"><span>' + escHtml(o.label) + '</span>' + blurb + "</div>";
-      }).join("");
+      if (cur) ctl.value = cur.value;
     };
   }
   var renderStyle = wireCombo("ovcStyle", "overlayStyle", STYLES, 2, function () {

@@ -72,7 +72,7 @@ void ShellTintBrowserWindows(QMainWindow *mw, QWidget *browser)
 	}
 	const LONG_PTR brush = (LONG_PTR)g_pageBrush;
 	auto tint = [](HWND hwnd, LPARAM b) -> BOOL {
-		if (GetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND) != b)
+		if (GetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND) != static_cast<ULONG_PTR>(b))
 			SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, b);
 		return TRUE;
 	};

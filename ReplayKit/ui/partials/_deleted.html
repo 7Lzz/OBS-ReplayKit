@@ -162,7 +162,7 @@ window.RKDeleted = {
       video.addEventListener("seeked", update);
       video.addEventListener("play", () => { update(); if (!frame) frame = requestAnimationFrame(tick); });
       video.addEventListener("pause", () => { if (frame) cancelAnimationFrame(frame); frame = 0; update(); });
-      video.addEventListener("error", () => { card.stopPreview(true); options.notify(RK_M("clips.thisDeletedClipCouldNotBe")); });
+      video.addEventListener("error", () => { if (!video.hasAttribute("src")) return; card.stopPreview(true); options.notify(RK_M("clips.thisDeletedClipCouldNotBe")); });
       function toggle() { if (!video.hasAttribute("src") || video.paused) start(); else video.pause(); }
       play.addEventListener("click", event => { event.stopPropagation(); toggle(); });
       picture.addEventListener("click", event => {
@@ -310,6 +310,14 @@ window.RKDeleted = {
         card.classList.remove("menu-open");
         if (button.dataset.act === "restore") restore(row, restoreButton);
       });
+      body.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const item = event.target.closest(".delete-menu-item");
+        if (!item) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) remove(item, true);
+      });
       card.addEventListener("contextmenu", event => {
         event.preventDefault();
         event.stopPropagation();
@@ -384,6 +392,7 @@ window.RKDeleted = {
         if (run !== epoch) return;
         rows = []; loaded = false; signature = ""; rowsSignature = "";
         stopPreviews(); grid.replaceChildren(); cards.clear();
+        paintHeading();
         paintButton();
         empty.hidden = false;
         empty.textContent = RK_M("clips.theDeletedItemsCouldNotBe");
@@ -429,8 +438,39 @@ window.RKDeleted = {
     document.getElementById("deleted-close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
     dialog.addEventListener("close", () => { stopPreviews(); options.resetDeletes(); options.closeMenus(); disarmEmpty(); });
-    dialog.addEventListener("keydown", event => event.stopPropagation());
-    setInterval(() => { if (dialog.open || Date.now() - refreshedAt >= IDLE_REFRESH_MS) refresh(); }, 5000);
+    dialog.addEventListener("cancel", event => {
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fs && dialog.contains(fs)) {
+        event.preventDefault();
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) Promise.resolve(exit.call(document)).catch(() => {});
+      }
+    });
+    dialog.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        const fs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (fs && dialog.contains(fs)) {
+          event.preventDefault();
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) Promise.resolve(exit.call(document)).catch(() => {});
+        }
+      }
+      event.stopPropagation();
+    });
+    if (window.RKEvents) {
+      let sseKick = 0;
+      const kick = () => {
+        if (document.hidden || sseKick) return;
+        sseKick = setTimeout(() => { sseKick = 0; if (!document.hidden) refresh(); }, 120);
+      };
+      window.RKEvents.on("clips", kick);
+      window.RKEvents.on("storage", kick);
+    }
+    setInterval(() => {
+      if (document.hidden) return;
+      const sseUp = !!(window.RKEvents && window.RKEvents.connected());
+      if ((!sseUp && dialog.open) || Date.now() - refreshedAt >= IDLE_REFRESH_MS) refresh();
+    }, 5000);
     return {
       refresh: refresh,
       open: open,

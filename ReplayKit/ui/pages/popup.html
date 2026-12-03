@@ -39,6 +39,14 @@
     page.hash = target.url.hash;
     if (page.ready && page.el.contentWindow.location.hash !== page.hash) page.el.contentWindow.location.hash = page.hash;
   }
+  function finishPick(page, pick) {
+    if (!(pick > 0) || !page.ready) return;
+    const w = page.el.contentWindow;
+    const gen = page.gen;
+    w.requestAnimationFrame(() => w.requestAnimationFrame(() => {
+      if (page.gen === gen && page.path === active && pick > drawn) { drawn = pick; report(); }
+    }));
+  }
   function select(raw, pick) {
     const target = find(raw);
     url(raw);
@@ -47,11 +55,11 @@
       else if (page.path === active) hide(page);
     }
     active = target.url.pathname;
-    if (target.page.ready) target.page.el.contentWindow.focus();
-    // two frames of the page it picked: the first one with it showing is on the screen by the second
-    if (pick > 0) {
-      const w = target.page.ready ? target.page.el.contentWindow : window;
-      w.requestAnimationFrame(() => w.requestAnimationFrame(() => { if (pick > drawn) { drawn = pick; report(); } }));
+    if (target.page.ready) {
+      target.page.el.contentWindow.focus();
+      finishPick(target.page, pick);
+    } else if (pick > 0) {
+      target.page.pendingPick = Math.max(target.page.pendingPick || 0, pick);
     }
   }
   function run(raw, script) {
@@ -62,8 +70,10 @@
   function park() { for (const page of pages.values()) hide(page); active = ""; }
   function reload(raw) {
     const page = find(raw).page;
+    page.gen += 1;
     page.ready = false;
     page.pending = [];
+    page.pendingPick = 0;
     report();
     page.el.src = page.path + "?embedded=1" + page.hash;
   }
@@ -71,21 +81,32 @@
     const el = document.createElement("iframe");
     el.title = path.slice(1);
     el.inert = true;
-    const page = { path, el, hash: "", ready: false, pending: [] };
+    const page = { path, el, hash: "", ready: false, pending: [], gen: 0, pendingPick: 0 };
     pages.set(path, page);
     el.addEventListener("load", () => {
-      const w = el.contentWindow;
-      if (typeof w[hooks[path][0]] !== "function") return;
+      const gen = ++page.gen;
+      let w;
+      try {
+        w = el.contentWindow;
+        if (!w || typeof w[hooks[path][0]] !== "function") return;
+      } catch (_) { return; }
       let sent = false;
       const done = () => {
-        if (sent) return;
+        if (sent || gen !== page.gen) return;
         sent = true;
         page.ready = true;
-        if (w.location.hash !== page.hash) w.location.hash = page.hash;
-        if (active !== path) hide(page);
-        else w.focus();
-        for (const script of page.pending.splice(0)) w.eval(script);
+        try {
+          if (w.location.hash !== page.hash) w.location.hash = page.hash;
+          if (active !== path) hide(page);
+          else w.focus();
+          for (const script of page.pending.splice(0)) w.eval(script);
+        } catch (_) {}
         report();
+        if (page.pendingPick > 0) {
+          const pending = page.pendingPick;
+          page.pendingPick = 0;
+          if (active === path) finishPick(page, pending);
+        }
       };
       requestAnimationFrame(() => requestAnimationFrame(done));
       setTimeout(done, 500);
