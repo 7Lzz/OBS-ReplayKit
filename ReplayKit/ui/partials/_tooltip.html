@@ -195,6 +195,7 @@
     nodes.forEach(function (node) {
       var text = node.getAttribute("title");
       if (text) node.dataset.tooltip = text;
+      else delete node.dataset.tooltip;
       node.removeAttribute("title");
     });
   }

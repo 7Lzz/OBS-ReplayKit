@@ -7007,10 +7007,6 @@
     "source": "e874a02a2fdc9bef",
     "text": "{count} días"
   },
-  "settings.countMatchingSettings": {
-    "source": "7b9b2a57e7ca1ff5",
-    "text": "{count} ajustes coincidentes"
-  },
   "settings.countMinutes": {
     "source": "700ab9f118212624",
     "text": "{count} minutos"
@@ -7763,10 +7759,6 @@
     "source": "83fedb1fae7e4248",
     "text": "Escuchando..."
   },
-  "settings.loadingSettings": {
-    "source": "b4244329f6df1d48",
-    "text": "Cargando ajustes..."
-  },
   "settings.logInterfaceEvents": {
     "source": "c2477509c72770aa",
     "text": "Registrar eventos de la interfaz"
@@ -7986,10 +7978,6 @@
   "settings.n1Day": {
     "source": "89f76529dfbf5f9c",
     "text": "1 día"
-  },
-  "settings.n1MatchingSetting": {
-    "source": "8bed5bf355774d6c",
-    "text": "1 ajuste coincidente"
   },
   "settings.n1Second": {
     "source": "19fe450c07d52c21",
@@ -8879,10 +8867,6 @@
     "source": "8b8b4a3ed49f1cb2",
     "text": "El valor del ajuste {name} no es válido."
   },
-  "settings.settingsChanged": {
-    "source": "735553f4b318a7bb",
-    "text": "Ajustes cambiados"
-  },
   "settings.settingsFileInvalidError": {
     "source": "50c2872ab86af505",
     "text": "El archivo de configuración de ReplayKit no es válido: {error}"
@@ -8894,10 +8878,6 @@
   "settings.settingsHistory": {
     "source": "29877b55af85a883",
     "text": "Historial de ajustes"
-  },
-  "settings.settingsLoaded": {
-    "source": "2d59bec664e5fe79",
-    "text": "Ajustes cargados"
   },
   "settings.settingsSavedObsIsRestarting": {
     "source": "5d147c7674846393",

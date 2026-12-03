@@ -7006,10 +7006,6 @@
     "context": "Text in the Settings window. Keep {count} as written.",
     "text": "{count} days"
   },
-  "settings.countMatchingSettings": {
-    "context": "Status line in the Settings window. Keep {count} as written.",
-    "text": "{count} matching settings"
-  },
   "settings.countMinutes": {
     "context": "Text in the Settings window. Keep {count} as written.",
     "text": "{count} minutes"
@@ -7762,10 +7758,6 @@
     "context": "Text in the Settings window. Also used in the first-run setup wizard.",
     "text": "Listening..."
   },
-  "settings.loadingSettings": {
-    "context": "Status line in the Settings window.",
-    "text": "Loading settings..."
-  },
   "settings.logInterfaceEvents": {
     "context": "Screen reader label in Settings > Advanced > Development. Also used in the Settings window.",
     "text": "Log interface events"
@@ -7985,10 +7977,6 @@
   "settings.n1Day": {
     "context": "Label in the Settings window.",
     "text": "1 day"
-  },
-  "settings.n1MatchingSetting": {
-    "context": "Status line in the Settings window.",
-    "text": "1 matching setting"
   },
   "settings.n1Second": {
     "context": "Label in the Settings window.",
@@ -8878,10 +8866,6 @@
     "context": "Error message in a ReplayKit window, sent by the background helper when a page saves a setting. {name} is the internal name of the setting, left as it is.",
     "text": "The value of the setting {name} is not valid."
   },
-  "settings.settingsChanged": {
-    "context": "Status line in the Settings window.",
-    "text": "Settings changed"
-  },
   "settings.settingsFileInvalidError": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written; it is the reason, often in English.",
     "text": "The ReplayKit settings file is invalid: {error}"
@@ -8893,10 +8877,6 @@
   "settings.settingsHistory": {
     "context": "Screen reader label in Settings > Appearance > Interface.",
     "text": "Settings history"
-  },
-  "settings.settingsLoaded": {
-    "context": "Status line in the Settings window.",
-    "text": "Settings loaded"
   },
   "settings.settingsSavedObsIsRestarting": {
     "context": "Status line in the Settings window.",

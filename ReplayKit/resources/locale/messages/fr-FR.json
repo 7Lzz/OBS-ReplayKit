@@ -7007,10 +7007,6 @@
     "source": "e874a02a2fdc9bef",
     "text": "{count} j"
   },
-  "settings.countMatchingSettings": {
-    "source": "7b9b2a57e7ca1ff5",
-    "text": "Résultats dans les paramètres : {count}"
-  },
   "settings.countMinutes": {
     "source": "700ab9f118212624",
     "text": "{count} min"
@@ -7763,10 +7759,6 @@
     "source": "83fedb1fae7e4248",
     "text": "Écoute..."
   },
-  "settings.loadingSettings": {
-    "source": "b4244329f6df1d48",
-    "text": "Chargement des paramètres..."
-  },
   "settings.logInterfaceEvents": {
     "source": "c2477509c72770aa",
     "text": "Journaliser les événements de l'interface"
@@ -7986,10 +7978,6 @@
   "settings.n1Day": {
     "source": "89f76529dfbf5f9c",
     "text": "1 jour"
-  },
-  "settings.n1MatchingSetting": {
-    "source": "8bed5bf355774d6c",
-    "text": "1 paramètre correspondant"
   },
   "settings.n1Second": {
     "source": "19fe450c07d52c21",
@@ -8879,10 +8867,6 @@
     "source": "8b8b4a3ed49f1cb2",
     "text": "La valeur du paramètre {name} n’est pas valide."
   },
-  "settings.settingsChanged": {
-    "source": "735553f4b318a7bb",
-    "text": "Paramètres modifiés"
-  },
   "settings.settingsFileInvalidError": {
     "source": "50c2872ab86af505",
     "text": "Le fichier de paramètres de ReplayKit n’est pas valide : {error}"
@@ -8894,10 +8878,6 @@
   "settings.settingsHistory": {
     "source": "29877b55af85a883",
     "text": "Historique des paramètres"
-  },
-  "settings.settingsLoaded": {
-    "source": "2d59bec664e5fe79",
-    "text": "Paramètres chargés"
   },
   "settings.settingsSavedObsIsRestarting": {
     "source": "5d147c7674846393",

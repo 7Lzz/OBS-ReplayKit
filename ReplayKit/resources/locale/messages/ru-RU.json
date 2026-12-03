@@ -7009,10 +7009,6 @@
     "source": "e874a02a2fdc9bef",
     "text": "{count} дн."
   },
-  "settings.countMatchingSettings": {
-    "source": "7b9b2a57e7ca1ff5",
-    "text": "Подходящих настроек: {count}"
-  },
   "settings.countMinutes": {
     "source": "700ab9f118212624",
     "text": "{count} мин"
@@ -7765,10 +7761,6 @@
     "source": "83fedb1fae7e4248",
     "text": "Слушаю..."
   },
-  "settings.loadingSettings": {
-    "source": "b4244329f6df1d48",
-    "text": "Загрузка настроек..."
-  },
   "settings.logInterfaceEvents": {
     "source": "c2477509c72770aa",
     "text": "Журнал событий интерфейса"
@@ -7988,10 +7980,6 @@
   "settings.n1Day": {
     "source": "89f76529dfbf5f9c",
     "text": "1 день"
-  },
-  "settings.n1MatchingSetting": {
-    "source": "8bed5bf355774d6c",
-    "text": "1 подходящая настройка"
   },
   "settings.n1Second": {
     "source": "19fe450c07d52c21",
@@ -8881,10 +8869,6 @@
     "source": "8b8b4a3ed49f1cb2",
     "text": "Недопустимое значение параметра {name}."
   },
-  "settings.settingsChanged": {
-    "source": "735553f4b318a7bb",
-    "text": "Настройки изменены"
-  },
   "settings.settingsFileInvalidError": {
     "source": "50c2872ab86af505",
     "text": "Файл настроек ReplayKit повреждён: {error}"
@@ -8896,10 +8880,6 @@
   "settings.settingsHistory": {
     "source": "29877b55af85a883",
     "text": "История настроек"
-  },
-  "settings.settingsLoaded": {
-    "source": "2d59bec664e5fe79",
-    "text": "Настройки загружены"
   },
   "settings.settingsSavedObsIsRestarting": {
     "source": "5d147c7674846393",

@@ -219,7 +219,9 @@ try {
     }
 
     $settings = (Invoke-Sdk 'settings.get' @{ keys = @('clipDir') }).settings
+    $controls = Invoke-RestMethod -Uri "$helper/controls-state" -TimeoutSec 10
     $restore.clipDir = [string]$settings.clipDir
+    $restore.clippingActive = ($controls.replayBufferActive -eq $true)
     $restore.view = [string]$ui.view
     $restore.visible = [bool]$ui.visible
     $restore.minimized = [bool]$ui.minimized
@@ -317,6 +319,16 @@ finally {
     if ($restore.clipDirChanged) {
         try { Invoke-Sdk 'settings.set' @{ values = @{ clipDir = $restore.clipDir } } | Out-Null; Write-Host "The clip folder is back on $($restore.clipDir)" }
         catch { $failures.Add("Setting the clip folder back to $($restore.clipDir): $($_.Exception.Message)") }
+    }
+    if ($restore.clippingActive) {
+        try {
+            $controlsNow = Invoke-RestMethod -Uri "$helper/controls-state" -TimeoutSec 10
+            if ($controlsNow.replayBufferActive -ne $true) {
+                $rb = Invoke-RestMethod -Uri "$helper/obs/replay-buffer?state=on" -Method Post -TimeoutSec 15
+                if (-not $rb.ok) { throw $(if ($rb.message) { [string]$rb.message } else { 'replay buffer did not start' }) }
+            }
+            Write-Host 'Clipping is back on.'
+        } catch { $failures.Add("Starting clipping again: $($_.Exception.Message)") }
     }
     if ($restore.view) {
         try { Invoke-Sdk 'plugin.ui.view' @{ view = $restore.view } | Out-Null } catch { $failures.Add("Showing the $($restore.view) view again: $($_.Exception.Message)") }

@@ -7003,10 +7003,6 @@
     "source": "e874a02a2fdc9bef",
     "text": "{count} 天"
   },
-  "settings.countMatchingSettings": {
-    "source": "7b9b2a57e7ca1ff5",
-    "text": "{count} 项匹配的设置"
-  },
   "settings.countMinutes": {
     "source": "700ab9f118212624",
     "text": "{count} 分钟"
@@ -7759,10 +7755,6 @@
     "source": "83fedb1fae7e4248",
     "text": "正在聆听..."
   },
-  "settings.loadingSettings": {
-    "source": "b4244329f6df1d48",
-    "text": "正在加载设置..."
-  },
   "settings.logInterfaceEvents": {
     "source": "c2477509c72770aa",
     "text": "记录界面事件"
@@ -7982,10 +7974,6 @@
   "settings.n1Day": {
     "source": "89f76529dfbf5f9c",
     "text": "1 天"
-  },
-  "settings.n1MatchingSetting": {
-    "source": "8bed5bf355774d6c",
-    "text": "1 个匹配的设置"
   },
   "settings.n1Second": {
     "source": "19fe450c07d52c21",
@@ -8875,10 +8863,6 @@
     "source": "8b8b4a3ed49f1cb2",
     "text": "设置 {name} 的值无效。"
   },
-  "settings.settingsChanged": {
-    "source": "735553f4b318a7bb",
-    "text": "设置已更改"
-  },
   "settings.settingsFileInvalidError": {
     "source": "50c2872ab86af505",
     "text": "ReplayKit 设置文件无效：{error}"
@@ -8890,10 +8874,6 @@
   "settings.settingsHistory": {
     "source": "29877b55af85a883",
     "text": "设置历史"
-  },
-  "settings.settingsLoaded": {
-    "source": "2d59bec664e5fe79",
-    "text": "设置已加载"
   },
   "settings.settingsSavedObsIsRestarting": {
     "source": "5d147c7674846393",

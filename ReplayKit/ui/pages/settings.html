@@ -696,7 +696,7 @@
     if (els.saveNote) {
       saveNote = { text: msg, bad: kind === "bad", good: kind === "good" };
       els.saveNote.textContent = msg;
-      els.saveNote.title = msg;
+      delete els.saveNote.dataset.tooltip;
       els.saveNote.classList.toggle("good", kind === "good");
       els.saveNote.classList.toggle("bad", kind === "bad");
     }
@@ -825,11 +825,7 @@
       document.querySelectorAll(".page").forEach((page) => {
         page.classList.toggle("is-active", page.id === "page-" + pageName);
       });
-      if (!saveNote.bad && !needsObsRestart()) {
-        setStatus(dirty ? RK_M("settings.settingsChanged") : RK_M("settings.settingsLoaded"), dirty ? "" : "good");
-      } else {
-        updateFooter();
-      }
+      updateFooter();
       return;
     }
 
@@ -870,9 +866,6 @@
     summary.textContent = matches === 1 ? RK_M("settings.n1SettingFound") : RK_M("settings.countSettingsFound", { count: matches });
     summary.hidden = matches === 0;
     els.searchEmpty.classList.toggle("is-visible", matches === 0);
-    if (!saveNote.bad && !needsObsRestart()) {
-      setStatus(matches === 0 ? RK_M("settings.noMatchingSettings") : matches === 1 ? RK_M("settings.n1MatchingSetting") : RK_M("settings.countMatchingSettings", { count: matches }), matches ? "" : "bad");
-    }
   }
 
   // the query is shared with the search box of the obs settings, through the helper, so both lists of tabs answer the same question: a change here is sent after a short pause, and the other side is read again whenever this page comes back on screen
@@ -961,7 +954,7 @@
     els.restartObsBtn.disabled = restartPending;
     const text = restartPending ? RK_M("clips.saving") : saveNote.text || (restart ? RK_M("settings.someChangesTakeEffectAfterObsRestarts") : "");
     if (els.saveNote.textContent !== text) els.saveNote.textContent = text;
-    els.saveNote.title = text;
+    delete els.saveNote.dataset.tooltip;
     els.saveNote.classList.toggle("good", !restartPending && !!saveNote.text && !!saveNote.good);
     els.saveNote.classList.toggle("bad", !restartPending && !!saveNote.text && !!saveNote.bad);
     updateHistoryButtons();
@@ -2542,7 +2535,6 @@
   });
   let settingsLoadedOnce = false;
   async function loadSettings() {
-    setStatus(RK_M("settings.loadingSettings"), "");
     try {
       const data = await helperJson("settings?t=" + Date.now());
       shareAudioInstalled = typeof data.shareAudioInstalled === "boolean" ? data.shareAudioInstalled : null;
@@ -2590,7 +2582,8 @@
       lastServerSettings = clone(data.settings);
       settingsLoadedOnce = true;
       acceptSettings(data.settings || {});
-      setStatus(RK_M("settings.settingsLoaded"), "good");
+      saveNote = { text:"", bad:false };
+      updateFooter();
       refreshSetupFile();
     } catch (e) {
       setStatus(RK_M("settings.couldNotLoadSettingsError", { error: e.message || e }), "bad");

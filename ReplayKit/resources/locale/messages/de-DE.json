@@ -7005,10 +7005,6 @@
     "source": "e874a02a2fdc9bef",
     "text": "{count} Tage"
   },
-  "settings.countMatchingSettings": {
-    "source": "7b9b2a57e7ca1ff5",
-    "text": "{count} passende Einstellungen"
-  },
   "settings.countMinutes": {
     "source": "700ab9f118212624",
     "text": "{count} Minuten"
@@ -7761,10 +7757,6 @@
     "source": "83fedb1fae7e4248",
     "text": "Hört zu..."
   },
-  "settings.loadingSettings": {
-    "source": "b4244329f6df1d48",
-    "text": "Einstellungen werden geladen..."
-  },
   "settings.logInterfaceEvents": {
     "source": "c2477509c72770aa",
     "text": "Oberflächenereignisse protokollieren"
@@ -7984,10 +7976,6 @@
   "settings.n1Day": {
     "source": "89f76529dfbf5f9c",
     "text": "1 Tag"
-  },
-  "settings.n1MatchingSetting": {
-    "source": "8bed5bf355774d6c",
-    "text": "1 passende Einstellung"
   },
   "settings.n1Second": {
     "source": "19fe450c07d52c21",
@@ -8877,10 +8865,6 @@
     "source": "8b8b4a3ed49f1cb2",
     "text": "Der Wert der Einstellung {name} ist ungültig."
   },
-  "settings.settingsChanged": {
-    "source": "735553f4b318a7bb",
-    "text": "Einstellungen geändert"
-  },
   "settings.settingsFileInvalidError": {
     "source": "50c2872ab86af505",
     "text": "Die Einstellungsdatei von ReplayKit ist ungültig: {error}"
@@ -8892,10 +8876,6 @@
   "settings.settingsHistory": {
     "source": "29877b55af85a883",
     "text": "Einstellungsverlauf"
-  },
-  "settings.settingsLoaded": {
-    "source": "2d59bec664e5fe79",
-    "text": "Einstellungen geladen"
   },
   "settings.settingsSavedObsIsRestarting": {
     "source": "5d147c7674846393",
