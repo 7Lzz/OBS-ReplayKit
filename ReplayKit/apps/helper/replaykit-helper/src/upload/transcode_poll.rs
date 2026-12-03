@@ -56,6 +56,7 @@ pub fn run_transcode_poll_cli(args: &[String]) -> i32 {
     code
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     shortcode: &str,
     clip_name: &str,

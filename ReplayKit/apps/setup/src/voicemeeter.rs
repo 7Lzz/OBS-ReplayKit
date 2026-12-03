@@ -84,7 +84,7 @@ impl VoicemeeterRemote {
                 let cname = CString::new($name).unwrap();
                 let ptr = unsafe { GetProcAddress(h_module, PCSTR(cname.as_ptr() as *const u8)) };
                 match ptr {
-                    Some(p) => unsafe { std::mem::transmute::<_, $ty>(p) },
+                    Some(p) => unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(p) },
                     None => {
                         unsafe {
                             let _ = FreeLibrary(h_module);

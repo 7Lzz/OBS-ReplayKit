@@ -105,6 +105,10 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 },
             );
         }
+        if queued {
+            crate::http::events::emit("clips");
+            crate::http::events::emit("storage");
+        }
         response::send_json(r.stream, if queued { 200 } else { 400 }, &res);
         return Some(false);
     }
@@ -178,12 +182,25 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             let body = library::get_clips_page_json(offset, limit, &sort, &game, r.q_flag("linked"));
-            response::send_text(r.stream, 200, "OK", &body, "application/json; charset=utf-8");
+            return Some(response::send_text_ka(
+                r.stream,
+                r.req,
+                200,
+                "OK",
+                &body,
+                "application/json; charset=utf-8",
+            ));
         } else {
             let body = library::get_clips_list_json();
-            response::send_text(r.stream, 200, "OK", &body, "application/json; charset=utf-8");
+            return Some(response::send_text_ka(
+                r.stream,
+                r.req,
+                200,
+                "OK",
+                &body,
+                "application/json; charset=utf-8",
+            ));
         }
-        return Some(false);
     }
 
     if path == "/capabilities" {
@@ -345,13 +362,20 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             return Some(false);
         };
         if let Some(thumb) = media::get_cached_thumbnail(&selected.name, &selected.full) {
-            let h = vec![
+            let ka = response::wants_keep_alive(r.req);
+            let mut h = vec![
                 ("Cache-Control".into(), "public, max-age=31536000, immutable".into()),
                 ("Content-Type".into(), "image/jpeg".into()),
-                ("Connection".into(), "close".into()),
+                (
+                    "Connection".into(),
+                    if ka { "keep-alive" } else { "close" }.into(),
+                ),
             ];
+            if ka {
+                h.push(("Keep-Alive".into(), "timeout=2, max=32".into()));
+            }
             if response::send_file(r.stream, 200, "OK", &h, &thumb).is_ok() {
-                return Some(false);
+                return Some(ka);
             }
         }
         if let Ok(mtime) = meta.modified()

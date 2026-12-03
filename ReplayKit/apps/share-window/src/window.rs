@@ -2,11 +2,8 @@
 use std::ffi::c_void;
 
 use replaykit_shared::values::SHARE_WINDOW_WINDOW_CLASS;
+use replaykit_shared::win32_common::apply_title_bar_colors;
 use windows::Win32::Foundation::{COLORREF, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DwmSetWindowAttribute,
-};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -141,36 +138,7 @@ impl ShareWindow {
     }
 
     pub fn set_title_bar_colors(&self, caption: COLORREF, text: COLORREF, dark: bool) -> bool {
-        let hwnd = self.state.hwnd;
-        let dark_mode: i32 = if dark { 1 } else { 0 };
-        unsafe {
-            // dark mode is the one windows 10 has; the colours are windows 11 only and are refused on older windows, which keeps the dark or light bar
-            let hr = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark_mode as *const i32 as *const c_void,
-                std::mem::size_of::<i32>() as u32,
-            );
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_CAPTION_COLOR,
-                &caption as *const COLORREF as *const c_void,
-                std::mem::size_of::<COLORREF>() as u32,
-            );
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_BORDER_COLOR,
-                &caption as *const COLORREF as *const c_void,
-                std::mem::size_of::<COLORREF>() as u32,
-            );
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_TEXT_COLOR,
-                &text as *const COLORREF as *const c_void,
-                std::mem::size_of::<COLORREF>() as u32,
-            );
-            hr.is_ok()
-        }
+        apply_title_bar_colors(self.state.hwnd, caption, text, dark)
     }
 
     pub fn handle(&self) -> HWND {

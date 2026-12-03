@@ -67,11 +67,13 @@ fn collect_files(
     Ok(files)
 }
 
+type BytesNormalizer<'a> = &'a dyn Fn(&str, Vec<u8>) -> Vec<u8>;
+
 fn expected_bytes(
     archive: &mut ZipArchive<File>,
     index: usize,
     relative: &str,
-    normalize: Option<&dyn Fn(&str, Vec<u8>) -> Vec<u8>>,
+    normalize: Option<BytesNormalizer<'_>>,
 ) -> Result<Vec<u8>, SetupError> {
     let mut entry = archive.by_index(index)?;
     let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
@@ -108,7 +110,7 @@ pub fn is_current(
     root: &Path,
     prefix: &str,
     include: Option<&dyn Fn(&str) -> bool>,
-    normalize: Option<&dyn Fn(&str, Vec<u8>) -> Vec<u8>>,
+    normalize: Option<BytesNormalizer<'_>>,
 ) -> bool {
     if !archive_path.is_file() {
         return false;
@@ -145,7 +147,7 @@ pub fn install(
     mut log: Option<&mut dyn FnMut(&str)>,
     prefix: &str,
     include: Option<&dyn Fn(&str) -> bool>,
-    normalize: Option<&dyn Fn(&str, Vec<u8>) -> Vec<u8>>,
+    normalize: Option<BytesNormalizer<'_>>,
 ) -> Result<bool, SetupError> {
     {
         let f = File::open(archive_path)?;

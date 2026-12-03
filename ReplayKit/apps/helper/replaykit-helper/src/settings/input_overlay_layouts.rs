@@ -48,6 +48,7 @@ impl CustomKey {
 
 pub const DEFAULT_CUSTOM_KEYS: &[&str] = &["q", "w", "e", "shift", "a", "s", "d", "ctrl", "space"];
 
+#[allow(clippy::too_many_arguments)]
 fn make_key(
     id: &str,
     label: &str,
@@ -434,14 +435,16 @@ fn draw_key_label_gdi(buf: &mut [u8], img_w: usize, key: &CustomKey, kx: i32, ky
         if hdc.is_invalid() {
             return;
         }
-        let mut bi = BITMAPINFO::default();
-        bi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: kw,
-            biHeight: -kh,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
+        let bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: kw,
+                biHeight: -kh,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
@@ -607,7 +610,7 @@ pub fn custom_sheet() -> Option<PathBuf> {
     }
 }
 
-fn under(root: &PathBuf, relative: &str) -> PathBuf {
+fn under(root: &std::path::Path, relative: &str) -> PathBuf {
     root.join(relative.replace('/', "\\"))
 }
 

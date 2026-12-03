@@ -40,6 +40,7 @@ impl RuntimeTransaction {
         let lock_path = path_at(&directory, "install.lock")?;
         let gate = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .share_mode(0)

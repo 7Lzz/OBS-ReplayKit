@@ -406,6 +406,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "replaykit-process-host"
+version = "1.5.1"
+dependencies = [
+ "replaykit-shared",
+ "windows",
+ "winresource",
+]
+
+[[package]]
 name = "replaykit-setup"
 version = "1.5.1"
 dependencies = [

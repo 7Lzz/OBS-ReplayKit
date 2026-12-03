@@ -73,10 +73,7 @@ fn is_excluded_file(full_path: &Path, kit_root: &Path) -> bool {
     let rk_theme = normalize_path(&kit_root.join("ui/pages/rk-theme.css"))
         .to_string_lossy()
         .to_ascii_lowercase();
-    if path_lower == rk_theme || name.eq_ignore_ascii_case("rk-theme.css") {
-        return true;
-    }
-    false
+    path_lower == rk_theme || name.eq_ignore_ascii_case("rk-theme.css")
 }
 
 fn copy_tree_filtered(

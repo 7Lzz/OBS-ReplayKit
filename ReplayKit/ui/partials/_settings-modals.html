@@ -1,0 +1,56 @@
+  <div class="modal-backdrop" id="uninstallConfirmModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="uninstallConfirmTitle">
+      <div class="modal-title" id="uninstallConfirmTitle" data-i18n="settings.uninstallOptions"></div>
+      <div class="modal-body">
+        <fieldset class="uninstall-targets">
+          <legend data-i18n="settings.whatWouldYouLikeToRemove"></legend>
+          <label class="uninstall-choice"><input type="radio" name="uninstallTarget" value="replaykit" checked><span><span data-i18n="common.replaykit"></span><span class="setting-description" data-i18n="settings.removeReplaykitAndItsInstalledComponents"></span></span></label>
+          <label class="uninstall-choice"><input type="radio" name="uninstallTarget" value="audio" id="uninstallAudioTarget" disabled><span><span data-i18n="settings.sharePreviewAudioOnly"></span><span class="setting-description" data-i18n="settings.removeTheVirtualAudioDriverAnd"></span></span></label>
+        </fieldset>
+        <div id="uninstallReplayOptions">
+          <label class="check-row"><input type="checkbox" id="uninstallKeepSettings" checked><span data-i18n="common.keepUserSettingsForNextInstall"></span></label>
+          <label class="check-row"><input type="checkbox" id="uninstallRemoveObs"><span data-i18n="common.alsoUninstallObsStudio"></span></label>
+        </div>
+        <div class="modal-text" id="uninstallSelectionNote" data-i18n="settings.obsWillCloseWhileTheSelected"></div>
+        <div class="modal-text" id="uninstallRemoveObsWarn" hidden><strong data-i18n="settings.obsStudioItselfWillAlsoBe"></strong> <span data-i18n="settings.yourScenesAndProfilesInAppdata"></span></div>
+        <div class="modal-text" id="uninstallSetupNote" hidden></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" type="button" id="uninstallConfirmCancelBtn" data-i18n="common.cancel"></button>
+        <button class="btn is-danger" type="button" id="uninstallConfirmOkBtn" aria-live="polite" disabled data-i18n="common.uninstall"></button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="discordScreenshareConfirmModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="discordScreenshareConfirmTitle">
+      <div class="modal-title" id="discordScreenshareConfirmTitle" data-i18n="settings.removeDiscordScreenshareSharePreviewAudio"></div>
+      <div class="modal-body">
+        <div class="modal-text" id="discordScreenshareConfirmText" data-i18n="settings.thisClosesObsAndUninstallsThe"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" type="button" id="discordScreenshareConfirmCancelBtn" data-i18n="common.cancel"></button>
+        <button class="btn is-danger" type="button" id="discordScreenshareConfirmOkBtn" data-i18n="common.uninstall"></button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="leaveConfirmModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="leaveConfirmTitle">
+      <div class="modal-title" id="leaveConfirmTitle" data-i18n="settings.youHaveUnsavedChanges"></div>
+      <div class="modal-body">
+        <div class="modal-text" data-i18n="settings.saveThemBeforeYouLeaveSettings"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" type="button" id="leaveConfirmStayBtn" data-i18n="settings.stay"></button>
+        <button class="btn" type="button" id="leaveConfirmDiscardBtn" data-i18n="settings.leaveWithoutSaving"></button>
+        <button class="btn is-primary" type="button" id="leaveConfirmSaveBtn" data-i18n="common.save"></button>
+      </div>
+    </div>
+  </div>
+  <!--#include window-chrome-->
+  <!--#include shell-nav-->
+</div>
+
+<!--#include color-picker-->
+<!--#include tooltip-->
+<!--#include hotkey-keys-->
+

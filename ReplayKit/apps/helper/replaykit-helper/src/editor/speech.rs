@@ -396,7 +396,7 @@ pub fn status(model_id: &str) -> Value {
             .unwrap_or(Value::Null)
     };
     let percent = if active {
-        ((INSTALL_DONE.load(Ordering::Relaxed) * 100 / total).min(99)).max(0) as i32
+        (INSTALL_DONE.load(Ordering::Relaxed) * 100 / total).clamp(0, 99) as i32
     } else {
         0
     };
@@ -648,7 +648,7 @@ pub fn start_transcribe(
     let Some(source_version) = file_util::file_version(&selected.full) else {
         return json!({ "ok": false, "message": locales::message("storage.theSelectedClipChangedSelectIt", &[]) });
     };
-    if !(end > start) || start < 0.0 || end - start > 3.0 * 60.0 * 60.0 {
+    if !end.is_finite() || !start.is_finite() || end <= start || start < 0.0 || end - start > 3.0 * 60.0 * 60.0 {
         return json!({ "ok": false, "message": locales::message("editor.nothingToListenToInThat", &[]) });
     }
     let distinct: HashSet<i32> = tracks.iter().copied().collect();
@@ -1163,10 +1163,8 @@ fn join_speech(
     if pieces.is_empty() {
         return Ok(timings);
     }
-    for piece in write_pieces(wav, joined, &pieces, SPEECH_GAP)? {
-        if let Some(p) = piece {
-            timings.add(p[0], p[1], p[2], p[3])?;
-        }
+    for p in write_pieces(wav, joined, &pieces, SPEECH_GAP)?.into_iter().flatten() {
+        timings.add(p[0], p[1], p[2], p[3])?;
     }
     Ok(timings)
 }

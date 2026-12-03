@@ -160,7 +160,7 @@ pub fn list_active_mics() -> Result<Vec<MicDeviceInfo>, String> {
             }
             result.push(MicDeviceInfo { id, name });
         }
-        result.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+        result.sort_by_key(|a| a.name.to_ascii_lowercase());
         Ok(result)
     }
 }

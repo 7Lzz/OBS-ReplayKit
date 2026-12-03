@@ -1,4 +1,4 @@
-// where the saved state and the temp files of replaykit are on the disk, by the same rules as shared/StateLayout.cs and shared/TempLayout.cs
+// where the saved state and the temp files of replaykit are on the disk, by the same rules as shared/src/state_layout.rs and shared/src/values.rs
 #include "prelude.hpp"
 #include "core/state_files.hpp"
 
@@ -22,7 +22,7 @@ QString StateFilePath(const QString &name)
 	const QString current = folder + QLatin1Char('/') + name;
 	if (QFileInfo::exists(current))
 		return current;
-	// the places older installs kept this file in, from the table of StateLayout.cs; the installer and the helper move each file over once, so these only matter until then
+	// the places older installs kept this file in, from the table of shared/src/values.rs; the installer and the helper move each file over once, so these only matter until then
 	for (const StateOldPlaces &entry : kStateOldPlaces) {
 		if (name != QLatin1String(entry.file))
 			continue;

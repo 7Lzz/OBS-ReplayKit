@@ -173,14 +173,13 @@ pub fn resolve_settings_icon_path() -> PathBuf {
                 return p;
             }
         }
-    } else if !app_icon.is_empty() && app_icon != "default" {
-        if let Some(fname) = std::path::Path::new(app_icon).file_name().and_then(|s| s.to_str()) {
+    } else if !app_icon.is_empty() && app_icon != "default"
+        && let Some(fname) = std::path::Path::new(app_icon).file_name().and_then(|s| s.to_str()) {
             let p = constants::app_icons_dir().join(fname);
             if p.is_file() {
                 return p;
             }
         }
-    }
     constants::obs_icon_path()
 }
 
@@ -537,7 +536,7 @@ fn run_window() {
     set_closed();
 }
 
-unsafe fn run_window_sta(profile_dir: &PathBuf) -> Result<(), String> {
+unsafe fn run_window_sta(profile_dir: &std::path::Path) -> Result<(), String> {
     let hinst = unsafe { GetModuleHandleW(None) }.map_err(|e| e.to_string())?;
     let class_name = win32::to_wide("OBSReplayKitStreamableSignIn");
     let wc = WNDCLASSEXW {

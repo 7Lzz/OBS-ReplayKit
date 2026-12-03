@@ -16,14 +16,28 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub fn no_store_headers(extra: &[(&str, &str)]) -> Vec<(String, String)> {
+pub fn wants_keep_alive(req: &HttpRequest) -> bool {
+    if state().is_shutdown() || crate::http::server::has_queued_work() {
+        return false;
+    }
+    !req.header("connection")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("close"))
+}
+
+pub fn no_store_headers_ka(keep_alive: bool, extra: &[(&str, &str)]) -> Vec<(String, String)> {
     let mut map: Vec<(String, String)> = vec![
         ("Cache-Control".into(), "no-store".into()),
         ("X-Frame-Options".into(), "DENY".into()),
         ("Cross-Origin-Resource-Policy".into(), "same-origin".into()),
         ("X-Content-Type-Options".into(), "nosniff".into()),
-        ("Connection".into(), "close".into()),
+        (
+            "Connection".into(),
+            if keep_alive { "keep-alive" } else { "close" }.into(),
+        ),
     ];
+    if keep_alive {
+        map.push(("Keep-Alive".into(), "timeout=2, max=32".into()));
+    }
     for &(k, v) in extra {
         if let Some(slot) = map.iter_mut().find(|(ek, _)| ek.eq_ignore_ascii_case(k)) {
             slot.1 = v.to_string();
@@ -32,6 +46,10 @@ pub fn no_store_headers(extra: &[(&str, &str)]) -> Vec<(String, String)> {
         }
     }
     map
+}
+
+pub fn no_store_headers(extra: &[(&str, &str)]) -> Vec<(String, String)> {
+    no_store_headers_ka(false, extra)
 }
 
 pub fn status_text(code: u16) -> &'static str {
@@ -104,6 +122,20 @@ pub fn send_text<W: Write>(stream: &mut W, status: u16, reason: &str, text: &str
     send_bytes(stream, status, reason, &h, text.as_bytes());
 }
 
+pub fn send_text_ka<W: Write>(
+    stream: &mut W,
+    req: &HttpRequest,
+    status: u16,
+    reason: &str,
+    text: &str,
+    content_type: &str,
+) -> bool {
+    let ka = wants_keep_alive(req);
+    let h = no_store_headers_ka(ka, &[("Content-Type", content_type)]);
+    send_bytes(stream, status, reason, &h, text.as_bytes());
+    ka
+}
+
 pub fn send_plain<W: Write>(stream: &mut W, status: u16, text: &str) {
     send_text(stream, status, status_text(status), text, "text/plain; charset=utf-8");
 }
@@ -111,6 +143,18 @@ pub fn send_plain<W: Write>(stream: &mut W, status: u16, text: &str) {
 pub fn send_json<W: Write>(stream: &mut W, status: u16, data: &Value) {
     let json = serde_json::to_string(data).unwrap_or_else(|_| "null".into());
     send_text(stream, status, status_text(status), &json, "application/json; charset=utf-8");
+}
+
+pub fn send_json_ka<W: Write>(stream: &mut W, req: &HttpRequest, status: u16, data: &Value) -> bool {
+    let json = serde_json::to_string(data).unwrap_or_else(|_| "null".into());
+    send_text_ka(
+        stream,
+        req,
+        status,
+        status_text(status),
+        &json,
+        "application/json; charset=utf-8",
+    )
 }
 
 fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
@@ -125,6 +169,11 @@ fn head_open_re() -> &'static Regex {
 fn partial_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"<!--#include ([a-z][a-z0-9-]{0,40})-->").unwrap())
+}
+
+fn js_include_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*//#include ([a-z][a-z0-9-]{0,40})[ \t]*\r?$").unwrap())
 }
 
 fn glyph_re() -> &'static Regex {
@@ -160,28 +209,38 @@ fn inject_locale(html: String) -> String {
     out
 }
 
-// splice shared dock fragments in: every "<!--#include NAME-->" becomes the contents of obs-custom-dock/_NAME.html. runs before theme/icon injection so a partial's own data-i / RK_ICONS references still get picked up.
-fn inject_partials(html: String) -> String {
+// splice shared dock fragments in: every "<!--#include NAME-->" becomes the contents of obs-custom-dock/_NAME.html. loops up to 4 passes so partials may include sub-partials, running before theme/icon injection so nested data-i / RK_ICONS references still get picked up.
+fn inject_partials(mut html: String) -> String {
     if !html.contains("<!--#include ") {
         return html;
     }
     let roots = [config::get_dock_dir(), config::get_default_dock_dir()];
-    partial_re()
-        .replace_all(&html, |caps: &regex::Captures| {
-            let name = &caps[1];
-            let fname = format!("_{name}.html");
-            for root in &roots {
-                let candidate = root.join(&fname);
-                if candidate.is_file()
-                    && let Ok(text) = std::fs::read_to_string(&candidate)
-                {
-                    return text;
+    for _ in 0..4 {
+        if !html.contains("<!--#include ") {
+            break;
+        }
+        let next = partial_re()
+            .replace_all(&html, |caps: &regex::Captures| {
+                let name = &caps[1];
+                let fname = format!("_{name}.html");
+                for root in &roots {
+                    let candidate = root.join(&fname);
+                    if candidate.is_file()
+                        && let Ok(text) = std::fs::read_to_string(&candidate)
+                    {
+                        return text;
+                    }
                 }
-            }
-            // unknown partial -> drop the placeholder rather than ship a literal comment
-            String::new()
-        })
-        .into_owned()
+                // unknown partial -> drop the placeholder rather than ship a literal comment
+                String::new()
+            })
+            .into_owned();
+        if next == html {
+            break;
+        }
+        html = next;
+    }
+    html
 }
 
 pub fn expand_glyphs(markup: &str) -> Result<String, String> {
@@ -203,7 +262,7 @@ pub fn expand_glyphs(markup: &str) -> Result<String, String> {
             match std::fs::read_to_string(&path) {
                 Ok(svg) => {
                     if let (Some(start), Some(end)) = (svg.find('>'), svg.rfind("</svg>"))
-                        && start + 1 <= end
+                        && start < end
                     {
                         let inner = svg[start + 1..end].to_string();
                         cache.insert(name.to_string(), inner.clone());
@@ -306,7 +365,7 @@ fn dock_icon_tag() -> String {
     if files.is_empty() {
         return String::new();
     }
-    files.sort_by(|a, b| a.to_string_lossy().to_ascii_lowercase().cmp(&b.to_string_lossy().to_ascii_lowercase()));
+    files.sort_by_key(|a| a.to_string_lossy().to_ascii_lowercase());
     let mut stamp = files.len().to_string();
     for f in &files {
         let ticks = std::fs::metadata(f)
@@ -473,12 +532,35 @@ fn dock_script_path() -> Option<PathBuf> {
     None
 }
 
+fn expand_js_includes(js: String) -> String {
+    if !js.contains("//#include ") {
+        return js;
+    }
+    let roots = [config::get_dock_dir(), config::get_default_dock_dir()];
+    js_include_re()
+        .replace_all(&js, |caps: &regex::Captures| {
+            let name = &caps[1];
+            let fname = format!("_{name}.js");
+            for root in &roots {
+                let candidate = root.join(&fname);
+                if candidate.is_file()
+                    && let Ok(text) = std::fs::read_to_string(&candidate)
+                {
+                    return text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_string();
+                }
+            }
+            String::new()
+        })
+        .into_owned()
+}
+
 fn dock_script_bytes() -> Result<Vec<u8>, String> {
     let path = dock_script_path()
         .ok_or_else(|| locales::message("helper.clipBrowserScriptWasNotFound", &[]))?;
     let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
-    let expanded = expand_glyphs(clean)?;
+    let spliced = expand_js_includes(clean.to_string());
+    let expanded = expand_glyphs(&spliced)?;
     Ok(expanded.into_bytes())
 }
 

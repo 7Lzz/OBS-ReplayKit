@@ -80,11 +80,10 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     let obs = Path::new(obs_path);
-    if !is_obs_running() && obs.is_file() {
-        if !win32::shell_open(obs_path, Some(OBS_LAUNCH_ARGUMENTS), obs.parent()) {
+    if !is_obs_running() && obs.is_file()
+        && !win32::shell_open(obs_path, Some(OBS_LAUNCH_ARGUMENTS), obs.parent()) {
             log::write(&format!("Update watchdog could not relaunch OBS: {obs_path}"));
         }
-    }
     1
 }
 

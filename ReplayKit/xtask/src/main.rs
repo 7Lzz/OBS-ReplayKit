@@ -3,6 +3,7 @@
 mod build_helper;
 mod build_setup;
 mod check_ffmpeg;
+mod check_ui;
 mod http;
 mod i18n;
 mod layout;
@@ -53,6 +54,7 @@ Commands:
   build-setup [--profile release|dist] [--bundle ZIP] [--out EXE]
                                            Build setup exe and embed ASSETS_BUNDLE_ZIP
   update-games [--force]                   Check and refresh resources/data/games.json from Discord
+  check-ui                                 Validate UI #include targets and JS syntax
   check-ffmpeg                             Check downloads/ffmpeg-tools.zip against gyan.dev"
     );
 }
@@ -306,6 +308,7 @@ fn dispatch(args: &[String]) -> Result<(), (i32, String)> {
             }
             update_games::update(&layout, force).map(|_| ()).map_err(|e| (1, e))
         }
+        "check-ui" => check_ui::run(&layout).map_err(|e| (1, e)),
         "check-ffmpeg" => {
             check_ffmpeg::run(&layout);
             Ok(())

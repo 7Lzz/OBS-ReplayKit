@@ -1023,9 +1023,10 @@
       applyThemePreview();
     },
     collect: function () {
+      var editorReady = !!(els.themeEditor && els.themeEditor.querySelector("[data-tc]") && els.themeEditor.querySelector("[data-tc]").dataset.value);
       return {
         theme: settingOr("theme"),
-        themeCustom: state.theme === "custom" ? themeCustomState() : (state.themeCustom || undefined),
+        themeCustom: state.theme === "custom" ? (editorReady ? themeCustomState() : (state.themeCustom || undefined)) : (state.themeCustom || undefined),
         appIcon: settingOr("appIcon"),
         appIconCustomPath: state.appIconCustomPath || "",
         appIconRecordingDot: state.appIconRecordingDot !== false,

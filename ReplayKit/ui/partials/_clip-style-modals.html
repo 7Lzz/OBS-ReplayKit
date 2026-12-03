@@ -1,0 +1,865 @@
+<style>
+  .toast {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    background: var(--grey6);
+    color: var(--red);
+    border: 1px solid var(--red);
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    max-width: 380px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    z-index: 60;
+    display: none;
+  }
+  .toast.is-shown { display: block; }
+  .toast.is-info  { color: var(--text); border-color: var(--grey4-solid,var(--grey4)); }
+  /* an error is told in a popup over everything, the editor included, shaped like the confirm sheet the obs window draws; it waits until it is read */
+  /* with the veil class named too, or the 40 of .modal-veil further down wins and the popup would only sit over the editor by its place in the page */
+  .modal-veil.popup-veil { z-index: 80; }
+  .popup-card { width: min(400px, calc(100vw - 48px)); min-width: min(330px, calc(100vw - 48px)); padding: 18px 20px 16px; border-radius: 6px; }
+  .popup-head { display: flex; align-items: flex-start; gap: 10px; }
+  .popup-head svg { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; fill: var(--red); }
+  .popup-card h2 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  .popup-body { margin-top: 8px; font-size: 13px; line-height: 1.5; max-height: 42vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-line; user-select: text; }
+  .popup-body[hidden] { display: none; }
+  .popup-card .row { margin-top: 16px; }
+  .popup-card .row .btn { min-width: 84px; }
+
+  /* the save popup: the editor is locked behind it while the copy or the new original is written, and it follows the encode of the helper. it sits over the editor and the toast and under an error popup */
+  #save-veil { z-index: 70; }
+  /* a fast screenshot shows its busy button while the transparent veil holds the editor */
+  #save-veil.is-quiet { opacity: 0; transition: none; }
+  #save-veil.is-quiet .save-modal { visibility: hidden; animation: none; }
+  .save-modal { width: 380px; max-width: calc(100vw - 48px); }
+  .save-modal [hidden] { display: none; }
+  .save-modal .clip-name { margin: 2px 0 14px; font-size: 12px; color: var(--text_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .save-track { position: relative; height: 6px; border-radius: 3px; background: var(--grey3); overflow: hidden; }
+  .save-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; background: var(--link_accent); }
+  /* until the encode has started the bar slides instead of sitting empty */
+  .save-track.is-waiting .save-fill { width: 34%; animation: save-slide 1.15s ease-in-out infinite; }
+  .save-track.is-complete .save-fill { transition: width var(--anim_press) var(--ease_smooth); }
+  @keyframes save-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  .save-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .save-percent { color: var(--text_muted); }
+  .save-note { margin-top: 10px; }
+  /* the quiet line in the editor bar that says the edit is being kept as a draft */
+  .trim-draft-note { margin-left: 10px; font-size: 11px; font-weight: 400; color: var(--text_muted); opacity: 0; transition: opacity 240ms linear; pointer-events: none; }
+  .trim-draft-note.is-shown { opacity: .85; }
+  .meta .link-status.is-draft { color: var(--text_muted); }
+
+  /* "compress this clip" modal */
+  .modal-veil {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 40;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-veil.is-open { display: flex; }
+  .modal {
+    width: 360px;
+    background: var(--grey6);
+    border: 1px solid var(--grey4-solid,var(--grey4));
+    border-radius: 8px;
+    padding: 18px 18px 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+  .modal h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .modal .body { color: var(--text_muted); font-size: 12.5px; line-height: 1.5; }
+  .modal .body code {
+    background: var(--grey8);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11.5px;
+  }
+  .modal .row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .modal .row .btn { flex: 0 0 auto; }
+
+  /* trim modal -- the editor is a page of its own inside the clips view: a top bar, the video with a side panel, and the timeline along the bottom, covering the whole view until exit hands the clips back */
+  #trim-veil {
+    --ed-panel: color-mix(in srgb, var(--grey6) 45%, var(--grey7));
+    background: var(--grey7);
+    align-items: stretch;
+    justify-content: stretch;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* nothing of the editor highlights on a drag, apart from what is typed */
+  #trim-veil input, #trim-veil textarea { -webkit-user-select: text; user-select: text; }
+  /* the wide buttons of the editor grow and give only a little, a full-width button that scales like a small one jumps */
+  #trim-veil .editor-top .btn, .ed-tools .btn:not(.tl-mini), .ed-sub-edit .btn:not(.tl-mini), .ed-fx-card .btn { --hover_grow: 1.01; --press_shrink: .99; }
+  /* the layout is there, unseen, while the clip loads, so the timeline is built at the size it will be shown at */
+  #trim-veil.is-measuring { display: flex; visibility: hidden; }
+  #trim-veil.is-open { animation: none; }
+  #trim-veil.is-open .modal { animation: none; }
+  .trim-modal {
+    /* every track of the timeline, the video row and the audio rows alike, is this tall */
+    --tl-track-h: 40px;
+    --trim-strip-h: var(--tl-track-h);
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--grey7);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  /* the bar over the editor is the bar over the clips and the projector: the window colour with a hairline under it, and as tall as the tab bar (51px, the hairline included); three parts (name on the left, frame tools in the middle, actions on the right) so the middle stays centred and a long name ends in an ellipsis */
+  .editor-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    height: 51px;
+    padding: 0 14px;
+    background: var(--bg_window);
+    border-bottom: 1px solid var(--grey4-solid, var(--grey4));
+    position: relative;
+    z-index: 5;
+  }
+  .editor-lead { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .editor-actions { display: flex; gap: 8px; flex: 0 0 auto; justify-self: end; }
+  .editor-frame-tools { display: flex; align-items: center; gap: 6px; }
+  .editor-aspect { width: 196px; flex: none; }
+  /* the screenshot button is an icon button like the ones of the timeline toolbar, with the shared hover */
+  .editor-screenshot { position: relative; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; }
+  .editor-screenshot:hover { background: rgba(var(--text-rgb), .08); }
+  .editor-screenshot:disabled { opacity: .4; cursor: default; }
+  .editor-screenshot svg { width: 18px; height: 18px; fill: currentColor; }
+  .editor-screenshot:focus-visible { outline: 2px solid var(--primary_light); outline-offset: 2px; }
+  .editor-screenshot-spinner { display: none; width: 14px; height: 14px; border: 2px solid rgba(var(--text-rgb), .22); border-top-color: var(--text); border-radius: 50%; animation: clip-sort-spin .8s linear infinite; }
+  .editor-screenshot.is-busy svg { display: none; }
+  .editor-screenshot.is-busy .editor-screenshot-spinner { display: block; }
+  .editor-screenshot.is-busy:disabled { opacity: 1; }
+  /* the name of the clip and its pencil, the title row of a card at the size of the bar */
+  .editor-title { flex: 1 1 auto; min-width: 0; }
+  .editor-title .name { font-size: 14px; font-weight: 600; }
+  .editor-title .name-edit-input { max-width: 320px; }
+  /* exit opens its menu like the sort trigger does: the button takes the surface of the menu and loses its bottom edge so the two read as one shape */
+  .editor-exit-btn { display: inline-flex; align-items: center; gap: 4px; }
+  /* the arrow of the sort trigger, in the colour of the text */
+  .editor-exit-btn .clip-sort-chevron { margin-right: -4px; fill: currentColor; }
+  /* the button stays its size under the pointer and the press, so it never moves away from the menu that hangs off it */
+  #trim-veil .editor-top .editor-exit-btn { --hover_grow: 1; --press_shrink: 1; }
+  .editor-exit .clip-sort-item:disabled { opacity: .45; cursor: default; background: transparent; }
+  .editor-exit.is-open .editor-exit-btn { background: var(--grey5); border-color: var(--grey3); border-bottom-color: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0; position: relative; z-index: 10001; transform: none; }
+  .editor-exit .clip-sort-menu { min-width: 170px; }
+  /* the render settings: the shape of the other modals, with the resolution as a row of choices and the frame rate and bitrate as dropdowns side by side */
+  .render-veil { z-index: 60; }
+  .render-modal { width: 420px; }
+  .render-modal h2 { margin-bottom: 14px; }
+  .render-label { margin: 0 0 6px; font-size: 12px; color: var(--text_muted); }
+  .render-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+  .render-choice { height: 34px; padding: 0 6px; border: 1px solid var(--grey4-solid, var(--grey4)); border-radius: 6px; background: var(--grey7); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color 80ms linear, border-color 80ms linear, color 80ms linear; }
+  .render-choice:hover { background: var(--grey5); border-color: var(--button_border_hover); }
+  .render-choice.is-selected, .render-choice.is-selected:hover { background: var(--selected, var(--primary)); border-color: var(--selected, var(--primary)); color: var(--on-accent); }
+  .render-choice:focus-visible { outline: 2px solid var(--primary_light); outline-offset: 2px; }
+  .render-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .render-pair .combo { width: 100%; }
+  .render-replace-row { margin: 0 0 12px; }
+  .render-replace-note { display: block; color: var(--text_muted); font-size: 11.5px; }
+  .render-meta { display: flex; justify-content: space-between; gap: 12px; color: var(--text_muted); font-size: 12px; }
+  .editor-output { position:absolute; overflow:hidden; background:#000; }
+  /* without black bars only the frame that is saved is black, and the stage around it shows the page */
+  .editor-stage .trim-video-wrap.is-barless { background:transparent; }
+  .editor-picture { position:absolute; }
+  /* the tools on the left and the panel on the right stand against the edges of the window, square, the panels a half step lighter than the page and running into the toolbar of the timeline under them, with a hairline toward the video, like the bar over them; the timeline below needs no line, its drag handle sets it apart */
+  .editor-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) clamp(260px, 26vw, 340px) auto;
+    min-height: 0;
+  }
+  .editor-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px; }
+  .editor-stage .trim-video-wrap { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; border-radius: 4px; }
+  /* the preview is only the picture while editing: its controls live in the toolbar, and they come back over the video in fullscreen, the browsers own or the stand-in of a page embedded in obs */
+  #trim-veil .trim-video-wrap:not(:fullscreen, .rk-fs) .player-shade,
+  #trim-veil .trim-video-wrap:not(:fullscreen, .rk-fs) .trim-preview-controls,
+  #trim-veil .trim-video-wrap:not(:fullscreen, .rk-fs) .trim-seek-overlay { display: none; }
+  .tl-toolbar .trim-volume-control { position: static; opacity: 1; }
+  /* the volume in the toolbar is always open, its slider showing */
+  .tl-toolbar .volume-control { flex: 0 0 124px; width: 124px; height: 28px; background: transparent; transition: background-color 90ms linear; }
+  .tl-toolbar .volume-control:hover { width: 124px; background: rgba(var(--text-rgb), .08); }
+  .tl-toolbar .volume-slider-wrap { opacity: 1; }
+  .tl-toolbar .volume-btn { flex: 0 0 32px; width: 32px; height: 28px; color: var(--text); }
+  .tl-toolbar .icon-btn { flex: 0 0 32px; width: 32px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; }
+  .tl-toolbar .icon-btn:hover { background: rgba(var(--text-rgb), .08); }
+  .tl-toolbar .icon-btn svg, .tl-toolbar .volume-btn svg { width: 17px; height: 17px; fill: currentColor; }
+  .editor-side {
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 14px 14px;
+    background: var(--ed-panel);
+    border-left: 1px solid var(--grey4-solid, var(--grey4));
+  }
+  .editor-side::-webkit-scrollbar { display: none; }
+  /* the panel slides out to the right when what was selected is let go, the way the tools panel slides out to the left, holding a still copy of the card that went for the length of the slide */
+  #trim-veil .editor-side.is-closing { animation: ed-side-out 140ms ease-in both; pointer-events: none; }
+  #trim-veil .editor-side > .editor-card.ed-side-ghost { animation: none; }
+  @keyframes ed-side-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(10px); } }
+  /* the right panel is only there while something is selected, and the video takes its room otherwise; the bar of its tabs stays */
+  .editor-body:not(:has(.editor-side > :not([hidden]))) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .editor-side:not(:has(> :not([hidden]))) { display: none; }
+  .editor-card { flex: 0 0 auto; padding: 0; border: 0; background: transparent; }
+  .editor-card-title { display: flex; align-items: center; height: 38px; font-size: 13px; font-weight: 700; color: var(--text); margin: 0; }
+  .editor-card .trim-mode-row { margin: 0; border-top: 1px solid var(--hairline); }
+  .editor-card .editor-card-title + .trim-mode-row { border-top: 0; }
+  .editor-side .trim-tracks { margin: 0; }
+  @media (max-width: 640px) {
+    .editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .ed-left, .ed-rail-r { display: none; }
+    .editor-side { max-height: 34vh; }
+  }
+  /* stands in for the edit menu itself (a separate veil/modal, not an overlay on top of it) until the clips real duration is known and the trim bar/handles are set up from it -- the real editor only ever pops up once, already correct, instead of popping up early showing stale slider positions and an unloaded video. */
+  #trim-processing-veil { background: var(--grey7); z-index: 41; }
+  /* the shape of the editor while it loads (drawEditorSkeleton in clip-app.js); the wave over its blocks already says it is working, so the spinner goes */
+  .trim-processing-bones { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+  #trim-processing-veil.has-bones .trim-processing-spinner { display: none; }
+  .trim-processing-modal {
+    position: relative;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 28px 24px;
+  }
+  .trim-processing-spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid rgba(var(--text-rgb),.18);
+    border-top-color: var(--text);
+    border-radius: 50%;
+    animation: trim-processing-spin .8s linear infinite;
+  }
+  @keyframes trim-processing-spin { to { transform: rotate(360deg); } }
+  .trim-processing-label {
+    color: var(--text_muted);
+    font-size: 13px;
+  }
+  .trim-processing-stage {
+    min-height: 15px;
+    margin-top: -8px;
+    color: var(--text_muted);
+    font-size: 11px;
+    opacity: .75;
+    font-variant-numeric: tabular-nums;
+  }
+  /* the video sits inside a wrapper so we can absolutely-position a youtube-style seek overlay and a centered play/pause icon over it without affecting layout of the surrounding modal. locked to 16:9 so a non-16:9 clip letterboxes inside a consistent frame instead of resizing the wrap to match its own aspect ratio. */
+  .trim-video-wrap {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .trim-modal video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    display: block;
+    will-change: transform;
+  }
+  /* centered play/pause button -- visible on hover, fades out so the user can see the underlying frame while scrubbing. */
+  .trim-playpause-btn {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    border: none;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 120ms linear;
+    z-index: 2;
+  }
+  .trim-video-wrap:hover .trim-playpause-btn,
+  .trim-video-wrap.is-paused .trim-playpause-btn { opacity: 1; }
+  .trim-playpause-btn svg { width: 28px; height: 28px; fill: currentColor; display: block; }
+  /* youtube-style seek overlay on the bottom edge of the video. */
+  .trim-seek-overlay {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 22px;
+    background: linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0));
+    z-index: 3;
+  }
+  .trim-seek-fill {
+    position: absolute;
+    left: 0;
+    bottom: 6px;
+    height: 4px;
+    background: var(--primary_light);
+    pointer-events: none;
+  }
+  .trim-volume-control {
+    position: absolute;
+    left: 8px;
+    bottom: 28px;
+    z-index: 4;
+    opacity: 0;
+    transition: opacity 120ms linear;
+  }
+  .trim-video-wrap:hover .trim-volume-control,
+  .trim-video-wrap.is-paused .trim-volume-control { opacity: 1; }
+  /* the editor preview deliberately reuses the clip-card player chrome: one bottom control row, the same circular buttons, the same expanding volume control, and the same blue progress treatment. trim handles live on the separate timeline below, so this player only moves the playhead. */
+  .trim-video-wrap.preview .trim-preview-controls {
+    opacity: 0;
+    pointer-events: none;
+    bottom: 10px;
+  }
+  /* card hover previews intentionally keep their <video> transparent until lazy playback is ready. the editor already owns a loaded video, so it must stay visible at every play state. */
+  .trim-video-wrap.preview video { opacity: 1; }
+  /* a zoomed in video keeps its pixels sharp when the editor setting asks for it */
+  html[data-editor-zoom="sharp"] #trim-video[data-zoom] { image-rendering: pixelated; }
+  .trim-video-wrap.preview:hover .trim-preview-controls,
+  .trim-video-wrap.preview.is-paused .trim-preview-controls {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .trim-video-wrap .controls-left,
+  .trim-video-wrap .controls-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .trim-video-wrap .play-toggle-btn,
+  .trim-video-wrap .time-display { display: inline-flex; }
+  .trim-video-wrap .trim-playpause-btn {
+    position: static;
+    transform: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .55);
+    color: #fff;
+    opacity: 1;
+  }
+  .trim-video-wrap .trim-playpause-btn:hover { background: rgba(0, 0, 0, .85); }
+  .trim-video-wrap .trim-playpause-btn svg { width: 16px; height: 16px; }
+  .trim-video-wrap .trim-volume-control {
+    position: static;
+    opacity: 1;
+  }
+  .trim-video-wrap .trim-seek-overlay {
+    left: 0;
+    right: 0;
+    bottom: 43px;
+    height: 14px;
+    background: transparent;
+    border-radius: 0;
+    z-index: 4;
+  }
+  .trim-video-wrap .trim-seek-overlay::before {
+    top: 5px;
+    height: 4px;
+    background: rgba(255, 255, 255, .25);
+    border-radius: 0;
+  }
+  .trim-video-wrap .trim-seek-overlay:hover::before,
+  .trim-video-wrap .trim-seek-overlay.is-scrubbing::before {
+    top: 4px;
+    height: 6px;
+  }
+  .trim-video-wrap .trim-seek-fill {
+    top: 5px;
+    bottom: auto;
+    height: 4px;
+    border-radius: 0;
+    z-index: 2;
+  }
+  .trim-video-wrap .trim-seek-overlay:hover .trim-seek-fill,
+  .trim-video-wrap .trim-seek-overlay.is-scrubbing .trim-seek-fill {
+    top: 4px;
+    height: 6px;
+  }
+  .trim-video-wrap .trim-progress-hover {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 5px;
+    height: 4px;
+    background: rgba(var(--text-rgb), .35);
+    border-radius: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .trim-video-wrap .trim-seek-overlay:hover .trim-progress-hover,
+  .trim-video-wrap .trim-seek-overlay.is-scrubbing .trim-progress-hover {
+    top: 4px;
+    height: 6px;
+  }
+  /* danger-tinted "overwrite original" button. the first click "arms" it (turns red + text changes to "click again to confirm"); a second click within 3s actualy fires. avoids the ugly browser confirm() dialog. */
+  .btn.danger-action {
+    background-color: transparent;
+    border-color: var(--red);
+    color: var(--red);
+  }
+  .btn.danger-action:hover {
+    background-color: rgba(var(--danger-rgb), 0.12);
+    border-color: var(--red);
+  }
+  .btn.danger-action.is-armed {
+    background-color: var(--red);
+    color: #fff;
+    border-color: var(--red);
+  }
+  .btn.danger-action.is-armed:hover {
+    background-color: var(--red);
+    color: #fff;
+  }
+  /* the actual controls remain native ranges for keyboard/accessibility, while the filmstrip makes the cut points readable at a glance. */
+  .trim-timeline {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .trim-time-ruler {
+    position: absolute;
+    z-index: 5;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 33px;
+    color: rgba(var(--text-rgb), .62);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .trim-time-mark {
+    position: absolute;
+    top: 1px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .trim-time-mark::after {
+    content: "";
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    height: 8px;
+    border-left: 1px solid rgba(var(--text-rgb), .42);
+  }
+  .trim-time-minor {
+    position: absolute;
+    top: 24px;
+    width: 1px;
+    height: 4px;
+    background: rgba(var(--text-rgb), .24);
+    transform: translateX(-.5px) scaleX(.6);
+  }
+  /* the frames of the clip are drawn by the timeline into one canvas for the part of it in view, every frame as wide as the strip is tall, so a zoom never stretches one */
+  .trim-filmstrip {
+    position: relative;
+    display: block;
+    height: var(--trim-strip-h, 40px);
+    background: var(--grey8);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .trim-outside {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    background: rgba(5, 6, 9, .68);
+    pointer-events: none;
+  }
+  .trim-outside-start { left: 0; }
+  .trim-outside-end { right: 0; }
+  /* dual-handle range lives over the previews. its selected span adds the bright, bounded edit state instead of pretending the small slider is the whole workflow. */
+  .trim-bar {
+    position: relative;
+    height: var(--trim-strip-h, 38px);
+    margin: calc(-1 * var(--trim-strip-h, 38px)) 0 0;
+    z-index: 4;
+  }
+  .trim-bar::before {
+    display: none;
+  }
+  .trim-bar-track {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0; right: 0;
+    bottom: 0;
+    border: 0;
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  .trim-bar-range {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    background: transparent;
+    border: 1px solid rgba(var(--text-rgb), .95);
+    border-radius: 5px;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, .38);
+    pointer-events: none;
+  }
+  .trim-keyframe-marks {
+    display: none;
+    position: absolute;
+    z-index: 6;
+    left: 0;
+    right: 0;
+    top: -11px;
+    height: 8px;
+    transform: none;
+    pointer-events: none;
+  }
+  .trim-bar.is-snapping .trim-keyframe-marks { display: block; }
+  .trim-snap-mark {
+    position: absolute;
+    top: 0;
+    width: 1px;
+    height: 8px;
+    border-radius: 1px;
+    background: var(--blue2);
+    box-shadow: none;
+    transform: translateX(-50%);
+  }
+  .trim-scrubber {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    left: 0;
+    cursor: ew-resize;
+  }
+  .trim-bar input[type=range] {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: var(--trim-strip-h, 38px);
+    margin: 0;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    pointer-events: none;
+  }
+  /* a range thumb only travels the input width less its own 12px while the frame sits at the plain time percent, so each input is one thumb wider (the end one shifted left) to put the cap just inside the frame edge at every value */
+  #trim-start { width: calc(100% + 12px); }
+  #trim-end { left: -12px; width: calc(100% + 12px); }
+  .trim-bar input[type=range]::-webkit-slider-runnable-track {
+    background: transparent;
+    height: var(--trim-strip-h, 38px);
+    border: 0;
+  }
+  .trim-bar input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: var(--trim-strip-h, 38px);
+    border: 0;
+    border-radius: 0;
+    background: var(--text);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 6px rgba(0,0,0,.45);
+    cursor: pointer;
+    pointer-events: auto;
+    margin-top: 0;
+  }
+  /* keep the trim outline thin and continuous across the entire selected clip. each compact white endcap only gets one short center grip stroke, instead of a line that reaches the top and bottom edges. */
+  #trim-start::-webkit-slider-thumb {
+    border-radius: 5px 0 0 5px;
+    background-color: var(--text);
+    background-image: url(/icons/ui/trim-grip.svg);
+    background-size: 100% 100%;
+  }
+  #trim-end::-webkit-slider-thumb {
+    border-radius: 0 5px 5px 0;
+    background-color: var(--text);
+    background-image: url(/icons/ui/trim-grip.svg);
+    background-size: 100% 100%;
+  }
+  .trim-bar input[type=range]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--blue2);
+  }
+  .trim-bar input[type=range]::-webkit-slider-thumb:active { cursor: pointer; }
+  /* current playhead is separate from the cut handles: click or drag anywhere on the frames to move it without changing what will be kept. it is a white head in the ruler, between the time marks and the ticks and barely glowing, then a gap, then a plain line that runs on over the tracks */
+  .trim-playhead {
+    position: absolute;
+    z-index: 7;
+    top: 31px;
+    bottom: 0;
+    width: 2px;
+    background: var(--text);
+    pointer-events: none;
+    transform: translateX(-1px);
+  }
+  .trim-playhead::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -22px;
+    width: 26px;
+    height: 26px;
+    margin-left: -13px;
+    background: radial-gradient(circle closest-side, rgba(var(--text-rgb), .16) 0, rgba(var(--text-rgb), .05) 55%, rgba(var(--text-rgb), 0) 100%);
+  }
+  .trim-playhead::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -18px;
+    width: 13px;
+    height: 13px;
+    margin-left: -6.5px;
+    background: var(--text);
+    clip-path: path("M1.6 0H11.4Q13 0 13 1.6V7.4L6.5 13L0 7.4V1.6Q0 0 1.6 0Z");
+  }
+  /* a yes or no option of the editor: the name on the left, its explanation below and the switch at the far end, the switch itself coming from the shared _switch partial */
+  .trim-mode-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    user-select: none;
+  }
+  .trim-mode-row > span { order: 1; min-width: 0; }
+.trim-mode-row:has(input:disabled) { opacity: .6; }
+  .trim-mode-row:has(input:disabled) input { cursor: default; }
+
+  /* compress mode picker */
+  /* two stacked cards, each one click-to-pick. title + one-line trade-off blurb so the user doesnt have to remember which mode is which. */
+  .compress-mode-modal .clip-name {
+    font-size: 12px;
+    color: var(--text_muted);
+    margin: -2px 0 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compress-mode-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .compress-mode-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    background: var(--grey7);
+    border: 1px solid var(--grey4-solid,var(--grey4));
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    font: inherit;
+    transition: background 80ms linear, border-color 80ms linear;
+  }
+  .compress-mode-card:hover,
+  .compress-mode-card:focus-visible {
+    background: var(--grey5);
+    border-color: var(--button_border_hover);
+    outline: none;
+  }
+  .compress-mode-card .title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .compress-mode-card .blurb {
+    font-size: 11.5px;
+    color: var(--text_muted);
+    line-height: 1.4;
+  }
+  /* sits between the filename and the mode cards. visible warning that this flow replaces the source file -- the per-card blurbs talk about encode strategy, this one-liner makes the destructive nature of the operation impossible to miss. matches other destructive actions across the dock. */
+  .compress-mode-warning {
+    font-size: 12px;
+    color: var(--red);
+    margin: 0 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .compress-mode-warning svg {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+  }
+  /* disabled mode card -- used when the clip is already compressed in a way that makes this mode pointless (e.g. fast on an already-fast-compressed clip, or any mode on an already-slow-compressed clip). greyed out, no hover, no click. */
+  .compress-mode-card.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+  .compress-mode-card .reason {
+    display: none;
+    font-size: 11.5px;
+    color: var(--text_muted);
+    font-style: italic;
+    margin-top: 2px;
+  }
+  .compress-mode-card.is-disabled .reason { display: block; }
+  /* banner shown when the clip is already at maximum compression (slow) and no further compression would improve it. */
+  .compress-mode-locked {
+    display: none;
+    font-size: 12px;
+    color: var(--text_muted);
+    line-height: 1.5;
+    padding: 10px 12px;
+    background: var(--grey7);
+    border: 1px solid var(--grey4-solid,var(--grey4));
+    border-radius: 6px;
+  }
+  .compress-mode-locked b { color: var(--text); font-weight: 600; }
+  .compress-mode-modal.is-locked .compress-mode-list,
+  .compress-mode-modal.is-locked .compress-mode-warning { display: none; }
+  .compress-mode-modal.is-locked .compress-mode-locked { display: block; }
+  /* optional resolution reduction, folded into the same encode. persisted per clips window (localStorage), not a ReplayKit setting. */
+  .compress-downsample-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--text);
+    --sw-w: 34px;
+    --sw-h: 19px;
+  }
+  .compress-downsample-row > span { order: 1; min-width: 0; }
+  .compress-downsample-row[hidden] { display: none !important; }
+  .compress-downsample-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .compress-downsample-detail[hidden] { display: none !important; }
+  .compress-downsample-note {
+    font-size: 11.5px;
+    color: var(--text_muted);
+    line-height: 1.4;
+  }
+  .compress-mode-modal.is-locked .compress-downsample-row,
+  .compress-mode-modal.is-locked .compress-downsample-detail { display: none; }
+
+  /* controls that are mid-operation or locked shouldnt react to the pointer. ordered after the hover/active rules above so the equal-specificity opt-out wins. */
+  .btn:disabled,
+  .btn.is-busy,
+  .btn.is-progress,
+  .btn.is-flashing,
+  .tab-action:disabled,
+  .tab-action.is-disabled,
+  .tab-action.is-running,
+  .bulk-icon-btn:disabled,
+  .bulk-clear:disabled,
+  .btn.danger-action.is-armed,
+  .compress-mode-card.is-disabled {
+    transform: none;
+  }
+
+  /* chromium draws its own round play button over a video with no frame to show yet (a card whose thumbnail did not come), so videos without native controls never show its controls */
+  video:not([controls])::-webkit-media-controls, video:not([controls])::-webkit-media-controls-overlay-play-button, video:not([controls])::-webkit-media-controls-start-playback-button { display:none !important; -webkit-appearance:none; }
+
+  /* modals + toast: settle in rather than snapping. the veil fades, the panel rises into it. */
+  @keyframes rk-veil-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes rk-modal-in { from { opacity: 0; transform: translateY(10px) scale(.965); } to { opacity: 1; transform: none; } }
+  @keyframes rk-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  /* per-row fade + rise for menus that open -- staggered via nth-child delays at each menu. */
+  @keyframes rk-menu-item { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes rk-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  .modal-veil.is-open { animation: rk-veil-in 130ms ease both; }
+  .modal-veil.is-open .modal { animation: rk-modal-in 190ms var(--ease_pop) both; }
+  .toast.is-shown { animation: rk-toast-in 160ms var(--ease_pop) both; }
+  .modal-veil.modal-motion {
+    display: flex;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    animation: none;
+    transition: opacity var(--anim_press) ease-out, visibility 0s linear var(--anim_press);
+  }
+  .modal-veil.modal-motion.is-open {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0s;
+  }
+  .modal-veil.modal-motion > .modal {
+    animation: none;
+    transform: translateY(5px) scale(.988);
+    transition: transform var(--anim_press) ease-out;
+  }
+  .modal-veil.modal-motion.is-open > .modal {
+    transform: none;
+    transition: transform var(--anim_menu) var(--ease_smooth);
+  }
+</style>
+
+<style>
+  .section-heading:has(> .section-drag) { position:relative; }
+  .section-heading .section-drag { position:absolute; left:-17px; width:17px; box-sizing:border-box; padding-right:1px; margin:0; cursor:grab; }
+  @media (hover: hover) {
+    .section-heading > .section-drag { opacity:0; pointer-events:none; }
+    .section-heading:is(:hover, .is-floating) > .section-drag,
+    .section-heading > .section-drag:is(:focus-visible, :active) { opacity:1; pointer-events:auto; }
+  }
+  .export-gif-item[aria-disabled="true"] { opacity:.5; cursor:default; background:transparent; }
+  .section-heading .section-drag:active { cursor:grabbing; }
+  .section-heading .section-drag { touch-action:none; }
+  /* the red highlight and shake share the same rejection animation */
+  .name-edit-input.is-saving { opacity:.6; cursor:progress; }
+  .name-edit-input.is-invalid { outline:1px solid var(--red); outline-offset:-1px; }
+  .name-edit-input.is-rejected { --name-shake-distance:3px; animation:rk-name-reject 260ms ease-out; }
+  @keyframes rk-name-reject {
+    from, to {
+      border-color:var(--red);
+      background-color:color-mix(in srgb, var(--red) 18%, var(--grey7));
+      transform:none;
+    }
+    20% { transform:translateX(calc(-1 * var(--name-shake-distance))); }
+    45% { transform:translateX(var(--name-shake-distance)); }
+    70% { transform:translateX(calc(-.67 * var(--name-shake-distance))); }
+  }
+  /* while a section is carried every section folds to its heading, the carried heading floats over the others and they glide aside, the same motion as a track carried in the editor */
+  body.is-section-sorting :is(#favorites-grid,#linked-grid,#drafts-grid,#top-spacer,#grid,#bottom-spacer,#empty,#screenshots-grid,#screenshots-empty,#gifs-grid,#gifs-empty) { display:none !important; }
+  body.is-section-sorting, body.is-section-sorting * { cursor:grabbing !important; user-select:none; }
+  body.is-section-sorting .section-heading:not(.is-floating) { transition:transform 170ms cubic-bezier(.2,.7,.2,1); }
+  .section-heading.is-landed { animation:rk-section-land 420ms ease-out; border-radius:6px; }
+  @keyframes rk-section-land { from { background:rgba(var(--text-rgb),.10); } to { background:transparent; } }
+  .section-heading.is-floating { z-index:30; background:var(--bg_window); border-radius:6px; box-shadow:0 8px 18px rgba(0,0,0,.45); }
+  .section-drag::before { content:""; width:14px; height:14px; background:currentColor; mask:url(/icons/ui/section-grip.svg) center / contain no-repeat; }
+  .trim-video-wrap:has(.main-picture-handles:not([hidden])) { overflow:visible; }
+  .trim-video-wrap .main-picture-handles { position:absolute; left:50%; top:50%; z-index:6; border:1px solid var(--selected2); pointer-events:none; }
+  .main-picture-handles[hidden] { display:none; }
+  .main-picture-handles :is(.lay-grip,.lay-rot) { pointer-events:auto; touch-action:none; }
+</style>

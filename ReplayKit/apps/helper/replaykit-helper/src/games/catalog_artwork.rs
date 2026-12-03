@@ -302,7 +302,8 @@ fn fetch_steam(app_id: u32, hash: Option<&str>) -> Option<Vec<u8>> {
 
 // the icon hash of a steam game the catalog has none for, read from its store page and then its community page; a found hash is kept for the session and a miss is asked again after a while
 fn scraped_steam_icon_hash(app_id: u32) -> Option<String> {
-    static SCRAPED: OnceLock<Mutex<HashMap<u32, (Option<String>, Instant)>>> = OnceLock::new();
+    type ScrapeCache = HashMap<u32, (Option<String>, Instant)>;
+    static SCRAPED: OnceLock<Mutex<ScrapeCache>> = OnceLock::new();
     let scraped = SCRAPED.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some((hash, at)) = scraped.lock().unwrap_or_else(|e| e.into_inner()).get(&app_id)
         && (hash.is_some() || at.elapsed() < SCRAPE_RETRY)

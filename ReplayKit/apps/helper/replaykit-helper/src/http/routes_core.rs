@@ -70,6 +70,14 @@ pub fn handle_obs(r: &mut RouteRequest<'_>) -> Option<bool> {
 pub fn handle_app(r: &mut RouteRequest<'_>) -> Option<bool> {
     let path = r.path().to_string();
     match path.as_str() {
+        "/events" => {
+            if r.method() != "GET" {
+                response::send_plain(r.stream, 405, "GET required");
+                return Some(false);
+            }
+            crate::http::events::serve_sse(r.stream);
+            Some(false)
+        }
         "/status" => {
             let mut status = crate::hooks::upload_status_snapshot();
             if let Some(obj) = status.as_object_mut() {
@@ -80,8 +88,7 @@ pub fn handle_app(r: &mut RouteRequest<'_>) -> Option<bool> {
                 obj.insert("clipSave".into(), crate::hooks::clip_save_status());
                 obj.insert("clipFolders".into(), crate::hooks::clip_folders_status());
             }
-            response::send_json(r.stream, 200, &status);
-            Some(false)
+            Some(response::send_json_ka(r.stream, r.req, 200, &status))
         }
         "/page-error" => {
             // OBS's CEF keeps the console of a dock to itself, so _page-errors.html sends the script errors of a page here

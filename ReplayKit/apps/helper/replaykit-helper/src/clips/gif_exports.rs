@@ -101,7 +101,7 @@ pub fn list() -> io::Result<Vec<Value>> {
             util::meta_mtime_unix_secs(&meta),
         ));
     }
-    rows.sort_by(|a, b| b.2.cmp(&a.2));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.2));
     Ok(rows
         .into_iter()
         .map(|(name, size, _, mtime)| json!({ "name": name, "size": size, "mtime": mtime }))

@@ -253,7 +253,7 @@ pub fn candidates(files: &[PathBuf], max_files: usize) -> Vec<(PathBuf, Metadata
             Some((p.clone(), m, mt))
         })
         .collect();
-    with_meta.sort_by(|a, b| b.2.cmp(&a.2));
+    with_meta.sort_by_key(|a| std::cmp::Reverse(a.2));
     with_meta
         .into_iter()
         .take(max_files)

@@ -113,7 +113,7 @@ fn make(source: &Path, dir: &Path, gentle: bool) -> Result<(), String> {
         return Err(locales::message("common.ffmpegWasNotFound", &[]));
     }
     let meta = compression::get_video_metadata(&ffprobe_str, &ffmpeg_str, source);
-    if !meta.ok || !(meta.duration > 0.0) {
+    if !meta.ok || !meta.duration.is_finite() || meta.duration <= 0.0 {
         return Err(locales::message("editor.clipLengthCouldNotBeRead", &[]));
     }
     let duration = meta.duration;

@@ -28,11 +28,11 @@ pub const LAYER_POS_MIN: f64 = -0.5;
 pub const LAYER_POS_MAX: f64 = 1.5;
 
 pub fn video_speed_valid(speed: f64) -> bool {
-    speed >= VIDEO_SPEED_MIN && speed <= VIDEO_SPEED_MAX
+    (VIDEO_SPEED_MIN..=VIDEO_SPEED_MAX).contains(&speed)
 }
 
 pub fn audio_speed_valid(speed: f64) -> bool {
-    speed >= AUDIO_SPEED_MIN && speed <= AUDIO_SPEED_MAX
+    (AUDIO_SPEED_MIN..=AUDIO_SPEED_MAX).contains(&speed)
 }
 
 pub fn to_json() -> Value {

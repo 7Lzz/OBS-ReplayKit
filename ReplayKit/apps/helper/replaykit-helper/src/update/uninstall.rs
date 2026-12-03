@@ -138,7 +138,7 @@ fn start_setup(args: &[&str], failed: &str, what: &str) -> Result<u32, SetupExeE
     }
 
     let pid = updater::shell_execute_runas(&setup_exe, &joined, &cache_dir, SW_SHOWNORMAL.0)
-        .map_err(|e| SetupExeError::plain(e))?;
+        .map_err(SetupExeError::plain)?;
     if pid == 0 {
         return Err(SetupExeError::plain(failed.to_string()));
     }

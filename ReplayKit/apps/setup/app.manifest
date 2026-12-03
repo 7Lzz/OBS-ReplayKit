@@ -8,7 +8,7 @@
       </requestedPrivileges>
     </security>
   </trustInfo>
-  <!-- comctl32 v6 so the installer window (InstallerWindow.cs) gets the themed progress bar and buttons -->
+  <!-- comctl32 v6 so native dialog controls get themed styling -->
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*" />

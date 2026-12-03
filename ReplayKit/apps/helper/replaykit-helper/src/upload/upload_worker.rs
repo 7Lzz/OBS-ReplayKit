@@ -44,6 +44,7 @@ const TRANSPORT_ARGS: &[&str] = &[
     "--retry-all-errors",
 ];
 
+#[allow(clippy::too_many_arguments)]
 fn write_status(
     request_id: &str,
     progress_base: i32,
@@ -125,6 +126,7 @@ fn value_to_field_string(v: &Value) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn upload_file_to_s3_with_progress(
     url: &str,
     fields: &Map<String, Value>,

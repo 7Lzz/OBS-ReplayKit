@@ -39,9 +39,7 @@ use crate::security::UserOnlySecurity;
 
 const REPLAYKIT_VERSION: &str = env!("REPLAYKIT_VERSION");
 
-pub(crate) fn wide_null(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+pub(crate) use replaykit_shared::win32_common::to_wide_null as wide_null;
 
 fn windows_11_or_newer() -> bool {
     type RtlGetVersionFn = unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32;

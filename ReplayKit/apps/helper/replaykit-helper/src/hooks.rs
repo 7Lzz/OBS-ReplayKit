@@ -168,7 +168,7 @@ pub fn resolve_editor_source(raw_name: &str) -> Option<(String, PathBuf)> {
     crate::clips::get_editor_source(raw_name).map(|c| (c.name, c.full))
 }
 
-pub fn cached_thumbnail(name: &str, full: &PathBuf) -> Option<PathBuf> {
+pub fn cached_thumbnail(name: &str, full: &std::path::Path) -> Option<PathBuf> {
     crate::clips::media_get_cached_thumbnail(name, full)
 }
 

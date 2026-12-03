@@ -482,7 +482,7 @@ pub fn select_bongo_input(
     current
 }
 
-pub fn remove_bongo_standby(sources: &mut Vec<Value>, groups: &mut Vec<Value>) {
+pub fn remove_bongo_standby(sources: &mut Vec<Value>, groups: &mut [Value]) {
     let standby: Vec<(String, String)> = sources
         .iter()
         .filter_map(|s| {

@@ -308,12 +308,14 @@ pub fn handle_connection(stream: TcpStream, port: u16) {
         return;
     };
     let mut reader = BufReader::with_capacity(8192, stream);
-    // every route answers once and closes (Connection: close from no_store_headers) except /file/, which can ask to keep going so a video element's next range request reuses this socket instead of paying a fresh TCP handshake per chunk
+    // high-frequency GETs (thumbnails, polls, ranged /file/) reuse one socket instead of paying a fresh TCP handshake per request; capped so idle sockets never pin a worker
+    const MAX_KEEP_ALIVE_REQUESTS: u32 = 32;
     let mut kept_alive = false;
+    let mut served: u32 = 0;
 
     loop {
         let base_timeout = if kept_alive {
-            Duration::from_millis(500)
+            Duration::from_millis(1200)
         } else {
             Duration::from_secs(5)
         };
@@ -338,7 +340,8 @@ pub fn handle_connection(stream: TcpStream, port: u16) {
             break;
         }
         let keep_alive = dispatch_request(&mut writer, &mut req, port);
-        if !keep_alive {
+        served += 1;
+        if !keep_alive || served >= MAX_KEEP_ALIVE_REQUESTS {
             break;
         }
         // the next request is read through the same reader, so one already held by its read-ahead is not missed

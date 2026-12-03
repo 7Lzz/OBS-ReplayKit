@@ -147,8 +147,7 @@ fn overlapped_write_all(pipe: HANDLE, event: HANDLE, data: &[u8], timeout_ms: u3
                 ..Default::default()
             };
             let mut n = 0u32;
-            let res = WriteFile(pipe, Some(&data[written..]), Some(&mut n), Some(&mut ov));
-            if res.is_err() {
+            if let Err(werr) = WriteFile(pipe, Some(&data[written..]), Some(&mut n), Some(&mut ov)) {
                 if GetLastError() == ERROR_IO_PENDING {
                     let w = WaitForSingleObject(event, rem);
                     if w != WAIT_OBJECT_0 {
@@ -158,7 +157,7 @@ fn overlapped_write_all(pipe: HANDLE, event: HANDLE, data: &[u8], timeout_ms: u3
                     }
                     GetOverlappedResult(pipe, &ov, &mut n, false).map_err(|e| e.to_string())?;
                 } else {
-                    return Err(res.unwrap_err().to_string());
+                    return Err(werr.to_string());
                 }
             }
             if n == 0 {
@@ -189,8 +188,7 @@ fn overlapped_read_line(pipe: HANDLE, event: HANDLE, timeout_ms: u32) -> Result<
                 ..Default::default()
             };
             let mut read = 0u32;
-            let res = ReadFile(pipe, Some(&mut chunk[..]), Some(&mut read), Some(&mut ov));
-            if res.is_err() {
+            if let Err(rerr) = ReadFile(pipe, Some(&mut chunk[..]), Some(&mut read), Some(&mut ov)) {
                 let err = GetLastError();
                 if err == ERROR_IO_PENDING {
                     let w = WaitForSingleObject(event, rem);
@@ -215,7 +213,7 @@ fn overlapped_read_line(pipe: HANDLE, event: HANDLE, timeout_ms: u32) -> Result<
                     }
                     return Ok(None);
                 } else {
-                    return Err(res.unwrap_err().to_string());
+                    return Err(rerr.to_string());
                 }
             } else {
                 read as usize
@@ -388,7 +386,7 @@ fn launch(title: &str, keep_secs: i32) -> bool {
     if win32::is_admin() {
         log::write("Starting the share window thru the shell, since the helper runs as admin");
         let lnk = windows_env::temp_scratch().join("share-window-launch.lnk");
-        return windows_env::shell_launch_start(&exe, &arguments, &lnk, |msg| log::write(msg));
+        return windows_env::shell_launch_start(&exe, &arguments, &lnk, log::write);
     }
     let cmd = format!("{} {arguments}", quote_arg(&exe.to_string_lossy()));
     let pid = win32::spawn_detached(&cmd, exe.parent());

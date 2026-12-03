@@ -1,0 +1,939 @@
+<style>
+  .card, .screenshot-card {
+    position: relative;
+    background: var(--bg_card);
+    border: 1px solid var(--grey4-solid,var(--grey4));
+    border-radius: 6px;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    /* hover lift uses `translate` (the individual property, integer px, vertical only) so it composes with the translate3d that positions virtualized cards and can never drift a card sideways. the thumbnail does the "grow" instead -- it scales inside .previews overflow:clip so the card box, and the progress bar glued to its bottom edge, never move relative to each other. `transform` itself stays untransitioned so a recycled card snaps to its new slot. */
+    translate: 0 0;
+    transition: translate 160ms var(--ease_smooth), box-shadow 200ms var(--ease_smooth), border-color 100ms linear, opacity 150ms linear;
+    overflow-anchor: none;
+    /* keep card layout isolated without content-visibility. OBS CEF can flicker grid children after maximize/restore when content-visibility:auto is combined with virtualized rows and lazy media. */
+    contain: layout style;
+  }
+  .card.menu-open { z-index: 20; }
+  .preview {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    overflow: clip;
+    /* the scrub dot is centred on the (bottom-flush) progress bar, so part of it naturally sits past .previews own bottom edge -- that overhang onto the card body below is the intended look, not a bug, so this margin lets it render instead of getting cut off. overflow:hidden cant do this (no clip-margin concept); overflow:clip can. */
+    overflow-clip-margin: 6px;
+    border-radius: 5px 5px 0 0;
+    cursor: pointer;
+  }
+  /* groups the thumb + video into one layer under the overlay controls. */
+  .preview-media {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 5px 5px 0 0;
+  }
+  .preview:is(:fullscreen, .rk-fs) .preview-media,
+  .preview:-webkit-full-screen .preview-media { border-radius: 0; }
+  .preview .thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    background: #000;
+    border-radius: 5px 5px 0 0;
+  }
+  .preview video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    background: #000;
+    opacity: 0;
+    transition: opacity 80ms linear;
+    border-radius: 5px 5px 0 0;
+    will-change: transform;
+  }
+  /* the fullscreen target is the .preview container now (not the <video> itself), so the browser doesnt fire its built-in dblclick=exit-fullscreen shortcut. we size the container to 100%/100% and let the video letterbox-fit inside it. */
+  .preview:is(:fullscreen, .rk-fs),
+  .preview:-webkit-full-screen {
+    width: 100%;
+    height: 100%;
+    background: #000;
+  }
+  .preview:is(:fullscreen, .rk-fs) video,
+  .preview:-webkit-full-screen video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    opacity: 1;
+    border-radius: 0;
+  }
+  .preview:is(:fullscreen, .rk-fs) .theater-btn,
+  .preview:-webkit-full-screen .theater-btn { display: none; }
+  .preview:is(:fullscreen, .rk-fs) .select-clip-btn,
+  .preview:-webkit-full-screen .select-clip-btn,
+  .preview:is(:fullscreen, .rk-fs) .favorite-btn,
+  .preview:-webkit-full-screen .favorite-btn { display: none; }
+  .preview.is-playing.is-video-ready video {
+    opacity: 1;
+  }
+  /* resting cards just get a light dim so the thumbnail reads as "not playing" -- no play glyph. it lifts on hover. */
+  .preview .play-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.28);
+    opacity: 1;
+    transition: opacity 160ms linear;
+    pointer-events: none;
+  }
+  .card:hover .preview .play-overlay,
+  .preview.is-playing .play-overlay { opacity: 0; }
+
+  /* preview controls (volume + fullscreen, bottom of preview) - float over the video, fade in on card hover so resting cards look clean. the two halves (left = volume, right = fullscreen) sit above the progress bar. */
+  .preview-controls {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 4;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms linear;
+    /* everything in here floats on the video -- keep it white regardless of theme */
+    color: #fff;
+  }
+  .card:hover .preview-controls { opacity: 1; pointer-events: auto; }
+
+  .icon-btn {
+    background: rgba(0, 0, 0, 0.55);
+    border: none;
+    /* sits on the video thumbnail -- fixed white icon on a dark pill, independent of the theme */
+    color: #fff;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 80ms linear;
+  }
+  .icon-btn:hover { background: rgba(0, 0, 0, 0.85); }
+  .icon-btn svg  { width: 16px; height: 16px; fill: currentColor; display: block; }
+  .favorite-btn {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 5;
+    width: 32px;
+    height: 32px;
+    border: none;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 80ms linear, color 80ms linear;
+  }
+  .favorite-btn:hover { background: rgba(0, 0, 0, 0.85); }
+  /* filled star (favorited) renders in youtube-/imdb-style gold so it reads at a glance against the dark card; outline state keeps the white-on-translucent look so its visible without competing for attention with the play button. */
+  .favorite-btn.is-favorite { color: var(--favorite); }
+  .favorite-btn svg {
+    width: 22px;
+    height: 22px;
+    fill: currentColor;
+    display: block;
+  }
+  /* a card of the drafts tab carries the edit icon over its whole picture, faint, as the mark of what it is. it goes the moment the card is hovered or its clip plays, so it never sits on the video the person came to look at */
+  .draft-mark { display: none; }
+  .card.is-draft-card .draft-mark {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    color: #fff;
+    opacity: .22;
+    transition: opacity 160ms linear;
+  }
+  .card.is-draft-card .draft-mark svg {
+    width: min(45%, 170px);
+    height: auto;
+    aspect-ratio: 1;
+    fill: currentColor;
+    filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .45));
+  }
+  .card.is-draft-card:hover .draft-mark,
+  .card.is-draft-card .preview.is-playing .draft-mark { opacity: 0; }
+  /* the way from the home view into the clips view: a small round button in the corner of a clip, shown while the pointer is on it */
+  .locate-btn { display: none; }
+  .rk-home .locate-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 5;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms linear, background-color 80ms linear;
+  }
+  .rk-home .card:hover .locate-btn,
+  .rk-home .locate-btn:focus-visible { opacity: 1; }
+  .rk-home .locate-btn:hover { background: rgba(0, 0, 0, 0.85); }
+  .rk-home .locate-btn svg { width: 17px; height: 17px; fill: currentColor; display: block; }
+  .rk-home .preview:is(:fullscreen, .rk-fs) .locate-btn,
+  .rk-home .card.is-theater-card .locate-btn { display: none; }
+  /* the clip the clips view was opened on: a soft ring, a faint glow and a wash behind the title, all in the text colour like the wash of the tab that is on, that come up and fade, once */
+  @keyframes rk-locate {
+    0% { box-shadow: 0 0 0 0 rgba(var(--text-rgb), 0), 0 0 0 0 rgba(var(--text-rgb), 0), inset 0 0 0 999px rgba(var(--text-rgb), 0); }
+    14% { box-shadow: 0 0 0 3px rgba(var(--text-rgb), .5), 0 0 22px 4px rgba(var(--text-rgb), .16), inset 0 0 0 999px rgba(var(--text-rgb), .16); }
+    70% { box-shadow: 0 0 0 3px rgba(var(--text-rgb), .4), 0 0 18px 3px rgba(var(--text-rgb), .12), inset 0 0 0 999px rgba(var(--text-rgb), .12); }
+    100% { box-shadow: 0 0 0 0 rgba(var(--text-rgb), 0), 0 0 0 0 rgba(var(--text-rgb), 0), inset 0 0 0 999px rgba(var(--text-rgb), 0); }
+  }
+  .card.is-located, .screenshot-card.is-located { animation: rk-locate 2400ms var(--ease_smooth) 1 both; }
+  /* multi-select lives on the opposite corner from Favorite: a quiet empty circle becomes a checked blue control, then the toolbar exposes the bulk operations. */
+  .select-clip-btn {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    z-index: 5;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .select-clip-btn:hover { background: transparent; }
+  .select-clip-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.35; }
+  /* transparent-white (not `none`) so the fill can animate to solid when the card is ticked. */
+  .select-clip-btn .select-ring { fill: rgba(var(--text-rgb), 0); transition: fill 140ms linear, stroke 140ms linear; }
+  /* the check just fades + eases up to full size when a card is ticked -- no overshoot/bounce. */
+  .select-clip-btn .select-check {
+    fill: none;
+    opacity: 0;
+    scale: 0.7;
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: opacity 110ms ease, scale 150ms var(--ease_smooth);
+  }
+  .select-clip-btn,
+  .favorite-btn {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms linear, background-color 80ms linear;
+  }
+  .card:hover .select-clip-btn,
+  .card:hover .favorite-btn,
+  .card.is-selected .select-clip-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .card.is-selected { border-color: var(--primary-solid,var(--primary)); box-shadow: 0 0 0 1px var(--primary-solid,var(--primary)); }
+  .card.is-selected .select-clip-btn { background: transparent; }
+  .card.is-selected .select-clip-btn .select-ring { display: block; fill: var(--primary); stroke: var(--primary); }
+  .card.is-selected .select-clip-btn .select-check { stroke: var(--on-accent); stroke-width: 1.55; opacity: 1; scale: 1; }
+  body.is-selection-mode .card:not(.is-selected):not(.menu-open) { opacity: .58; }
+  body.is-selection-mode .card:not(.is-selected):not(.menu-open):hover { opacity: .78; }
+  body.is-selection-mode .card { cursor: pointer; }
+
+  /* volume "pill": icon and slider live inside one rounded container that expands on hover. no gap, no absolute positioning, no dead zone -- moving the cursor from the icon to the slider keeps the pill hovered the whole way. */
+  .volume-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 28px;
+    width: 28px;
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 14px;
+    overflow: hidden;
+    transition: width 200ms var(--ease_smooth), background-color 80ms linear;
+  }
+  .volume-control:hover {
+    width: 124px;
+    background: rgba(0, 0, 0, 0.85);
+  }
+  .volume-btn {
+    flex: 0 0 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+  .volume-btn svg { width: 16px; height: 16px; fill: currentColor; display: block; }
+  /* youtube-style speaker waves: every arc + the mute X live in the svg at once, hidden by default. the buttons data-level (set by syncVolumeUi) reveals just as many as the current volume warrants, and each one eases in/out from the speaker edge on its own -- so 24%->50% grows only the 2nd arc, 50%->24% retracts only the 2nd arc, etc. no re-render, no restaged animation. */
+  .volume-btn .vol-wave,
+  .volume-btn .vol-x {
+    transform-box: fill-box;
+    opacity: 0;
+    scale: 0.3;
+    transition: opacity 170ms ease, scale 260ms var(--ease_smooth);
+  }
+  .volume-btn .vol-wave { transform-origin: left center; }
+  .volume-btn .vol-x { transform-origin: center; }
+  .volume-btn:not([data-level="1"]):not([data-level="2"]):not([data-level="3"]) .vol-x { opacity: 1; scale: 1; }
+  .volume-btn:is([data-level="1"], [data-level="2"], [data-level="3"]) .vol-wave-1,
+  .volume-btn:is([data-level="2"], [data-level="3"]) .vol-wave-2,
+  .volume-btn[data-level="3"] .vol-wave-3 { opacity: 1; scale: 1; }
+  .volume-slider-wrap {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 2px;
+    min-width: 0;
+    opacity: 0;
+    transition: opacity 120ms linear;
+  }
+  .volume-control:hover .volume-slider-wrap { opacity: 1; }
+  .volume-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: rgba(var(--text-rgb), 0.3);
+    border-radius: 2px;
+    outline: none;
+    margin: 0;
+  }
+  .volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text);
+    cursor: pointer;
+    border: none;
+  }
+
+  /* duration badge: bottom-right pill on the thumbnail, youtube-style. hidden until the js probe fills it in (probeduration reads the video metadata when the card scrolls into view). stays visible in fullscreen but auto-hides with the rest of the overlay via the is-idle rule. */
+  .duration-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    z-index: 3;
+    padding: 2px 6px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    border-radius: 3px;
+    pointer-events: none;
+    line-height: 1.3;
+    display: none;
+  }
+  .duration-badge.is-ready { display: block; }
+  /* the badge is a "thumbnail garnish" -- it shouldnt sit on top of the actual video. hide it whenever the user has expressed intent to watch: .card:hover -- mouse is over the card. the hover preview will start playing in a moment; hide immediately so the badge doesnt lag behind the user and sit on top of live frames. .preview.is-playing -- belt-and-suspenders for the case where playback was started without a hover (programmatic / fullscreen). .preview:fullscreen -- bottom bars "0:36 / 1:00" is the source of truth in fullscreen. wins over .is-ready via the longer selector chain alone; no !important needed. */
+  .card:hover .duration-badge.is-ready,
+  .preview.is-playing .duration-badge.is-ready,
+  .preview:is(:fullscreen, .rk-fs) .duration-badge.is-ready,
+  .preview:-webkit-full-screen .duration-badge.is-ready {
+    display: none;
+  }
+  /* codec badge: same thumbnail-garnish treatment as the duration badge, mirrored to the bottom-left corner. red tint is the one state worth a second look -- hevc still tagged hev1, meaning this specific clip hasnt gone thru the auto-fix yet and may not play on an iphone. */
+  .codec-badge {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    z-index: 3;
+    padding: 2px 6px;
+    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 3px;
+    pointer-events: none;
+    line-height: 1.3;
+    display: none;
+  }
+  .codec-badge.is-ready { display: block; }
+  .codec-badge.is-unfixed { background: rgba(var(--danger-rgb), 0.55); }
+  .card:hover .codec-badge.is-ready,
+  .preview.is-playing .codec-badge.is-ready,
+  .preview:is(:fullscreen, .rk-fs) .codec-badge.is-ready,
+  .preview:-webkit-full-screen .codec-badge.is-ready {
+    display: none;
+  }
+
+  /* duration progress bar at the very bottom of the preview. always visible -- the empty bar marks a video, the fill animates while a hover preview plays. in fullscreen the bar is also a click + drag scrubber (handler wired in buildcard). */
+  /* hit area only, fixed size -- big enough to grab comfortably at any time. the visible bar is the ::before track below, not this element, on purpose: a bottom-anchored box whose height is both transitioned and left to auto-resolve its top (top: auto + bottom: 0 + height) never actually repaints on chromium even though getcomputedstyle reports the new height correctly -- confirmed by disabling the transition, which unstuck it immediately. explicitly animating top+height together (like the fullscreen bar below already does) sidesteps that entirely, so the growing pieces here do the same instead of animating this elements own height. */
+  .progress-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    z-index: 3;
+    cursor: pointer;
+  }
+  .progress-bar::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 5px;
+    height: 3px;
+    background: rgba(0, 0, 0, 0.75);
+    transition: top 80ms linear, height 80ms linear;
+  }
+  /* grows the bar a bit and reveals the scrub dot below, same idea as the fullscreen bar -- 3px is fine to look at but too thin to reliably grab with a mouse. top+height move together so the bottom edge (top+height) stays fixed at 8px, i.e. the track stays flush with the bottom of the hit area (and .previews visible bottom edge) on both sides of the grow. */
+  .progress-bar:hover::before,
+  .progress-bar.is-scrubbing::before {
+    top: 3px;
+    height: 5px;
+  }
+  /* scoped to .progress-bar -- this used to be a bare .progress-fill selector, which also matched the unrelated .progress-fill span inside the compress/upload button (.btn.is-progress) since they share a class name. its unscoped top/height leaked into that button through the cascade (higher-specificity .btn.is-progress .progress-fill never set its own height to override it), collapsing the fill into a 3px strip pinned to the top instead of covering the button. confirmed 2026-08-11. */
+  .progress-bar .progress-fill {
+    position: absolute;
+    left: 0;
+    top: 5px;
+    height: 3px;
+    width: 0%;
+    background: var(--primary_light);
+    /* no css transition on width: its repainted every animation frame from the requestanimationframe loop in buildcard(), so easing would just lag the bar behind the real playhead. top/height do transition, same reasoning as ::before above. */
+    transition: top 80ms linear, height 80ms linear;
+  }
+  .progress-bar:hover .progress-fill,
+  .progress-bar.is-scrubbing .progress-fill {
+    top: 3px;
+    height: 5px;
+  }
+  /* dock-sized scrub dot, hidden until the bar is hovered or being dragged -- scaled down version of the fullscreen one below (same anchor-to-fill-edge trick). centred on the fill itself (top:50%), which is bottom-flush against .previews edge, so the dot naturally straddles that edge and overhangs a little onto the card body below -- thats the intended look, not a bug; .previews overflow-clip-margin (see .preview) is what lets that overhang actually render instead of getting cut off. */
+  .progress-scrub-dot {
+    position: absolute;
+    right: -5px;
+    top: 50%;
+    transform: translateY(-50%) scale(0);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--primary_light);
+    pointer-events: none;
+    transition: transform 80ms ease-out;
+  }
+  .progress-bar:hover .progress-scrub-dot,
+  .progress-bar.is-scrubbing .progress-scrub-dot {
+    transform: translateY(-50%) scale(1);
+  }
+  /* fullscreen-only player chrome (youtube-style) - when the .preview container is the fullscreen element (not the <video>), theres no native browser hud to fall back on. we build one that mirrors youtubes bottom-bar shape: a single transparent panel running edge-to-edge along the bottom of the viewport, holding a thin progress bar with a scrub dot up top and a row of [play/pause | volume | time text ........ fs] under it. a dark gradient fades the bottom 25% of the video so light scenes dont make the controls illegible. hide-from-dock: every element added for the fullscreen player (play-toggle-btn, time-display, settings gear) carries `display: none` here -- the fullscreen rules below switch them on. progress-scrub-dot is not in this list anymore -- it has its own dock-visible styling above. */
+  .preview .play-toggle-btn,
+  .preview .time-display,
+  .preview .settings-wrap { display: none; }
+  /* the screenshot button is for a clip watched big: theater mode, next to the theater button, and fullscreen, next to the settings */
+  .preview .snap-btn { display: none; }
+  .card.is-theater-card .preview .snap-btn, .preview:is(:fullscreen, .rk-fs) .snap-btn, .preview:-webkit-full-screen .snap-btn { display: inline-flex; }
+  .snap-btn.is-busy { opacity: .65; cursor: progress; animation: rk-card-pulse 1s ease-in-out infinite; }
+  .icon-btn.snap-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .preview:is(:fullscreen, .rk-fs) .settings-wrap,
+  .preview:-webkit-full-screen .settings-wrap {
+    display: inline-flex;
+    position: relative;
+  }
+  /* youtube-style playback-speed popup. anchored above the gear, opens on .is-open. the styling matches the rest of the docks dark-glass menus (auth menu, card more-menu) -- subtle translucent black background, no flashy accent border. */
+  /* playback-speed popup -- styled 1:1 with youtubes actual ytp-variable-speed-panel. values pulled from getcomputedstyle(.ytp-settings-menu) on a live youtube.com page: 60% black background (not super transparent, not backdrop-blur), 12px radius, no shadow, no border. inner controls are subtle translucent-white pills/chips at 10% alpha (20% when active), no borders. the obs-blue accent is kept only on the active pill so the player chrome reads as "youtube but ours". */
+  .settings-menu {
+    position: absolute;
+    right: 0;
+    /* sit above the progress bar (at bottom:56px in fullscreen). */
+    bottom: calc(100% + 20px);
+    width: 330px;                /* youtube value */
+    background: rgba(0, 0, 0, 0.6);
+    border: 0;
+    border-radius: 12px;
+    padding: 0;
+    box-shadow: none;
+    color: rgb(238, 238, 238);
+    z-index: 10;
+    /* sits above the gear, so it grows up out of its bottom edge and eases back down to close -- mirror of the menus that drop. */
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(10px) scale(.96);
+    transform-origin: bottom center;
+    transition: opacity 160ms ease, transform var(--anim_menu) var(--ease_smooth), visibility 0s linear var(--anim_menu);
+  }
+  .settings-wrap.is-open .settings-menu {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition: opacity 130ms ease, transform var(--anim_menu) var(--ease_smooth);
+  }
+  /* header: gear glyph + "playback speed" label. no divider line -- youtube uses generous whitespace instead. */
+  .settings-menu .menu-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px 0;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: rgb(238, 238, 238);
+    border: 0;
+  }
+  .settings-menu .menu-header svg {
+    width: 12px;
+    height: 18px;
+    fill: currentColor;
+  }
+  /* big centred current-value readout. youtube uses font-weight: 900 for the "1.00x" -- a very heavy display weight that makes the value stand out without taking up extra room. the number itself is now an <input> so the user can type any custom rate; the "x" suffix is a static sibling so they cant accidentally edit or delete it. */
+  .speed-current {
+    text-align: center;
+    font-size: 18px;
+    font-weight: 900;
+    color: rgb(238, 238, 238);
+    font-variant-numeric: tabular-nums;
+    margin: 20px 16px 12px;
+    letter-spacing: 0.01em;
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 1px;
+  }
+  .speed-current-value {
+    /* strip all defualt <input> chrome so it reads as plain text. */
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    border: 0;
+    outline: 0;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    width: 5ch;             /* fits "16.00" -- the longest possible readout, since tofixed(2) always shows 2 decimals and speed_max is 16 -- without clipping the last digit */
+    cursor: text;
+    /* underline always shown so its clear this number is clickable/editable, not just a label; brightens further on focus. */
+    border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+    transition: border-color 80ms linear;
+  }
+  .speed-current-value:focus {
+    border-bottom-color: rgba(255, 255, 255, 0.85);
+  }
+  .speed-current-unit {
+    margin-left: 1px;
+  }
+  /* slider row: [-] [========o========] [+]. */
+  .speed-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    margin-bottom: 16px;
+  }
+  .speed-step-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: 16px;
+    color: #fff;
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: background-color 80ms ease-out;
+  }
+  .speed-step-btn:hover  { background: rgba(255, 255, 255, 0.20); }
+  .speed-step-btn:active { background: rgba(255, 255, 255, 0.28); }
+  .speed-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.3);
+    border-radius: 2px;
+    outline: none;
+  }
+  .speed-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text);
+    cursor: pointer;
+    border: 0;
+  }
+  /* quick-select preset pills. youtube renders them as a strip of chips with 10% white background and 16px radius. pills flex to share the row evenly (rather than a fixed 53px) so however many there are, they still fill the fixed-width menu -- needed once the 10x pill joined the original five. active pill flips to obs blue (our accent) rather than youtubes subtle 20% white -- single sharp brand colour across the chrome. */
+  .speed-pills {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 14px;
+    justify-content: space-between;
+  }
+  .speed-pill {
+    flex: 1;
+    height: 32px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: 16px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: #fff;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 80ms ease-out;
+  }
+  .speed-pill:hover { background: rgba(255, 255, 255, 0.20); }
+  .speed-pill.is-active {
+    background: var(--primary);
+    color: var(--on-accent);
+  }
+
+  /* center play/pause flash. pops in with a quick scale+fade-out every time the user toggles playback via click on the video surface, the play-toggle button, or the space key. mirrors the youtube indicator. js adds .is-flashing for 500 ms. */
+  .center-pulse {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 46px;
+    height: 46px;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 5;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 350ms ease-out, transform 350ms ease-out;
+  }
+  .center-pulse svg { width: 22px; height: 22px; fill: var(--text); }
+  /* the dock preview is small, so the flash matches the old resting play button; give it room in fullscreen. */
+  .preview:is(:fullscreen, .rk-fs) .center-pulse,
+  .preview:-webkit-full-screen .center-pulse { width: 76px; height: 76px; }
+  .preview:is(:fullscreen, .rk-fs) .center-pulse svg,
+  .preview:-webkit-full-screen .center-pulse svg { width: 38px; height: 38px; }
+  .center-pulse.is-flashing {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+    transition: opacity 80ms linear, transform 80ms linear;
+  }
+
+  /* the shaded backdrop that sits behind the controls when fullscreen. kept short (covers only the control strip + progress bar, not anything above) so it doesnt bleed dark into the settings popup that pops above the gear. earlier this was 110px tall, which meant the popup -- at bottom:64px from the screen, on top of the still-opaque part of the gradient -- read as opaque even at 28% alpha. now the shade tops out at 64px; the popup sits above that and gets the real video as its backdrop. */
+  .preview .player-shade {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 64px;
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(to top,
+                  rgba(0, 0, 0, 0.85) 0%,
+                  rgba(0, 0, 0, 0.50) 60%,
+                  rgba(0, 0, 0, 0) 100%);
+    opacity: 0;
+    transition: opacity 120ms linear;
+  }
+  .preview:is(:fullscreen, .rk-fs) .player-shade,
+  .preview:-webkit-full-screen .player-shade { opacity: 1; }
+
+  /* theater mode: match the fullscreen player -- controls always shown over a shade, and the seek scrubber lifted above the controls row instead of sitting flush at the very bottom of the stage. */
+  .card.is-theater-card .preview-controls { opacity: 1; pointer-events: auto; }
+  .card.is-theater-card .player-shade { opacity: 1; }
+  .card.is-theater-card .progress-bar { bottom: 42px; height: 12px; }
+  .card.is-theater-card .progress-fill { background: var(--primary_light); }
+  /* the play and pause button of fullscreen, left of the volume as there, but small and round like the other buttons of theater mode */
+  .card.is-theater-card .controls-left { display: flex; align-items: center; gap: 4px; }
+  .card.is-theater-card .play-toggle-btn {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    transition: background-color 80ms linear;
+  }
+  .card.is-theater-card .play-toggle-btn:hover { background: rgba(0, 0, 0, 0.85); }
+  .card.is-theater-card .play-toggle-btn svg { width: 16px; height: 16px; fill: currentColor; display: block; }
+  /* the lighter band up to the cursor, like the fullscreen bar; it comes before the fill in the markup, so the fill draws over it */
+  .card.is-theater-card .progress-hover-fill {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 5px;
+    height: 3px;
+    width: var(--hover-fill, 0%);
+    background: rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    transition: top 80ms linear, height 80ms linear;
+  }
+  .card.is-theater-card .progress-bar:hover .progress-hover-fill,
+  .card.is-theater-card .progress-bar.is-scrubbing .progress-hover-fill {
+    top: 3px;
+    height: 5px;
+  }
+
+  /* hoist the controls row to a youtube-like bottom bar: edge-to-edge, play/volume/time on the left, fullscreen on the right. */
+  .preview:is(:fullscreen, .rk-fs) .preview-controls,
+  .preview:-webkit-full-screen .preview-controls {
+    opacity: 1;
+    pointer-events: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 8px;
+    gap: 0;
+  }
+  .preview:is(:fullscreen, .rk-fs) .controls-left,
+  .preview:-webkit-full-screen .controls-left {
+    display: flex; align-items: center; gap: 6px;
+  }
+  .preview:is(:fullscreen, .rk-fs) .controls-right,
+  .preview:-webkit-full-screen .controls-right {
+    display: flex; align-items: center; gap: 6px;
+  }
+  .preview:is(:fullscreen, .rk-fs) .play-toggle-btn,
+  .preview:-webkit-full-screen .play-toggle-btn,
+  .preview:is(:fullscreen, .rk-fs) .time-display,
+  .preview:-webkit-full-screen .time-display { display: inline-flex; }
+
+  /* big-target icon buttons -- youtubes are about 36 px tall; we match. the hover background is subtle so it doesnt compete with the gradient backdrop. */
+  .preview:is(:fullscreen, .rk-fs) .preview-controls .icon-btn,
+  .preview:-webkit-full-screen .preview-controls .icon-btn,
+  .preview:is(:fullscreen, .rk-fs) .play-toggle-btn,
+  .preview:-webkit-full-screen .play-toggle-btn {
+    background: transparent;
+    width: 36px;
+    height: 36px;
+    border-radius: 4px;
+    color: #fff;
+  }
+  .preview:is(:fullscreen, .rk-fs) .preview-controls .icon-btn:hover,
+  .preview:-webkit-full-screen .preview-controls .icon-btn:hover,
+  .preview:is(:fullscreen, .rk-fs) .play-toggle-btn:hover,
+  .preview:-webkit-full-screen .play-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .preview:is(:fullscreen, .rk-fs) .preview-controls .icon-btn svg,
+  .preview:-webkit-full-screen .preview-controls .icon-btn svg,
+  .preview:is(:fullscreen, .rk-fs) .play-toggle-btn svg,
+  .preview:-webkit-full-screen .play-toggle-btn svg {
+    width: 22px; height: 22px; fill: currentColor;
+  }
+  .preview:is(:fullscreen, .rk-fs) .preview-controls .snap-btn svg,
+  .preview:-webkit-full-screen .preview-controls .snap-btn svg { fill: none; }
+  .play-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  /* youtube-style time text: tabular numerics so the seconds tick doesnt shift the layout. uses css variable substitution so the content is js-controlled via setproperty on the badge. */
+  .time-display {
+    align-items: center;
+    color: #fff;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    padding: 0 8px;
+    line-height: 36px;
+    text-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+  }
+
+  /* volume cluster: in fullscreen the slider is collapsed by defualt and expands on hover/focus of the volume button -- the same trick youtube uses. the existing .volume-slider-wrap css handles most of this; we just make the cluster blend with the new bar. */
+  .preview:is(:fullscreen, .rk-fs) .volume-control,
+  .preview:-webkit-full-screen .volume-control { background: transparent; }
+
+  /* the progress bar is the players seek scrubber in fullscreen. place it above the controls row instead of in its own strip at the bottom of the screen -- the youtube look. */
+  .preview:is(:fullscreen, .rk-fs) .progress-bar,
+  .preview:-webkit-full-screen .progress-bar {
+    left: 0;
+    right: 0;
+    bottom: 51px;
+    height: 14px;
+    cursor: pointer;
+    background: transparent;
+    border-radius: 0;
+    z-index: 4;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-bar::before,
+  .preview:-webkit-full-screen .progress-bar::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 5px;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 0;
+    transition: top 80ms linear, height 80ms linear;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-bar:hover::before,
+  .preview:-webkit-full-screen .progress-bar:hover::before,
+  .preview:is(:fullscreen, .rk-fs) .progress-bar.is-scrubbing::before,
+  .preview:-webkit-full-screen .progress-bar.is-scrubbing::before {
+    top: 4px;
+    height: 6px;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-fill,
+  .preview:-webkit-full-screen .progress-fill {
+    background: var(--primary_light);
+    border-radius: 0;
+    transition: none;
+    position: absolute;  /* anchor the scrub dot to the fills edge */
+    left: 0;
+    top: 5px;
+    height: 4px;
+    z-index: 2;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-bar:hover .progress-fill,
+  .preview:-webkit-full-screen .progress-bar:hover .progress-fill,
+  .preview:is(:fullscreen, .rk-fs) .progress-bar.is-scrubbing .progress-fill,
+  .preview:-webkit-full-screen .progress-bar.is-scrubbing .progress-fill {
+    top: 4px;
+    height: 6px;
+  }
+  /* youtube-style hover preview fill: a translucent white band that follows the cursors x position along the bar, indicating where a click will seek to. js writes the width onto the element via a css variable on each pointermove; css does the rest. sits behind the real progress fill so it cant visually overpower it when both are present. */
+  .preview:is(:fullscreen, .rk-fs) .progress-hover-fill,
+  .preview:-webkit-full-screen .progress-hover-fill {
+    display: block;
+    position: absolute;
+    left: 0; top: 5px;
+    height: 4px;
+    width: var(--hover-fill, 0%);
+    background: rgba(255, 255, 255, 0.35);
+    border-radius: 0;
+    pointer-events: none;
+    z-index: 1;
+    transition: none;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-bar:hover .progress-hover-fill,
+  .preview:-webkit-full-screen .progress-bar:hover .progress-hover-fill,
+  .preview:is(:fullscreen, .rk-fs) .progress-bar.is-scrubbing .progress-hover-fill,
+  .preview:-webkit-full-screen .progress-bar.is-scrubbing .progress-hover-fill {
+    top: 4px;
+    height: 6px;
+  }
+  .preview .progress-hover-fill { display: none; }
+  /* the youtube style preview over the bar of a clip in theater mode or fullscreen and of the editor: the frame at the cursor over the time there (RKClipPlayer.hoverFrame). js centres it on the cursor inside the bar and shows the frame once one is drawn, so the time alone shows until then */
+  .progress-hover-preview {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: var(--hover-preview-x, 0px);
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 5;
+  }
+  .card.is-theater-card .progress-bar:is(:hover, .is-scrubbing) .progress-hover-preview,
+  .preview:is(:fullscreen, .rk-fs) .progress-bar:is(:hover, .is-scrubbing) .progress-hover-preview,
+  .preview:-webkit-full-screen .progress-bar:is(:hover, .is-scrubbing) .progress-hover-preview,
+  .trim-video-wrap .trim-seek-overlay:is(:hover, .is-scrubbing) .progress-hover-preview { display: flex; }
+  .progress-hover-frame {
+    display: none;
+    width: 208px;
+    height: auto;
+    border-radius: 6px;
+    background: #000;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-hover-frame,
+  .preview:-webkit-full-screen .progress-hover-frame { width: 288px; }
+  .progress-hover-preview.has-frame .progress-hover-frame { display: block; }
+  .progress-hover-label {
+    padding: 3px 7px;
+    background: rgba(0, 0, 0, 0.78);
+    color: #fff;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  /* scrub dot riding the playhead. lives inside the .progress-fill so its right:-7px anchor lines up with the playheads actual x position. previously the dot was a sibling of .progress-fill anchored to the right edge of the whole .progress-bar -- which meant it sat at the end of the bar regardless of playback position. hidden by defualt, revealed on bar hover. */
+  .preview:is(:fullscreen, .rk-fs) .progress-scrub-dot,
+  .preview:-webkit-full-screen .progress-scrub-dot {
+    display: block;
+    position: absolute;
+    right: -7px;
+    top: 50%;
+    transform: translateY(-50%) scale(0);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--primary_light);
+    pointer-events: none;
+    transition: transform 80ms ease-out;
+  }
+  .preview:is(:fullscreen, .rk-fs) .progress-bar:hover .progress-scrub-dot,
+  .preview:-webkit-full-screen .progress-bar:hover .progress-scrub-dot,
+  .preview:is(:fullscreen, .rk-fs) .progress-bar.is-scrubbing .progress-scrub-dot,
+  .preview:-webkit-full-screen .progress-bar.is-scrubbing .progress-scrub-dot {
+    transform: translateY(-50%) scale(1);
+  }
+
+  /* auto-hide after a few seconds of mouse idleness so the controls dont sit on top of the video forever. .is-idle is toggled from js based on a mousemove timer. */
+  .preview:is(:fullscreen, .rk-fs).is-idle,
+  .preview:-webkit-full-screen.is-idle { cursor: none; }
+  .preview:is(:fullscreen, .rk-fs).is-idle .preview-controls,
+  .preview:-webkit-full-screen.is-idle .preview-controls,
+  .preview:is(:fullscreen, .rk-fs).is-idle .progress-bar,
+  .preview:-webkit-full-screen.is-idle .progress-bar,
+  .preview:is(:fullscreen, .rk-fs).is-idle .player-shade,
+  .preview:-webkit-full-screen.is-idle .player-shade {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms linear;
+  }
+  /* theater mode hides them the same way, and a zoomed in video keeps them out of the picture in both while the cursor stays to aim the zoom */
+  .card.is-theater-card .preview.is-idle { cursor: none; }
+  .card.is-theater-card .preview:is(.is-idle, .is-zoomed) :is(.preview-controls, .progress-bar, .player-shade),
+  .preview:is(:fullscreen, .rk-fs).is-zoomed :is(.preview-controls, .progress-bar, .player-shade),
+  .preview:-webkit-full-screen.is-zoomed :is(.preview-controls, .progress-bar, .player-shade) {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms linear;
+  }
+
+</style>

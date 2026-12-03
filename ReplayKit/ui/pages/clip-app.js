@@ -51,7 +51,7 @@ const CLIP_HOVER_PROFILES = {
     window.addEventListener("load", poke);
     [400, 900, 1800, 3500].forEach(function (d) { setTimeout(poke, d); });
     // long-tail self-heal: every 15 s for the lifetime of this popup, ping /style-window again. this recovers the title bar even if the popup happened to load during a helper restart (e.g. user reloaded tools -> scripts so the helper handed off between two obs replaykit processes) and all the bursty retries above fired against a not-yet-bound helper. the endpoint is idempotent server-side so the periodic poke is essentially free.
-    setInterval(poke, 15000);
+    setInterval(() => { if (!document.hidden) poke(); }, 15000);
     try {
       const t = document.querySelector("title");
       if (t) new MutationObserver(poke).observe(t, { childList: true });
@@ -76,7 +76,6 @@ const CLIP_HOVER_PROFILES = {
   const POLL_UPLOAD_MS = 250;
   const POLL_IDLE_MS = 1000;
   const CLIPS_FORCE_REFRESH_EVERY = 4;
-  const TWO_DAYS_SEC = 2 * 24 * 60 * 60;
   const STREAMABLE_PROCESSING_TIMEOUT_SEC = 30 * 60;
   const VIDEO_SEEK_STEP_SECONDS = 5;
   const PENDING_LINK_CREATION_MS = 20 * 60 * 1000;
@@ -255,16 +254,6 @@ const CLIP_HOVER_PROFILES = {
     notifyVolumeSync();
   }
 
-  function styleNativeChrome() {
-    if (window.RKEmbedded) return;
-    fetch(HELPER + "/style-window?title=Clips&taskbar=1&t=" + Date.now(), { cache: "no-store" })
-      .catch(() => {});
-  }
-  styleNativeChrome();
-  [500, 1500, 3000, 5000].forEach((delay) => {
-    setTimeout(styleNativeChrome, delay);
-  });
-
   const scrollAreaEl = document.querySelector(".scroll-area");
   const favoritesHeadingEl = document.getElementById("favorites-heading");
   const favoritesGridEl    = document.getElementById("favorites-grid");
@@ -298,7 +287,6 @@ const CLIP_HOVER_PROFILES = {
   const popupTitle = document.getElementById("popup-title");
   const popupBody = document.getElementById("popup-body");
   const popupOk = document.getElementById("popup-ok");
-  const resizeGripEl = document.querySelector(".resize-grip");
   const sortWrap = document.getElementById("clip-sort");
   const sortButton = document.getElementById("clip-sort-button");
   const sortMenu = document.getElementById("clip-sort-menu");
@@ -895,7 +883,7 @@ const CLIP_HOVER_PROFILES = {
     try {
       const res = await fetch(HELPER + "/drafts/get?file=" + encodeURIComponent(name) + "&t=" + Date.now(), { cache: "no-store", signal });
       if (res.status === 404) return { draft: null };
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) return { draft: data };
       return { error: data?.message || RK_M("editor.theDraftsCouldNotBeRead") };
     } catch {
@@ -929,7 +917,9 @@ const CLIP_HOVER_PROFILES = {
       if (await forgetDraft(name)) {
         showToast(RK_M("clips.draftDeleted"), "info");
         scheduleToastHide(2400);
-      } else scheduleToastHide(TOAST_ERROR_MS);
+      } else {
+        hideToast();
+      }
     } finally {
       draftDiscards.delete(name);
     }
@@ -979,6 +969,7 @@ const CLIP_HOVER_PROFILES = {
   function setFavorite(name, enabled) {
     name = String(name || "");
     if (!name || !clipStateHydrated || !favoriteFolderKey) return;
+    if (favoriteNames.has(name) === !!enabled) return;
     favoriteChange++;
     if (enabled) favoriteNames.add(name);
     else {
@@ -1044,7 +1035,7 @@ const CLIP_HOVER_PROFILES = {
           favorites: favoriteNamesList(),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) { refresh = true; throw new Error(data.message || RK_M("clips.couldNotSaveFavorites")); }
       if (folderKey === favoriteFolderKey) favoriteRevision = data.revision;
       if (folderKey === favoriteFolderKey && change === favoriteChange) saveFavoriteNames();
@@ -1536,230 +1527,7 @@ const CLIP_HOVER_PROFILES = {
     return null;
   }
 
-  function formatSize(bytes) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return RK_I18N.number(bytes / 1024, 1) + " KB";
-    if (bytes < 1024 * 1024 * 1024) return RK_I18N.number(bytes / 1024 / 1024, 1) + " MB";
-    return RK_I18N.number(bytes / 1024 / 1024 / 1024, 2) + " GB";
-  }
-
-  function formatTimeAgo(unixSec) {
-    const diff = Math.max(0, Math.floor(Date.now() / 1000 - unixSec));
-    if (diff < 5) return RK_M("common.justNow");
-    if (diff < 60) return RK_M("clips.countSecondsAgo", { count: diff });
-    if (diff < 120) return RK_M("clips.aMinuteAgo");
-    if (diff < 3600) return RK_M("clips.countMinutesAgo", { count: Math.floor(diff / 60) });
-    if (diff < 7200) return RK_M("clips.anHourAgo");
-    if (diff < 86400) return RK_M("clips.countHoursAgo", { count: Math.floor(diff / 3600) });
-    if (diff < 172800) return RK_M("clips.aDayAgo");
-    return RK_M("clips.countDaysAgo", { count: Math.floor(diff / 86400) });
-  }
-
-  // the date line of a card in the format picked in the Appearance tab, the time ago by default
-  function formatClipDate(unixSec) {
-    const format = replayKitSettings.cardDateFormat;
-    if (format === "relative" || !(unixSec > 0)) return formatTimeAgo(unixSec);
-    const date = new Date(unixSec * 1000);
-    if (format === "short") return date.toLocaleDateString(RK_I18N.lang());
-    if (format === "datetime") return date.toLocaleString(RK_I18N.lang(), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-    return date.toLocaleDateString(RK_I18N.lang(), { month: "short", day: "numeric", year: "numeric" });
-  }
-
-  function refreshCardDates() {
-    document.querySelectorAll(".age").forEach(el => {
-      const m = parseInt(el.dataset.mtime, 10);
-      if (m) el.textContent = formatClipDate(m);
-    });
-  }
-
-  // honors the per-clip retention sent by the helper. anonymous uploads are 1 days; signed-in uploads carry their own retention_days field.
-  function formatExpiry(uploadedAt, retentionDays) {
-    const retSec = (retentionDays && retentionDays > 0 ? retentionDays : 1) * 86400;
-    const remaining = retSec - (Math.floor(Date.now() / 1000) - uploadedAt);
-    if (remaining <= 0) return null;
-    const h = Math.floor(remaining / 3600);
-    if (h >= 24) return RK_M("clips.daysDHoursH", { days: Math.floor(h / 24), hours: h % 24 });
-    if (h >= 1) return RK_M("clips.hoursHMinutesM", { hours: h, minutes: Math.floor((remaining % 3600) / 60) });
-    return RK_M("common.minutesM", { minutes: Math.max(1, Math.floor(remaining / 60)) });
-  }
-
-  let toastTimer = 0;
-  const TOAST_ERROR_MS = 4000;
-
-  function setPopupOpen(veil, open) {
-    if (veil.classList.contains("modal-motion")) veil.inert = !open;
-    veil.classList.toggle("is-open", open);
-  }
-
-  // let pending feedback paint before starting work, even if cef throttles frames
-  function afterPopupPaint() {
-    if (document.hidden) return Promise.resolve();
-    return new Promise((resolve) => {
-      let frame = 0;
-      const done = () => {
-        clearTimeout(timer);
-        cancelAnimationFrame(frame);
-        resolve();
-      };
-      const timer = setTimeout(done, 100);
-      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(done); });
-    });
-  }
-
-  // in fullscreen only the fullscreen element is drawn, so the toast goes inside it for as long as it lasts (the screenshot button of the fullscreen player says it saved there), and back to the page after
-  const toastHome = toastEl ? toastEl.parentNode : null;
-  function placeToast() {
-    if (!toastEl || !toastHome) return;
-    const full = document.fullscreenElement || document.webkitFullscreenElement;
-    const host = full && full.nodeType === 1 && full.tagName !== "VIDEO" ? full : toastHome;
-    if (toastEl.parentNode !== host) host.appendChild(toastEl);
-  }
-  document.addEventListener("fullscreenchange", placeToast);
-  document.addEventListener("webkitfullscreenchange", placeToast);
-  function showToast(html, kind, title) {
-    if (kind !== "info") { showErrorPopup(html, title); return; }
-    if (toastTimer) { clearTimeout(toastTimer); toastTimer = 0; }
-    toastEl.innerHTML = html;
-    toastEl.classList.add("is-shown");
-    toastEl.classList.toggle("is-info", kind === "info");
-  }
-  function hideToast() {
-    if (toastTimer) { clearTimeout(toastTimer); toastTimer = 0; }
-    toastEl.classList.remove("is-shown");
-  }
-  function scheduleToastHide(delay) {
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastTimer = 0;
-      toastEl.classList.remove("is-shown");
-    }, delay);
-  }
-  // for a click that only asks the helper to do something, so a refusal or a helper that did not answer shows instead of nothing happening
-  async function postAction(url) {
-    let res, data;
-    try {
-      res = await fetch(url, { method: "POST", cache: "no-store" });
-      data = await res.json().catch(() => ({}));
-    } catch (_) {
-      showToast(escapeHtml(RK_M("clips.replaykitCouldNotBeReached")), "bad");
-      return false;
-    }
-    if (res.ok && data.ok !== false) return true;
-    showToast(escapeHtml(data.message || ("HTTP " + res.status)), "bad");
-    return false;
-  }
-
-  // an error is told in a popup that waits to be read, the way the confirm sheets of obs do; what merely happened (saved, deleted, copied) stays a toast that goes by itself
-  const POPUP_TAGS = new Set(["B", "I", "CODE", "BR"]);
-  const POPUP_DROPPED = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
-  const POPUP_QUEUE_MAX = 5;
-  const popupQueue = [];
-  let popupShown = null;
-  let popupReturnFocus = null;
-
-  // a message as a fragment of text and the few tags the messages use, so an error that carries markup of its own never changes the page
-  function popupFragment(html) {
-    const tpl = document.createElement("template");
-    tpl.innerHTML = String(html == null ? "" : html);
-    const out = document.createDocumentFragment();
-    const walk = (from, to) => {
-      from.childNodes.forEach((node) => {
-        if (node.nodeType === 3) {
-          to.appendChild(document.createTextNode(node.nodeValue));
-        } else if (node.nodeType === 1 && POPUP_TAGS.has(node.tagName)) {
-          const copy = document.createElement(node.tagName.toLowerCase());
-          if (node.tagName !== "BR") walk(node, copy);
-          to.appendChild(copy);
-        } else if (node.nodeType === 1 && !POPUP_DROPPED.has(node.tagName)) {
-          walk(node, to);
-        }
-      });
-    };
-    walk(tpl.content, out);
-    return out;
-  }
-
-  // "Upload failed: reason" is a title and a body; a message that does not start that way gets the plain title. a helper that cannot be reached shows up as a failed fetch, which says nothing to the reader
-  function popupParts(html, title) {
-    let body = String(html == null ? "" : html);
-    if (!title) {
-      const m = /^([^:<>&]{3,48}): ([\s\S]+)$/.exec(body);
-      if (m) { title = m[1]; body = m[2]; } else title = RK_M("clips.somethingWentWrong");
-    }
-    body = body.replace(/Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed/gi, RK_M("clips.replaykitSHelperDidNotAnswer"));
-    return { title, body };
-  }
-
-  function sameProblem(a, b) {
-    return (a.key && a.key === b.key) || (a.title === b.title && a.body === b.body);
-  }
-
-  function fillPopup(item) {
-    popupTitle.textContent = item.title;
-    popupBody.replaceChildren(popupFragment(item.body));
-    popupBody.hidden = !popupBody.textContent.trim();
-  }
-
-  function openPopup(item) {
-    popupShown = item;
-    popupReturnFocus = document.activeElement;
-    fillPopup(item);
-    setPopupOpen(popupVeil, true);
-    popupOk.focus();
-  }
-
-  // one popup at a time: the next waits until this one is read, and the same message again is not stacked. a message with a key replaces the popup of that key in place
-  function showErrorPopup(html, title, key) {
-    const parts = popupParts(html, title);
-    const item = { key: key || "", title: parts.title, body: parts.body };
-    if (!popupShown) { openPopup(item); return; }
-    if (item.key && popupShown.key === item.key) { popupShown = item; fillPopup(item); return; }
-    if (sameProblem(popupShown, item) || popupQueue.some((queued) => sameProblem(queued, item))) return;
-    if (popupQueue.length < POPUP_QUEUE_MAX) popupQueue.push(item);
-  }
-
-  // closes the popup that is up, or with a key only the popup of that key, which is how a popup goes by itself once what it told about is over
-  function closeErrorPopup(key) {
-    if (key) {
-      for (let i = popupQueue.length - 1; i >= 0; i--) if (popupQueue[i].key === key) popupQueue.splice(i, 1);
-      if (!popupShown || popupShown.key !== key) return;
-    }
-    if (!popupShown) return;
-    popupShown = null;
-    setPopupOpen(popupVeil, false);
-    const back = popupReturnFocus;
-    popupReturnFocus = null;
-    if (back && back.isConnected && typeof back.focus === "function") { try { back.focus({ preventScroll: true }); } catch {} }
-    if (popupQueue.length) setTimeout(() => { if (!popupShown && popupQueue.length) openPopup(popupQueue.shift()); }, 160);
-  }
-
-  // a popup that was left up when the window was closed does not wait for the next session, and a helper that is still down is told again after three more polls
-  function resetErrorPopup() {
-    popupQueue.length = 0;
-    closeErrorPopup();
-    helperFailures = 0;
-  }
-
-  popupOk.addEventListener("click", () => closeErrorPopup());
-  popupVeil.addEventListener("click", (e) => { if (e.target === popupVeil) closeErrorPopup(); });
-  // while it is up every key belongs to the popup, so nothing behind it (the editor, the grid) reacts to a key that was meant for it
-  window.addEventListener("keydown", (e) => {
-    if (!popupShown) return;
-    if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); closeErrorPopup(); return; }
-    if (e.key === "Tab") e.preventDefault();
-    e.stopImmediatePropagation();
-  }, true);
-
-  function thumbUrlFor(clip) {
-    return HELPER + "/thumb/" + encodeURIComponent(clip.name)
-      + "?v=" + encodeURIComponent(String(clip.size) + "-" + String(clip.mtime));
-  }
-
-  function clipPreviewUrlFor(clip) {
-    return HELPER + "/file/" + encodeURIComponent(clip.name)
-      + "?v=" + encodeURIComponent(String(clip.size || 0) + "-" + String(clip.mtime || 0));
-  }
-
+  //#include clip-notify
   // the pictures that have been on screen before: the browser still has them in memory, so one of them goes straight in. typing in the search box moves the cards around, and a card that had to wait for its picture was a flash
   const loadedThumbs = new Set();
   function showSeenThumb(img, src) {
@@ -1807,8 +1575,10 @@ const CLIP_HOVER_PROFILES = {
       return;
     }
     setCardProcessing(card, true);
-    setTimeout(() => {
-      if (img.dataset && img.dataset.src === src && img.dataset.loaded !== "1") loadThumb(img);
+    if (img._rkThumbRetryTimer) clearTimeout(img._rkThumbRetryTimer);
+    img._rkThumbRetryTimer = setTimeout(() => {
+      img._rkThumbRetryTimer = 0;
+      if (img.isConnected && img.dataset && img.dataset.src === src && img.dataset.loaded !== "1") loadThumb(img);
     }, Math.min(1000 + tries * 500, 5000));
   }
 
@@ -1924,6 +1694,7 @@ const CLIP_HOVER_PROFILES = {
       clip.streamable_url || "",
       clip.uploaded_at || 0,
       clip.retention_days || 0,
+      uploadBlockReason(clip) || "",
       JSON.stringify(clip.capture || null),
       isFavorite(clip.name) ? 1 : 0,
     ].join("|");
@@ -2027,7 +1798,9 @@ const CLIP_HOVER_PROFILES = {
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     // the pointer is projected on the diagonal of the card, so a pull to the right and a pull down both make it bigger
-    drag.target = drag.width + ((dx * drag.width + dy * drag.height) / (drag.width * drag.width + drag.height * drag.height)) * drag.width;
+    const diagSq = drag.width * drag.width + drag.height * drag.height;
+    if (!(diagSq > 0)) return;
+    drag.target = drag.width + ((dx * drag.width + dy * drag.height) / diagSq) * drag.width;
     if (drag.frame) return;
     drag.frame = requestAnimationFrame(() => {
       drag.frame = 0;
@@ -2071,13 +1844,26 @@ const CLIP_HOVER_PROFILES = {
 
   function clearTransientCardState(card) {
     if (!card) return;
+    if (_lastHoveredCard === card) _lastHoveredCard = null;
+    if (card._rkEndScrub) card._rkEndScrub();
+    if (card._rkStopSpeedHold) card._rkStopSpeedHold();
+    if (card._rkStopPulse) card._rkStopPulse();
+    card.classList.remove("is-located");
     const menu = card.querySelector(".menu-dropdown");
     if (menu) closeCardMenu(menu);
     else card.classList.remove("menu-open");
     card.querySelectorAll(".delete-menu-item").forEach(resetDeleteButton);
     setCardProcessing(card, false);
+    const thumb = card.querySelector(".thumb");
+    if (thumb && thumb._rkThumbRetryTimer) {
+      clearTimeout(thumb._rkThumbRetryTimer);
+      thumb._rkThumbRetryTimer = 0;
+    }
     const preview = card.querySelector(".preview");
-    if (preview) preview.classList.remove("is-playing", "is-video-ready", "is-idle");
+    if (preview) {
+      if (preview._rkIdle) preview._rkIdle.stop();
+      preview.classList.remove("is-playing", "is-video-ready", "is-idle");
+    }
     const progress = card.querySelector(".progress-fill");
     if (progress) progress.style.width = "0%";
     const badge = card.querySelector(".duration-badge");
@@ -2486,6 +2272,7 @@ const CLIP_HOVER_PROFILES = {
         paged: false,
         version: clipsListSignature(data),
         total: data.length,
+        linked: data.filter(c => c && c.streamable_url).length,
         offset: 0,
         clips: data,
       };
@@ -2521,7 +2308,14 @@ const CLIP_HOVER_PROFILES = {
       merged[page.offset + i] = page.clips[i];
     }
     if (page.total < merged.length) merged.length = page.total;
-    return merged.filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    for (const clip of merged) {
+      if (!clip || !clip.name || seen.has(clip.name)) continue;
+      seen.add(clip.name);
+      out.push(clip);
+    }
+    return out;
   }
 
   function applyClipsPage(page) {
@@ -2577,6 +2371,7 @@ const CLIP_HOVER_PROFILES = {
     refreshDrafts();
   }
 
+  let clipsLoadMoreSeq = 0;
   async function loadMoreClipsIfNeeded(force) {
     if (HOME_MODE || clipsLoadingMore || document.hidden || clipsNextOffset >= clipsTotal) return;
     // a list that is not very long is read in full right away, so every clip is there before anybody scrolls to it; a very long one is read ahead of the scroll; the games sections are laid out from every clip, so with them on the whole list is read
@@ -2585,13 +2380,14 @@ const CLIP_HOVER_PROFILES = {
       const loadedEnd = (gridEl.offsetTop - scrollAreaEl.offsetTop) + loadedRows * virtualRowStride;
       if (loadedEnd - (scrollAreaEl.scrollTop + scrollAreaEl.clientHeight) > virtualRowStride * CLIPS_LOAD_AHEAD_ROWS) return;
     }
+    const seq = ++clipsLoadMoreSeq;
     clipsLoadingMore = true;
     try {
       const requestSort = activeSort;
       const requestGames = gameFilters ? gameFilters.key : "";
       const identityRevision = clipIdentityRevision;
       const page = await fetchClipsPage(clipsNextOffset, false, requestSort);
-      if (identityRevision !== clipIdentityRevision || requestSort !== activeSort || requestGames !== (gameFilters ? gameFilters.key : "")) return;
+      if (seq !== clipsLoadMoreSeq || identityRevision !== clipIdentityRevision || requestSort !== activeSort || requestGames !== (gameFilters ? gameFilters.key : "")) return;
       if (!page.paged) return;
       if (page.version !== clipsPageVersion) {
         // the list was rebuilt between the pages: the first page is read again, and the pages read so far stay on the screen until their new copies are in
@@ -2610,7 +2406,7 @@ const CLIP_HOVER_PROFILES = {
     } catch {
       // the regular poll path will surface helper connectivity errors.
     } finally {
-      clipsLoadingMore = false;
+      if (seq === clipsLoadMoreSeq) clipsLoadingMore = false;
     }
   }
 
@@ -3592,6 +3388,7 @@ const CLIP_HOVER_PROFILES = {
       document.addEventListener("pointermove", onDocPointerMove);
       document.addEventListener("pointerup", onDocPointerUp);
       document.addEventListener("pointercancel", onDocPointerUp);
+      window.addEventListener("blur", onDocPointerUp);
       // pointer capture suppresses the bubbled mousemove on .preview, so the idle-hide timer would fire 2.5s into a drag and yank the whole scrubber out from under the user. bumping idle here (and on every captured move below) keeps the controls visible for the whole drag.
       bumpIdle();
       seekToPointer(e);
@@ -3607,15 +3404,17 @@ const CLIP_HOVER_PROFILES = {
       if (!scrubbing) return;
       scrubbing = false;
       progressBar.classList.remove("is-scrubbing");
-      try { progressBar.releasePointerCapture(e.pointerId); } catch {}
+      if (e && e.pointerId != null) { try { progressBar.releasePointerCapture(e.pointerId); } catch {} }
       document.removeEventListener("pointermove", onDocPointerMove);
       document.removeEventListener("pointerup", onDocPointerUp);
       document.removeEventListener("pointercancel", onDocPointerUp);
-      if (scrubResumePlay) { scrubResumePlay = false; video.play().catch(() => {}); }
+      window.removeEventListener("blur", onDocPointerUp);
+      if (scrubResumePlay) { scrubResumePlay = false; if (card.isConnected) video.play().catch(() => {}); }
       if (!progressBar.matches(":hover")) hoverFrame.hide();
       // restart a fresh idle countdown from "now" so the user gets the full 2.5s after they let go.
-      bumpIdle();
+      if (card.isConnected) bumpIdle();
     };
+    card._rkEndScrub = () => endScrub(null);
     progressBar.addEventListener("pointerup",     endScrub);
     progressBar.addEventListener("pointercancel", endScrub);
 
@@ -3682,10 +3481,14 @@ const CLIP_HOVER_PROFILES = {
       centerPulse.classList.add("is-flashing");
       if (pulseTimer) clearTimeout(pulseTimer);
       pulseTimer = setTimeout(
-        () => centerPulse.classList.remove("is-flashing"),
+        () => { pulseTimer = 0; centerPulse.classList.remove("is-flashing"); },
         500
       );
     }
+    card._rkStopPulse = () => {
+      if (pulseTimer) { clearTimeout(pulseTimer); pulseTimer = 0; }
+      if (centerPulse) centerPulse.classList.remove("is-flashing");
+    };
     function toggleVideoPlayback() {
       if (!video.src) return; // hover-only preview not yet loaded
       if (video.paused) {
@@ -3809,6 +3612,7 @@ const CLIP_HOVER_PROFILES = {
     const SPEED_STEP = 0.25;
     const HOLD_REPEAT_DELAY_MS = 400;
     const HOLD_REPEAT_INTERVAL_MS = 120;
+    const speedHoldStoppers = [];
     function bindSpeedStepHold(btn, step) {
       if (!btn) return;
       let delayTimer = 0;
@@ -3820,12 +3624,15 @@ const CLIP_HOVER_PROFILES = {
         clearInterval(repeatTimer);
         delayTimer = 0;
         repeatTimer = 0;
+        window.removeEventListener("blur", stopHold);
       };
+      speedHoldStoppers.push(stopHold);
       btn.addEventListener("pointerdown", (e) => {
         if (e.button > 0) return; // left/primary + touch/pen only, same scope the old click-only handler had
         e.stopPropagation();
         pointerHandled = true;
         stopHold(); // defensive -- a missed pointerup (eg. alt-tab mid-press) shouldnt stack timers
+        window.addEventListener("blur", stopHold);
         stepOnce();
         delayTimer = setTimeout(() => {
           repeatTimer = setInterval(stepOnce, HOLD_REPEAT_INTERVAL_MS);
@@ -3841,6 +3648,7 @@ const CLIP_HOVER_PROFILES = {
         stepOnce();
       });
     }
+    card._rkStopSpeedHold = () => { speedHoldStoppers.forEach((fn) => fn()); };
     bindSpeedStepHold(speedDownBtn, -SPEED_STEP);
     bindSpeedStepHold(speedUpBtn, SPEED_STEP);
     speedPills.forEach((pill) => {
@@ -4036,7 +3844,7 @@ const CLIP_HOVER_PROFILES = {
       try {
         const query = "file=" + encodeURIComponent(name) + "&start=0&end=" + encodeURIComponent(duration);
         const response = await fetch(HELPER + "/gifs/export?" + query, {method:"POST"});
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         clearPendingCompression(name);
         if (cancelledUploads.has(name)) return;
         if (!response.ok || !data.ok) throw Error(data.message || RK_M("clips.gifExportFailed"));
@@ -4047,6 +3855,7 @@ const CLIP_HOVER_PROFILES = {
       } catch (error) {
         clearPendingCompression(name);
         if (cancelledUploads.has(name)) return;
+        hideToast();
         showToast(escapeHtml(error.message), "bad", RK_M("clips.gifExportFailed"));
         scheduleToastHide(TOAST_ERROR_MS);
       } finally {
@@ -4083,6 +3892,7 @@ const CLIP_HOVER_PROFILES = {
         showToast(RK_M("clips.duplicatedName", { name: '<span translate="no">' + escapeHtml(displayClipName(name)) + "</span>" }), "info");
         scheduleToastHide(2200);
       } catch (err) {
+        hideToast();
         showToast(RK_M("clips.duplicateFailedError", { error: escapeHtml(err.message || err) }));
         scheduleToastHide(TOAST_ERROR_MS);
       } finally {
@@ -4104,7 +3914,7 @@ const CLIP_HOVER_PROFILES = {
         showToast(RK_M("clips.copiedToClipboardPasteAnywhereTo"), "info");
         scheduleToastHide(3000);
       } catch (err) {
-        showToast(RK_M("common.clipboardCopyFailedError", { error: err.message || err }));
+        showToast(RK_M("common.clipboardCopyFailedError", { error: escapeHtml(err.message || err) }));
         scheduleToastHide(TOAST_ERROR_MS);
       }
     });
@@ -4133,7 +3943,7 @@ const CLIP_HOVER_PROFILES = {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file: name, url }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok !== true) throw new Error(data.message || RK_M("clips.streamableDeleteFailed"));
       if (folder === clipsFolder) {
         clipIdentityRevision++;
@@ -4222,7 +4032,7 @@ const CLIP_HOVER_PROFILES = {
       input.classList.add("is-rejected");
       const labels = [...new Set(rejected)].map(char => {
         const code = char.charCodeAt(0);
-        return code < 32 ? "U+" + code.toString(16).toUpperCase().padStart(4, "0") : "“" + char + "”";
+        return code < 32 ? "U+" + code.toString(16).toUpperCase().padStart(4, "0") : "â€œ" + char + "â€";
       });
       const chars = new Intl.ListFormat(RK_I18N.lang()).format(labels);
       showToast(escapeHtml(RK_M("clips.namesCanTContainChars", { chars })), "info");
@@ -4365,6 +4175,7 @@ const CLIP_HOVER_PROFILES = {
     document.querySelectorAll(".card").forEach(card => {
       if (card.dataset.name !== from) return;
       card.dataset.name = to;
+      card.dataset.actionSig = "";
       if (clip) card.dataset.previewUrl = clipPreviewUrlFor(clip);
     });
   }
@@ -4648,19 +4459,27 @@ const CLIP_HOVER_PROFILES = {
     const card = e.target && e.target.closest && e.target.closest(".card");
     if (card) _lastHoveredCard = card;
   });
+  document.addEventListener("mouseout", (e) => {
+    if (!_lastHoveredCard) return;
+    if (!e.relatedTarget || !_lastHoveredCard.contains(e.relatedTarget)) _lastHoveredCard = null;
+  });
 
   function previewToFullscreen() {
     const screenshot = document.querySelector(".screenshot-card[data-gallery]:hover");
     const hoveredGallery = screenshot && galleryFor(screenshot.dataset.gallery);
     if (hoveredGallery) return hoveredGallery.fullscreen(screenshot.dataset.shot);
     let preview = null;
-    if (activePreview) {
+    if (activePreview && activePreview.isConnected) {
       preview = activePreview.closest && activePreview.closest(".preview");
     }
-    if (!preview && _lastHoveredCard) {
-      preview = _lastHoveredCard.querySelector(".preview");
+    if (!preview) {
+      const hovered = document.querySelector(".card:hover");
+      if (hovered) preview = hovered.querySelector(".preview");
+      else if (_lastHoveredCard && _lastHoveredCard.isConnected && _lastHoveredCard.matches(":hover")) {
+        preview = _lastHoveredCard.querySelector(".preview");
+      }
     }
-    if (!preview) return false;
+    if (!preview || !preview.isConnected) return false;
     const pendingCard = preview.closest && preview.closest(".card");
     if (pendingCard && pendingCard.classList.contains("is-processing")) return false;
     if (isTheaterPreview(preview)) exitTheaterMode();
@@ -4700,6 +4519,7 @@ const CLIP_HOVER_PROFILES = {
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
     // a key is activity on the clip being watched, the same as moving the mouse over it
     const watched = fsEl && fsEl._rkIdle ? fsEl : theaterPreview;
@@ -4750,6 +4570,8 @@ const CLIP_HOVER_PROFILES = {
       tryExitFullscreen();
       return;
     }
+    // editor and deleted-history fullscreen players own their own Space and Arrow keys
+    if (trimVeil.contains(fsEl) || (fsEl.closest && fsEl.closest(".deleted-card"))) return;
     if (e.key === " " || e.code === "Space") {
       // space = toggle play/pause. prefer routing thru the cards own _toggleplayback (buildcard attaches it) so the same center-pulse animation fires for space as for click + button. falls back to a direct play/pause for any odd edge case where the card couldnt be located (e.g. an external <video> element ever ends up fullscreened directly).
       e.preventDefault();
@@ -4892,13 +4714,16 @@ const CLIP_HOVER_PROFILES = {
     // in the drafts tab a card that is not busy offers the editor, whatever it has of a link
     const draftOpen = activeFilter === "drafts" && hasDraft(clip.name) && !stillTicking;
     card.classList.toggle("is-draft-card", draftOpen);
+    const blockReasonSig = showCopy ? "" : (uploadBlockReason(clip) || "");
     const actionSig = [
+      clip.name || "",
       draftOpen ? 1 : 0,
       state,
       progressKey,
       clip.streamable_url || "",
       clip.uploaded_at || 0,
       clip.retention_days || 0,
+      blockReasonSig,
       uploadPct,
       starting ? 1 : 0,
       (status && status.phase) || "",
@@ -5003,16 +4828,18 @@ const CLIP_HOVER_PROFILES = {
       btn.className = "btn action-link-btn";
       btn.innerHTML = `<svg class="btn-icon" viewBox="0 0 24 24">${COPY_ICON}</svg><span class="btn-label">${escapeHtml(RK_M("clips.copyLink"))}</span>`;
       btn.dataset.url = clip.streamable_url;
+      let copyFlashTimer = 0;
       btn.addEventListener("click", async () => {
         const ok = await copyText(btn.dataset.url);
         if (!ok) return;
         const label = btn.querySelector(".btn-label");
-        const orig  = label.textContent;
+        if (copyFlashTimer) clearTimeout(copyFlashTimer);
         btn.classList.add("is-flashing");
         label.textContent = RK_M("clips.linkCopied");
-        setTimeout(() => {
+        copyFlashTimer = setTimeout(() => {
+          copyFlashTimer = 0;
           btn.classList.remove("is-flashing");
-          label.textContent = orig;
+          label.textContent = RK_M("clips.copyLink");
         }, 1100);
       });
       actions.appendChild(btn);
@@ -5023,7 +4850,7 @@ const CLIP_HOVER_PROFILES = {
         const expiry = formatExpiry(clip.uploaded_at, clip.retention_days);
         if (expiry) {
           // "expiring soon" highlight when <6 h remaining for short retentions or <24 h for longer ones.
-          const retSec = (clip.retention_days || 2) * 86400;
+          const retSec = (clip.retention_days && clip.retention_days > 0 ? clip.retention_days : 1) * 86400;
           const remaining = retSec - (Math.floor(Date.now() / 1000) - clip.uploaded_at);
           const threshold = retSec > 7 * 86400 ? 24 * 3600 : 6 * 3600;
           addMetaStatus(RK_M("clips.linkTimeLeft", { time: expiry }), remaining < threshold, false);
@@ -5072,7 +4899,10 @@ const CLIP_HOVER_PROFILES = {
         btn.classList.add("is-blocked");
         btn.title = RK_M("clips.reasonStreamableWillNotAcceptThis2", { reason: blockReason });
       } else {
-        btn.addEventListener("click", () => onCreateLink(clip.name, btn));
+        btn.addEventListener("click", () => {
+          const host = btn.closest(".card");
+          onCreateLink((host && host.dataset.name) || clip.name, btn);
+        });
       }
       actions.appendChild(btn);
       if (blockReason) addMetaStatus(blockReason, true);
@@ -5088,14 +4918,16 @@ const CLIP_HOVER_PROFILES = {
         x.addEventListener("click", async (e) => {
           e.stopPropagation();
           x.disabled = true;
-          const c = lastClipsByName.get(clip.name) || (loadedClips || []).find((z) => z && z.name === clip.name);
+          const host = x.closest(".card");
+          const liveName = (host && host.dataset.name) || clip.name;
+          const c = lastClipsByName.get(liveName) || (loadedClips || []).find((z) => z && z.name === liveName);
           if (c) { delete c.streamable_url; delete c.transcode_status; delete c.transcode_percent; delete c.transcode_error; c.ready = undefined; }
           clipsLinkedTotal = Math.max(0, clipsLinkedTotal - 1);
           updateTabs(loadedClips);
           try {
-            await fetch(HELPER + "/remove-link?file=" + encodeURIComponent(clip.name) + "&t=" + Date.now(), { method: "POST", cache: "no-store" });
+            await fetch(HELPER + "/remove-link?file=" + encodeURIComponent(liveName) + "&t=" + Date.now(), { method: "POST", cache: "no-store" });
           } catch {}
-          rerenderCard(clip.name);
+          rerenderCard(liveName);
           scheduleNextPoll(POLL_FAST_MS);
         });
         actions.appendChild(x);
@@ -5166,7 +4998,7 @@ const CLIP_HOVER_PROFILES = {
             showToast(RK_M("clips.tryThatClipAgainInA"), "bad", RK_M("clips.uploadQueueIsFull"));
             scheduleToastHide(TOAST_ERROR_MS);
           } else {
-            showToast(RK_M("clips.couldnTCreateLinkError", { error: e.message || RK_M("clips.unknownError") }));
+            showToast(RK_M("clips.couldnTCreateLinkError", { error: escapeHtml(e.message || RK_M("clips.unknownError")) }));
             scheduleToastHide(TOAST_ERROR_MS);
           }
           return;
@@ -5586,11 +5418,12 @@ const CLIP_HOVER_PROFILES = {
       for (const [name, st] of Array.from(localState)) {
         if (st !== "uploading" && st !== "compressing") continue;
         const c = byName.get(name);
-        if (c && c.streamable_url) {
+        if (st === "uploading" && c && c.streamable_url) {
           localState.delete(name);
           pendingLinkCreations.delete(name);
           continue;
         }
+        if (st === "compressing" && gifExports.has(name)) continue;
         const job = lastUploadJobsByName.get(name);
         const helperRunningThisClip = !!(job && job.active &&
           (job.state === "uploading" || job.state === "compressing"));
@@ -5619,7 +5452,7 @@ const CLIP_HOVER_PROFILES = {
         syncBulkUploadButtons();
       }
       if (uploadError) {
-        showToast(RK_M("clips.uploadFailedError", { error: uploadError }));
+        showToast(RK_M("clips.uploadFailedError", { error: escapeHtml(uploadError) }));
         scheduleToastHide(TOAST_ERROR_MS);
       }
       // the placeholder goes with the first list and with nothing before it: the drafts, the clip state and the favorites draw the list again as they come in, and an empty list drawn by them is not the library being empty
@@ -5650,8 +5483,13 @@ const CLIP_HOVER_PROFILES = {
       const activeJobs = Array.from(lastUploadJobsByName.values()).filter(job => job && job.active);
       const hasActiveStreamableUpload = activeJobs.some(job => job.state === "uploading");
       const hasActiveOverwriteCompression = activeJobs.some(job => job.kind === "compress-overwrite");
-      scheduleNextPoll(uploadCompleted || hasActiveStreamableUpload ? POLL_UPLOAD_MS : pendingClipSave ? SAVE_GHOST_POLL_MS
-        : anyUploading && !hasActiveOverwriteCompression ? POLL_FAST_MS : POLL_IDLE_MS);
+      if (ssePollPending && !document.hidden) {
+        ssePollPending = false;
+        scheduleNextPoll(80);
+      } else {
+        scheduleNextPoll(uploadCompleted || hasActiveStreamableUpload ? POLL_UPLOAD_MS : pendingClipSave ? SAVE_GHOST_POLL_MS
+          : anyUploading && !hasActiveOverwriteCompression ? POLL_FAST_MS : POLL_IDLE_MS);
+      }
     }
   }
 
@@ -5892,6 +5730,7 @@ const CLIP_HOVER_PROFILES = {
         clipsTotal = 0;
         clipsTotalKnown = false;
         clipsNextOffset = 0;
+        clipsLoadMoreSeq++;
         clipsLoadingMore = false;
         favoriteResolveKey = "";
         scheduleFavoriteResolve(0);
@@ -5968,9 +5807,21 @@ const CLIP_HOVER_PROFILES = {
 
   // the clips window is hidden (not destroyed) on close now, so its js state survives a close/reopen. put every session-only bit back to a fresh-window default when its shown again. deliberately leaves alone: in-flight upload/compress tracking (bulkUpload*, localState, pendingLinkCreations -- real helper work) and favorites (persisted).
   function resetClipsWindowState() {
+    _lastHoveredCard = null;
     document.querySelectorAll(".card video").forEach(resetPlaybackRate);
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-    if (fsEl) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
+    if (fsEl) {
+      try {
+        const res = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      } catch {}
+    }
+    // clear any stuck fullscreen transition flag when resetting while hidden/inactive so the page can never stay permanently frozen
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      fullscreenHostTransition = false;
+      lastFsActive = false;
+      updateFullscreenBodyState();
+    }
     // a fresh-window reset owns the scroll position (it forces it to 0 below); drop any pending post-fullscreen restore so it cant fire late and yank the list back to where fullscreen was entered.
     fullscreenSavedScrollTop = null;
     // theater mode is a session-only view state (body.is-clip-theater + is-theater-card) -- a hidden-then-reshown window must land back on the plain grid. no-ops if we werent in theater.
@@ -6010,6 +5861,7 @@ const CLIP_HOVER_PROFILES = {
     clipsTotal = 0;
     clipsTotalKnown = false;
     clipsNextOffset = 0;
+    clipsLoadMoreSeq++;
     clipsLoadingMore = false;
     favoriteResolveKey = "";
     scheduleFavoriteResolve(0);
@@ -6108,1285 +5960,25 @@ const CLIP_HOVER_PROFILES = {
     if (!document.hidden && !pollInFlight && Date.now() - lastPollAt > 6000) poll();
   }, 3000);
 
-  // "clip too big -> compress temp copy and upload" flow. when /upload returns toobig=true (helper rejected becuase the clip exceeds the current auth states size cap), we surface a confirmation modal. accepting posts /compress to the helper, which creates a temp compressed mp4, uploads that temp file, and records the streamable link against the original clip name.
-  const compressVeil   = document.getElementById("compress-veil");
-  const compressBody   = document.getElementById("compress-body");
-  const compressGo     = document.getElementById("compress-go");
-  const compressCancel = document.getElementById("compress-cancel");
-
-  let pendingCompressFile = null;
-
-  function openCompressModal(filename, sizeMb, capMb) {
-    pendingCompressFile = filename;
-    compressBody.innerHTML =
-      "<p>" + RK_MH("clips.fileIsSizeMbWhichIs", { file: '<code translate="no">' + escapeHtml(filename) + "</code>", size: sizeMb, cap: capMb }) + "</p>" +
-      "<p data-i18n='clips.createATemporaryCompressedCopyAnd'></p>";
-    setPopupOpen(compressVeil, true);
-  }
-  function closeCompressModal() {
-    setPopupOpen(compressVeil, false);
-    pendingCompressFile = null;
-  }
-
-  compressCancel.addEventListener("click", closeCompressModal);
-  compressVeil.addEventListener("mousedown", (e) => {
-    if (e.target === compressVeil) closeCompressModal();
-  });
-  compressVeil.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); closeCompressModal(); }
-  });
-
-  compressGo.addEventListener("click", async () => {
-    if (!pendingCompressFile) { closeCompressModal(); return; }
-    const file = pendingCompressFile;
-    closeCompressModal();
-    try {
-      await afterPopupPaint();
-      const res = await fetch(HELPER + "/compress?file=" + encodeURIComponent(file)
-                              + "&t=" + Date.now(),
-                              { method: "POST", cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        throw new Error(data.message || ("HTTP " + res.status));
-      }
-      cancelledUploads.delete(file);
-      markLocalState(file, "compressing");
-      anyUploading = true;
-      scheduleNextPoll(POLL_FAST_MS);
-      rerenderCard(file);
-      showToast(RK_M("clips.compressingTempCopyForName", { name: '<span translate="no">' + escapeHtml(file) + "</span>" }), "info");
-      scheduleToastHide(3500);
-    } catch (e) {
-      showToast(RK_M("clips.couldnTStartCompressionError", { error: e.message || e }));
-      scheduleToastHide(TOAST_ERROR_MS);
-    }
-  });
-
-  // the mode picker starts a compression that replaces the clip only when the output is smaller.
-  const compressModeVeil     = document.getElementById("compress-mode-veil");
-  const compressModeModal    = document.getElementById("compress-mode-modal");
-  const compressModeCancel   = document.getElementById("compress-mode-cancel");
-  const compressModeClipName = document.getElementById("compress-mode-clip-name");
-  const compressModeCards    = compressModeVeil.querySelectorAll(".compress-mode-card");
-
-  // optional resolution reduction folded into compress-overwrite. state lives in localStorage -- its a clips-window setting, not a ReplayKit setting.
-  const compressDsRow      = document.getElementById("compress-downsample-row");
-  const compressDsToggle   = document.getElementById("compress-downsample-toggle");
-  const compressDsDetail   = document.getElementById("compress-downsample-detail");
-  const compressDsSelect   = RKCombo.bind(document.getElementById("compress-downsample-select"), writeCompressDsPrefs);
-  const COMPRESS_DS_ON_KEY = "replaykit_compress_downsample_on";
-  const COMPRESS_DS_H_KEY  = "replaykit_compress_downsample_height";
-  // common share/export heights; the modal only offers the ones below the clips own height.
-  const COMPRESS_DS_LADDER = [1440, 1080, 900, 720, 540, 480, 360];
-
-  function readCompressDsPrefs() {
-    let on = false, height = 0;
-    try { on = localStorage.getItem(COMPRESS_DS_ON_KEY) === "1"; } catch (_) {}
-    try { height = parseInt(localStorage.getItem(COMPRESS_DS_H_KEY) || "0", 10) || 0; } catch (_) {}
-    return { on, height };
-  }
-  function writeCompressDsPrefs() {
-    try { localStorage.setItem(COMPRESS_DS_ON_KEY, compressDsToggle.checked ? "1" : "0"); } catch (_) {}
-    try { localStorage.setItem(COMPRESS_DS_H_KEY, compressDsSelect.value || "0"); } catch (_) {}
-  }
-  function syncCompressDsDetail() {
-    compressDsDetail.hidden = !compressDsToggle.checked || compressDsRow.hidden;
-    if (compressDsDetail.hidden) compressDsSelect.close();
-  }
-  // fills the dropdown from the clips own resolution. returns false (and the caller hides the whole section) when the resolution is unknown or already at/below the smallest rung.
-  function buildCompressDsOptions(srcW, srcH) {
-    const heights = COMPRESS_DS_LADDER.filter((h) => h < srcH);
-    compressDsSelect.setOptions(heights.map((h) => {
-      const w = srcW && srcH ? Math.round((srcW * h / srcH) / 2) * 2 : 0;
-      return { value:String(h), label:w ? RK_M("clips.widthHeight", { width: w, height: h }) : RK_M("clips.heightP", { height: h }) };
-    }));
-    if (!heights.length) return false;
-    return true;
-  }
-  function currentCompressScaleHeight() {
-    if (compressDsRow.hidden || !compressDsToggle.checked) return 0;
-    const h = parseInt(compressDsSelect.value || "0", 10);
-    return h > 0 ? h : 0;
-  }
-
-  let pendingCompressOverwriteFile = null;
-
-  // apply the compress-history rules to the modal: clip already at slow -> lock the modal entirely, show the "already at max compression" banner, no cards clickable. clip already at fast -> fast card disabled, smaller still availible (fast -> slow upgrade path). unmarked -> both cards availible (defualt). the rules are also enforced server-side; this is the ux layer so the user never has to click into an error to discover them.
-  function applyCompressModeRules(existingMode) {
-    compressModeModal.classList.remove("is-locked");
-    compressModeCards.forEach(function (card) {
-      card.classList.remove("is-disabled");
-      card.removeAttribute("aria-disabled");
-    });
-    if (existingMode === "slow") {
-      compressModeModal.classList.add("is-locked");
-      compressModeCards.forEach(function (card) {
-        card.classList.add("is-disabled");
-        card.setAttribute("aria-disabled", "true");
-      });
-      return "locked";
-    }
-    if (existingMode === "fast") {
-      compressModeCards.forEach(function (card) {
-        if (card.dataset.mode === "fast") {
-          card.classList.add("is-disabled");
-          card.setAttribute("aria-disabled", "true");
-        }
-      });
-      return "fast-disabled";
-    }
-    return "open";
-  }
-
-  function openCompressModePicker(filename) {
-    pendingCompressOverwriteFile = filename;
-    compressModeClipName.textContent = filename || "";
-    compressModeClipName.title = filename || "";
-
-    // look up the clips hidden compress marker (mirrored by the helper from the mp4s comment atom). cards / banner are tuned accordingly before the modal becomes visible.
-    let existingMode = "";
-    const clip = filename ? lastClipsByName.get(filename) : null;
-    if (clip && (clip.cmp_mode === "fast" || clip.cmp_mode === "slow")) {
-      existingMode = clip.cmp_mode;
-    }
-    const result = applyCompressModeRules(existingMode);
-
-    // downsample section: build the ladder from this clips own resolution; hide the whole option if we dont know it (unindexed) or its already at/below the smallest rung.
-    const srcW = clip && clip.width > 0 ? clip.width : 0;
-    const srcH = clip && clip.height > 0 ? clip.height : 0;
-    const dsAvailable = srcH > 0 && buildCompressDsOptions(srcW, srcH);
-    compressDsRow.hidden = !dsAvailable;
-    if (dsAvailable) {
-      const prefs = readCompressDsPrefs();
-      compressDsToggle.checked = prefs.on;
-      const opts = Array.from(compressDsSelect.options).map((o) => o.value);
-      if (prefs.height && opts.includes(String(prefs.height))) compressDsSelect.value = String(prefs.height);
-      else compressDsSelect.value = opts.includes("1080") ? "1080" : opts[0];
-    }
-    syncCompressDsDetail();
-
-    setPopupOpen(compressModeVeil, true);
-    // focus the first enabled card so enter commits to a valid option and the user can navigate with arrow keys / tab. if everything is locked, focus cancel.
-    if (result === "locked") {
-      try { compressModeCancel.focus(); } catch (_) {}
-      return;
-    }
-    const firstEnabled = compressModeVeil.querySelector(".compress-mode-card:not(.is-disabled)");
-    if (firstEnabled) { try { firstEnabled.focus(); } catch (_) {} }
-  }
-  function closeCompressModePicker() {
-    compressDsSelect.close();
-    setPopupOpen(compressModeVeil, false);
-    pendingCompressOverwriteFile = null;
-  }
-
-  function markOverwriteCompressionPending(name) {
-    if (!name) return;
-    cancelledUploads.delete(name);
-    progressVisuals.delete(name);
-    pendingCompressStarts.add(name);
-    markLocalState(name, "compressing");
-    anyUploading = true;
-    rerenderCard(name);
-  }
-
-  function clearPendingCompression(name) {
-    if (!name || !pendingCompressStarts.delete(name)) return;
-    localState.delete(name);
-    optimisticStates.delete(name);
-    progressVisuals.delete(name);
-    anyUploading = localState.size > 0;
-    rerenderCard(name);
-  }
-
-  function markOverwriteCompressionStarted(name, requestId) {
-    const wasPending = pendingCompressStarts.delete(name);
-    cancelledUploads.delete(name);
-    // keep the existing progressVisuals entry when transitioning from the predictive bar so there is no snap/flicker
-    if (!wasPending) progressVisuals.delete(name);
-    markLocalState(name, "compressing", requestId);
-    anyUploading = true;
-    scheduleNextPoll(POLL_UPLOAD_MS);
-    rerenderCard(name);
-  }
-
-  // centralised so we dont drift between the modal cards and any other caller that might want to start an overwrite-compress. the server enforces the same compress-history rules as the modal; alreadycompressed comes back as 409 with a message we surface verbatim so the user sees the same wording either way.
-  async function startCompressOverwrite(file, mode, scaleHeight) {
-    if (!file) return;
-    scaleHeight = scaleHeight > 0 ? scaleHeight : 0;
-    if (!pendingCompressStarts.has(file)) markOverwriteCompressionPending(file);
-    const priorCancel = inFlightCancels.get(file);
-    if (priorCancel) { try { await priorCancel; } catch {} }
-    if (cancelledUploads.has(file)) {
-      clearPendingCompression(file);
-      return;
-    }
-    try {
-      const res = await fetch(HELPER + "/compress-overwrite?file=" + encodeURIComponent(file)
-                              + "&mode=" + encodeURIComponent(mode)
-                              + (scaleHeight > 0 ? "&scaleHeight=" + scaleHeight : "")
-                              + "&t=" + Date.now(),
-                              { method: "POST", cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        clearPendingCompression(file);
-        if (cancelledUploads.has(file)) return;
-        if (data && data.alreadyCompressed) {
-          showToast(data.message || RK_M("clips.alreadyCompressed"), "info");
-          scheduleToastHide(4000);
-          return;
-        }
-        throw new Error(data.message || ("HTTP " + res.status));
-      }
-      // if the user clicked cancel while /compress-overwrite was still probing, kill the newly created job instead of reviving the card
-      if (cancelledUploads.has(file)) {
-        pendingCompressStarts.delete(file);
-        await cancelActiveUpload(file, data.requestId || "", true);
-        return;
-      }
-      markOverwriteCompressionStarted(file, data.requestId);
-      let label = mode === "fast" ? RK_M("clips.compressingFast") : RK_M("clips.compressingSmaller");
-      if (scaleHeight > 0) label = RK_M("clips.labelHeightP", { label, height: scaleHeight });
-      showToast(RK_M("clips.labelName", { label, name: '<span translate="no">' + escapeHtml(file) + "</span>" }), "info");
-      scheduleToastHide(3000);
-    } catch (err) {
-      clearPendingCompression(file);
-      if (cancelledUploads.has(file)) return;
-      showToast(RK_M("clips.couldnTStartCompressError", { error: err.message || err }));
-      scheduleToastHide(TOAST_ERROR_MS);
-    }
-  }
-
-  compressModeCards.forEach((card) => {
-    card.addEventListener("click", async () => {
-      // defensive: css pointer-events:none already blocks the click for .is-disabled cards, but if a future tweak loosens that css we still want the rule enforced here. disabled cards simply do nothing instead of opening a confusing error.
-      if (card.classList.contains("is-disabled")) return;
-      const file = pendingCompressOverwriteFile;
-      const mode = card.dataset.mode || "smaller";
-      const scaleHeight = currentCompressScaleHeight();
-      closeCompressModePicker();
-      // show the progress bar on the card immediately before the modal close paint and backend probe finish
-      markOverwriteCompressionPending(file);
-      await afterPopupPaint();
-      startCompressOverwrite(file, mode, scaleHeight);
-    });
-  });
-  compressDsToggle.addEventListener("change", () => { syncCompressDsDetail(); writeCompressDsPrefs(); });
-  compressModeCancel.addEventListener("click", closeCompressModePicker);
-  compressModeVeil.addEventListener("mousedown", (e) => {
-    if (e.target === compressModeVeil) closeCompressModePicker();
-  });
-  compressModeVeil.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); closeCompressModePicker(); }
-  });
-
-  // compress all: bulk fast-compress of every clip that isnt already marked. client-side queue with busy-retry so the servers concurrency limiter (steady-state + cpu-gated burst) does the actual scheduling without us having to mirror its state. fast mode only -- bulk compress on smaller would take hours on a typical folder; users who want max compression on a specific clip still have the per-card 3-dot menu.
-  const clipFolderBtn = document.getElementById("clip-folder-btn");
-  if (clipFolderBtn) clipFolderBtn.addEventListener("click", () => {
-    postAction(HELPER + (activeFilter === "screenshots" ? "/open-screenshot-folder" : activeFilter === "gifs" ? "/open-gif-folder" : "/open-clip-folder"));
-  });
-
-  const compressAllBtn        = document.getElementById("compress-all-btn");
-  const compressAllLabelEl    = document.getElementById("compress-all-label");
-  const compressAllVeil       = document.getElementById("compress-all-veil");
-  const compressAllBody       = document.getElementById("compress-all-body");
-  const compressAllGo         = document.getElementById("compress-all-go");
-  const compressAllCancel     = document.getElementById("compress-all-cancel");
-  const bulkUploadBtn         = document.getElementById("bulk-upload");
-  const bulkUploadStopBtn     = document.getElementById("bulk-upload-stop");
-  const bulkCompressBtn       = document.getElementById("bulk-compress");
-  const bulkDeleteBtn         = document.getElementById("bulk-delete");
-  const bulkClearBtn          = document.getElementById("bulk-clear");
-
-  // mutated by the queue runner. when true, the button label flips to "stop (x/y)" and clicking it stops scheduling new jobs. in-flight ffmpeg encodes continue -- we dont kill them mid-run becuase the servers atomic-replace is what makes that safe.
-  let compressAllRunning = false;
-  let compressAllAbort   = false;
-  let pendingBulkCompressQueue = null;
-
-  function compressAllCandidates() {
-    // walk the full known clips list. skip anything already marked fast or slow (the rules say re-fast is a no-op, and slow is already maximally compressed), and anything currently mid-job so we dont pile on top of a manual operation.
-    const list = [];
-    for (const clip of allClips) {
-      if (!clip || !clip.name) continue;
-      if (clip.cmp_mode === "fast" || clip.cmp_mode === "slow") continue;
-      const st = localState.get(clip.name);
-      if (st === "compressing" || st === "uploading") continue;
-      list.push(clip.name);
-    }
-    return list;
-  }
-
-  function selectedCompressCandidates() {
-    return Array.from(selectedClipNames).filter((name) => {
-      const clip = lastClipsByName.get(name) || loadedClips.find((item) => item && item.name === name);
-      if (!clip || clip.cmp_mode === "fast" || clip.cmp_mode === "slow") return false;
-      const state = localState.get(name);
-      return state !== "compressing" && state !== "uploading";
-    });
-  }
-
-  function selectedUploadCandidates() {
-    return Array.from(selectedClipNames).filter((name) => {
-      const clip = lastClipsByName.get(name) || loadedClips.find((item) => item && item.name === name);
-      if (!clip || clip.streamable_url) return false;
-      const state = localState.get(name);
-      return state !== "compressing" && state !== "uploading";
-    });
-  }
-
-  let bulkUploadRunning = false;
-  let bulkUploadAbort = false;
-  let bulkUploadProgress = { done: 0, total: 0 };
-
-  // single source of truth for BOTH the upload icon (#bulk-upload) and the "Stop uploads" text button. stop mode = scheduling (bulkUploadRunning) OR clips this batch handed to the helper are still uploading (bulkUploadInFlight). in stop mode both buttons stay live so either one cancels the whole batch; outside it the icon is the normal Upload trigger. verbose form for the icons floating tooltip (no width limit).
-  function bulkStopLabel() {
-    if (bulkUploadAbort) return RK_M("common.stopping");
-    const up = bulkUploadInFlight.size;
-    const queued = bulkUploadQueued.size;
-    if (bulkUploadRunning || queued > 0) {
-      return queued > 0
-        ? RK_M("clips.stopUploadingUploadingQueuedQueued", { uploading: up, queued })
-        : RK_M("clips.stopUploadsCount", { count: up });
-    }
-    return up === 1 ? RK_M("clips.cancel1Upload") : RK_M("clips.cancelCountUploads", { count: up });
-  }
-  // terse form for the #bulk-upload-stop text button, which shares the toolbar row with Clear + Sort.
-  function bulkStopLabelShort() {
-    if (bulkUploadAbort) return RK_M("common.stopping");
-    const up = bulkUploadInFlight.size;
-    const queued = bulkUploadQueued.size;
-    if (queued > 0) return RK_M("clips.stopCountQueued", { count: queued });
-    if (bulkUploadRunning) return RK_M("clips.stopUploads");
-    return up === 1 ? RK_M("clips.cancel1Upload") : RK_M("clips.cancelCountUploads", { count: up });
-  }
-  function syncBulkUploadButtons() {
-    const stopMode = bulkUploadRunning || bulkUploadInFlight.size > 0;
-    if (bulkUploadStopBtn) {
-      bulkUploadStopBtn.hidden = !stopMode;
-      if (stopMode) {
-        bulkUploadStopBtn.disabled = bulkUploadAbort;
-        bulkUploadStopBtn.textContent = bulkStopLabelShort();
-      }
-    }
-    if (!bulkUploadBtn) return;
-    bulkUploadBtn.classList.toggle("is-running", stopMode);
-    let tip, aria;
-    if (stopMode) {
-      bulkUploadBtn.disabled = bulkUploadAbort;
-      tip = bulkStopLabel();
-      aria = tip;
-    } else {
-      const uploadable = selectedUploadCandidates().length;
-      bulkUploadBtn.disabled = selectedClipNames.size > 0 && uploadable === 0;
-      tip = uploadable ? RK_M("clips.upload") : RK_M("clips.noSelectedClipsNeedUploading");
-      aria = uploadable ? RK_M("clips.uploadSelectedClips") : tip;
-    }
-    bulkUploadBtn.dataset.tooltip = tip;
-    bulkUploadBtn.setAttribute("aria-label", aria);
-  }
-
-  // thin wrapper kept for the existing runSelectedUploads call sites -- records progress then defers to the shared sync.
-  function updateBulkUploadButton(mode, done, total) {
-    if (mode === "running") bulkUploadProgress = { done: done || 0, total: total || 0 };
-    syncBulkUploadButtons();
-  }
-
-  // abort scheduling + cancel every upload this batch already handed to the helper (quiet, one summary toast). shared by the icon (in stop mode) and the text button.
-  function stopBulkUploads() {
-    if (!bulkUploadRunning && bulkUploadInFlight.size === 0) return;
-    bulkUploadAbort = true;
-    syncBulkUploadButtons();
-    const inflight = Array.from(bulkUploadInFlight);
-    bulkUploadInFlight.clear();
-    inflight.forEach((name) => {
-      // pass the requestId so the helper matches the job directly rather than by clip name.
-      const job = lastUploadJobsByName.get(name);
-      const pend = pendingLinkCreations.get(name);
-      cancelActiveUpload(name, (job && job.requestId) || (pend && pend.requestId) || "", true);
-    });
-    if (inflight.length) {
-      showToast(inflight.length === 1 ? RK_M("clips.cancelled1Upload") : RK_M("clips.cancelledCountUploads", { count: inflight.length }), "info");
-      scheduleToastHide(2500);
-    }
-    if (!bulkUploadRunning) bulkUploadAbort = false;
-    syncBulkUploadButtons();
-  }
-
-  // drains the bulk upload selection through the helpers concurrency limiter one accepted job at a time. the helper only runs MAX_CONCURRENT_VIDEO_JOBS at once and returns busy=true past that, so rather than firing every /upload back to back and marking the rejected ones failed, we keep each clip on its card as "Queued" and retry it until a slot frees -- a clip only counts as failed on a real error. bulkUploadAbort (the button doubles as Stop) halts scheduling; clips already handed to the helper keep going and can be cancelled from their own card.
-  async function runSelectedUploads(names) {
-    if (bulkUploadRunning) return;
-    const list = names.slice();
-    const total = list.length;
-    let started = 0;
-    let done = 0;
-    const failed = [];
-
-    bulkUploadRunning = true;
-    bulkUploadAbort = false;
-    bulkUploadQueued.clear();
-    // lock selection-clear for the run, same as deleteSelectedClips -- clearing hides the whole bulk bar and with it the Stop button.
-    if (bulkClearBtn) bulkClearBtn.disabled = true;
-    // show every clip as queued up front so the selection visibly becomes a pipeline instead of a stall.
-    for (const name of list) {
-      cancelledUploads.delete(name);
-      bulkUploadQueued.add(name);
-      if (!hasPendingLinkCreation(name)) pendingLinkCreations.set(name, { requestId: "", startedAt: Date.now() });
-      markLocalState(name, "uploading");
-      rerenderCard(name);
-    }
-    anyUploading = true;
-    updateBulkUploadButton("running", done, total);
-
-    for (const name of list) {
-      if (bulkUploadAbort) break;
-      done++;
-      // cancelled from its own card while waiting, or linked in the meantime -- nothing to hand off.
-      if (!bulkUploadQueued.has(name)) { updateBulkUploadButton("running", done, total); continue; }
-      const clip = lastClipsByName.get(name);
-      if (clip && clip.streamable_url) {
-        bulkUploadQueued.delete(name);
-        pendingLinkCreations.delete(name);
-        localState.delete(name);
-        updateBulkUploadButton("running", done, total);
-        continue;
-      }
-
-      const pending = pendingLinkCreations.get(name) || { requestId: "", startedAt: Date.now() };
-      pendingLinkCreations.set(name, pending);
-      let handedOff = false;
-      let attempts = 0;
-      while (!handedOff && !bulkUploadAbort && bulkUploadQueued.has(name)) {
-        try {
-          const upload = await triggerUpload(name, true);
-          pending.requestId = String((upload && upload.requestId) || "");
-          if (bulkUploadAbort || cancelledUploads.has(name) || !bulkUploadQueued.has(name)) {
-            await cancelActiveUpload(name, pending.requestId, true);
-            break;
-          }
-          started++;
-          handedOff = true;
-          bulkUploadInFlight.add(name);
-        } catch (e) {
-          if (e && e.busy) {
-            // at the cap -- hold the card and back off before retrying this same clip.
-            attempts++;
-            await new Promise((r) => setTimeout(r, Math.min(4000, 700 + attempts * 300)));
-          } else {
-            pendingLinkCreations.delete(name);
-            localState.delete(name);
-            failed.push(name);
-            handedOff = true;
-          }
-        }
-      }
-      bulkUploadQueued.delete(name);
-      if (!handedOff) {
-        // fell out on abort/cancel before the helper took it -- roll the card back to Create Link.
-        pendingLinkCreations.delete(name);
-        localState.delete(name);
-      }
-      rerenderCard(name);
-      updateBulkUploadButton("running", done, total);
-    }
-
-    const aborted = bulkUploadAbort;
-    if (aborted) {
-      // clips still only queued (never handed to the helper) go back to Create Link.
-      for (const name of Array.from(bulkUploadQueued)) {
-        pendingLinkCreations.delete(name);
-        localState.delete(name);
-        rerenderCard(name);
-      }
-      // and cancel anything that slipped through to the helper between the Stop click and the loop breaking (the click handler cleared the set, so this catches late additions).
-      for (const name of Array.from(bulkUploadInFlight)) {
-        const job = lastUploadJobsByName.get(name);
-        const pend = pendingLinkCreations.get(name);
-        cancelActiveUpload(name, (job && job.requestId) || (pend && pend.requestId) || "", true);
-      }
-      bulkUploadInFlight.clear();
-    }
-    bulkUploadQueued.clear();
-    bulkUploadRunning = false;
-    bulkUploadAbort = false;
-    anyUploading = localState.size > 0;
-    if (bulkClearBtn) bulkClearBtn.disabled = false;
-    updateBulkUploadButton("idle");
-    scheduleNextPoll(POLL_FAST_MS);
-    refreshBulkSelectionUi();
-    if (started) {
-      showToast(started === 1
-        ? (aborted ? RK_M("clips.uploadQueued1SelectedClipBefore") : RK_M("clips.uploadQueued1SelectedClip"))
-        : (aborted ? RK_M("clips.uploadQueuedCountSelectedClipsBefore", { count: started }) : RK_M("clips.uploadQueuedCountSelectedClips", { count: started })), "info");
-      scheduleToastHide(3500);
-    }
-    if (failed.length) {
-      showToast(failed.length === 1 ? RK_M("clips.retryTheClip") : RK_M("clips.retryTheClips"), "bad", failed.length === 1 ? RK_M("clips.n1SelectedClipWasNotQueued") : RK_M("clips.countSelectedClipsWereNotQueued", { count: failed.length }));
-      scheduleToastHide(TOAST_ERROR_MS);
-    }
-  }
-
-  function setCompressAllButton(state, info) {
-    if (!compressAllBtn) return;
-    compressAllBtn.classList.toggle("is-running", state === "running");
-    compressAllBtn.classList.toggle("is-disabled", state === "disabled");
-    if (state === "running" && info) {
-      compressAllLabelEl.innerHTML = RK_M("clips.stopProgress", { progress: '<span class="progress">(' + info.done + " / " + info.total + ")</span>" });
-      compressAllBtn.title = RK_M("clips.clickToStopSchedulingNewCompresses");
-    } else if (state === "disabled") {
-      compressAllLabelEl.textContent = RK_M("clips.compressAll2");
-      compressAllBtn.title = RK_M("clips.everyClipIsAlreadyCompressed");
-    } else {
-      compressAllLabelEl.textContent = RK_M("clips.compressAll2");
-      compressAllBtn.title = RK_M("clips.fastCompressEveryClipThatIsn");
-    }
-    if (!bulkCompressBtn) return;
-    if (state === "running" && info) {
-      bulkCompressBtn.classList.add("is-running");
-      bulkCompressBtn.dataset.tooltip = RK_M("clips.stopCompressionQueueDoneTotal", { done: info.done, total: info.total });
-      bulkCompressBtn.setAttribute("aria-label", bulkCompressBtn.dataset.tooltip);
-      bulkCompressBtn.disabled = false;
-    } else {
-      const available = selectedCompressCandidates().length;
-      bulkCompressBtn.classList.remove("is-running");
-      bulkCompressBtn.dataset.tooltip = available ? RK_M("common.compress") : RK_M("clips.noSelectedClipsCanBeCompressed");
-      bulkCompressBtn.setAttribute("aria-label", bulkCompressBtn.dataset.tooltip);
-      bulkCompressBtn.disabled = selectedClipNames.size > 0 && available === 0;
-    }
-  }
-
-  function refreshCompressAllButton() {
-    if (!compressAllBtn) return;
-    if (compressAllRunning) return;
-    const remaining = compressAllCandidates().length;
-    if (remaining === 0) {
-      setCompressAllButton("disabled");
-    } else {
-      setCompressAllButton("idle");
-    }
-  }
-
-  function openCompressAllModal() {
-    pendingBulkCompressQueue = null;
-    const candidates = compressAllCandidates();
-    const total = allClips.length;
-    const skipped = total - candidates.length;
-    compressAllBody.innerHTML =
-      "<p>" + (candidates.length === 1 ? RK_MH("clips.fastCompress1Clip") : RK_MH("clips.fastCompressCountClips", { count: candidates.length })) + "</p>"
-      + (skipped > 0
-          ? "<p>" + (skipped === 1 ? RK_MH("clips.n1ClipWillBeSkippedAlready") : RK_MH("clips.countClipsWillBeSkippedAlready", { count: skipped })) + "</p>"
-          : "")
-      + "<p>" + RK_M("clips.eachClipSOriginalFileWill") + "</p>";
-    compressAllGo.textContent = RK_M("clips.compressAll");
-    compressAllGo.disabled = (candidates.length === 0);
-    setPopupOpen(compressAllVeil, true);
-  }
-  function closeCompressAllModal() {
-    setPopupOpen(compressAllVeil, false);
-    pendingBulkCompressQueue = null;
-    compressAllGo.textContent = RK_M("clips.compressAll");
-  }
-
-  function openSelectedCompressModal() {
-    const candidates = selectedCompressCandidates();
-    if (!candidates.length) return;
-    pendingBulkCompressQueue = candidates.slice();
-    const skipped = selectedClipNames.size - candidates.length;
-    compressAllBody.innerHTML =
-      "<p>" + (candidates.length === 1 ? RK_MH("clips.fastCompress1SelectedClip") : RK_MH("clips.fastCompressCountSelectedClips", { count: candidates.length })) + "</p>"
-      + (skipped > 0
-          ? "<p>" + (skipped === 1 ? RK_MH("clips.n1SelectedClipWasSkippedBecause") : RK_MH("clips.countSelectedClipsWereSkippedBecause", { count: skipped })) + "</p>"
-          : "")
-      + "<p data-i18n='clips.eachSourceClipIsReplacedWith'></p>";
-    compressAllGo.textContent = RK_M("clips.compressSelected");
-    compressAllGo.disabled = false;
-    setPopupOpen(compressAllVeil, true);
-  }
-
-  // worker that drains the queue. we fire one request, wait for the response, then immediately fire the next. the servers get-uploadjobstartdecision returns busy=true when at the cap, so we back off briefly and retry the same clip. cpu-low bursts above the steady-state cap happen server-side -- we dont need to mirror the logic here, just keep firing.
-  async function runCompressAll(queue, operationLabel) {
-    compressAllRunning = true;
-    compressAllAbort = false;
-    const total = queue.length;
-    let done = 0;
-    setCompressAllButton("running", { done, total });
-    if (queue.length > 0) markOverwriteCompressionPending(queue[0]);
-    await afterPopupPaint();
-
-    while (queue.length > 0 && !compressAllAbort) {
-      const name = queue[0];
-      let started = false;
-      let attempts = 0;
-      while (!started && !compressAllAbort) {
-        try {
-          const res = await fetch(HELPER + "/compress-overwrite?file="
-              + encodeURIComponent(name) + "&mode=fast&t=" + Date.now(),
-              { method: "POST", cache: "no-store" });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) {
-            started = true;
-            if (compressAllAbort || cancelledUploads.has(name)) {
-              pendingCompressStarts.delete(name);
-              await cancelActiveUpload(name, data.requestId || "", true);
-            } else {
-              markOverwriteCompressionStarted(name, data.requestId);
-            }
-          } else if (data && data.alreadyCompressed) {
-            // race: marker appeared between candidate scan and now. skip silently.
-            clearPendingCompression(name);
-            started = true;
-          } else if (data && data.busy) {
-            // server is at the (steady or burst) cap. short wait.
-            clearPendingCompression(name);
-            attempts++;
-            const wait = Math.min(3000, 600 + attempts * 200);
-            await new Promise(r => setTimeout(r, wait));
-          } else {
-            // genuine error -- skip this clip, dont get stuck.
-            clearPendingCompression(name);
-            started = true;
-          }
-        } catch (e) {
-          clearPendingCompression(name);
-          attempts++;
-          const wait = Math.min(5000, 800 + attempts * 400);
-          await new Promise(r => setTimeout(r, wait));
-          if (attempts > 8) started = true; // bail to avoid infinite loop
-        }
-      }
-      clearPendingCompression(name);
-      queue.shift();
-      done++;
-      setCompressAllButton("running", { done, total });
-    }
-    if (queue.length > 0) clearPendingCompression(queue[0]);
-
-    compressAllRunning = false;
-    compressAllAbort = false;
-    refreshCompressAllButton();
-    if (done > 0) {
-      showToast(done === 1
-        ? RK_M("clips.labelScheduled1ClipForCompression", { label: operationLabel || RK_M("clips.compressAll2") })
-        : RK_M("clips.labelScheduledCountClipsForCompression", { label: operationLabel || RK_M("clips.compressAll2"), count: done }), "info");
-      scheduleToastHide(4000);
-    }
-  }
-
-  function stopBulkCompress() {
-    // button doubles as a stop when running. aborting stops scheduling new clips and cancels every in-flight compression through cancelActiveUpload so cards repaint and requestIds match cleanly.
-    compressAllAbort = true;
-    const inflight = [];
-    localState.forEach((s, name) => {
-      if (s === "compressing") inflight.push(name);
-    });
-    inflight.forEach((name) => {
-      const job = lastUploadJobsByName.get(name);
-      const opt = optimisticStates.get(name);
-      cancelActiveUpload(name, (job && job.requestId) || (opt && opt.requestId) || "", true);
-    });
-    if (inflight.length) {
-      showToast(RK_M("clips.uploadCancelled"), "info");
-      scheduleToastHide(2500);
-    }
-  }
-
-  if (compressAllBtn) compressAllBtn.addEventListener("click", () => {
-    if (compressAllBtn.classList.contains("is-disabled")) return;
-    if (compressAllRunning) {
-      stopBulkCompress();
-      return;
-    }
-    openCompressAllModal();
-  });
-  compressAllCancel.addEventListener("click", closeCompressAllModal);
-  compressAllVeil.addEventListener("mousedown", (e) => {
-    if (e.target === compressAllVeil) closeCompressAllModal();
-  });
-  compressAllVeil.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); closeCompressAllModal(); }
-  });
-  compressAllGo.addEventListener("click", () => {
-    const queue = pendingBulkCompressQueue ? pendingBulkCompressQueue.slice() : compressAllCandidates();
-    const label = pendingBulkCompressQueue ? RK_M("clips.compressSelected") : RK_M("clips.compressAll2");
-    closeCompressAllModal();
-    if (queue.length === 0) return;
-    runCompressAll(queue, label);
-  });
-
-  let bulkDeleteArmed = false;
-  let bulkDeleteArmTimer = 0;
-  function paintBulkDeleteButton() {
-    if (!bulkDeleteBtn) return;
-    const isPerm = trashOn && shiftHeld;
-    const toTrash = trashOn && !shiftHeld;
-    if (bulkDeleteArmed) {
-      const tip = toTrash ? RK_M("clips.confirmMoveToTrashCount", { count: selectedClipNames.size }) : RK_M("clips.confirmDeleteCount", { count: selectedClipNames.size });
-      if (bulkDeleteBtn.dataset.tooltip !== tip) {
-        bulkDeleteBtn.dataset.tooltip = tip;
-        bulkDeleteBtn.setAttribute("aria-label", tip);
-      }
-      return;
-    }
-    const tip = toTrash ? RK_M("clips.moveToTrash") : (isPerm ? RK_M("clips.permanentlyDelete") : RK_M("common.delete"));
-    if (bulkDeleteBtn.dataset.tooltip !== tip) bulkDeleteBtn.dataset.tooltip = tip;
-    const aria = toTrash ? RK_M("clips.moveSelectedClipsToTrash") : RK_M("clips.deleteSelectedClips");
-    if (bulkDeleteBtn.getAttribute("aria-label") !== aria) bulkDeleteBtn.setAttribute("aria-label", aria);
-  }
-  function resetBulkDeleteButton() {
-    bulkDeleteArmed = false;
-    if (bulkDeleteArmTimer) { clearTimeout(bulkDeleteArmTimer); bulkDeleteArmTimer = 0; }
-    if (!bulkDeleteBtn) return;
-    bulkDeleteBtn.classList.remove("is-armed");
-    paintBulkDeleteButton();
-  }
-
-  let bulkDeleting = false;
-  async function deleteSelectedClips(permanent = false) {
-    const names = Array.from(selectedClipNames);
-    if (!names.length || bulkDeleting) return;
-    const toTrashRun = trashOn && !permanent;
-    bulkDeleting = true;
-    if (bulkDeleteBtn) bulkDeleteBtn.disabled = true;
-    if (bulkClearBtn) bulkClearBtn.disabled = true;
-    const deleted = [];
-    let trashed = 0;
-    const failed = [];
-    let firstFailure = "";
-    const setCardDeleting = (name, on) => {
-      document.querySelectorAll('.card[data-name="' + CSS.escape(name) + '"]')
-        .forEach((c) => c.classList.toggle("is-deleting", on));
+  // subscribe to helper SSE push events so clip saves, deletes, renames, and job transitions wake poll() immediately instead of waiting for the next poll tick
+  let ssePollPending = false;
+  if (window.RKEvents) {
+    let sseKick = 0;
+    const kickPoll = () => {
+      if (document.hidden) return;
+      if (pollInFlight) { ssePollPending = true; return; }
+      if (sseKick) return;
+      sseKick = setTimeout(() => {
+        sseKick = 0;
+        if (document.hidden) return;
+        if (pollInFlight) { ssePollPending = true; return; }
+        poll();
+      }, 80);
     };
-    try {
-      for (const n of names) setCardDeleting(n, true);
-      for (let i = 0; i < names.length; i++) {
-        const count = { done: i + 1, total: names.length };
-        showToast(toTrashRun ? RK_M("clips.movingToTrashDoneTotal", count) : RK_M("clips.deletingDoneTotal", count), "info");
-        if (i === 0) await afterPopupPaint();
-        try {
-          const res = await fetch(HELPER + "/delete?file=" + encodeURIComponent(names[i]) + (permanent ? "&permanent=1" : ""), {
-            method: "POST", cache: "no-store",
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) throw new Error(data.message || RK_M("clips.deleteFailed"));
-          deleted.push(names[i]);
-          if (data.kept) trashed++;
-        } catch (err) {
-          failed.push(names[i]);
-          setCardDeleting(names[i], false);
-          if (!firstFailure) firstFailure = (err && err.message) || "";
-        }
-      }
-      if (deleted.length) {
-        dropDeletedClips(deleted);
-        window.dispatchEvent(new Event("replaykit:deleted-changed"));
-        scheduleNextPoll(50);
-      }
-    } finally {
-      for (const n of names) setCardDeleting(n, false);
-      bulkDeleting = false;
-      if (bulkDeleteBtn) bulkDeleteBtn.disabled = false;
-      if (bulkClearBtn) bulkClearBtn.disabled = false;
-      resetBulkDeleteButton();
-      refreshBulkSelectionUi();
-    }
-    if (!deleted.length) hideToast();
-    if (deleted.length) {
-      const toTrash = trashed === deleted.length;
-      showToast(deleted.length === 1
-        ? (toTrash ? RK_M("clips.moved1SelectedClipToThe") : RK_M("clips.deleted1SelectedClip"))
-        : (toTrash ? RK_M("clips.movedCountSelectedClipsToThe", { count: deleted.length }) : RK_M("clips.deletedCountSelectedClips", { count: deleted.length })), "info");
-      scheduleToastHide(3000);
-    }
-    if (failed.length) {
-      showToast(escapeHtml(firstFailure), "bad", failed.length === 1 ? RK_M("clips.n1ClipWasNotDeleted") : RK_M("clips.countClipsWereNotDeleted", { count: failed.length }));
-      scheduleToastHide(TOAST_ERROR_MS);
-    }
+    window.RKEvents.on("clips", kickPoll);
+    window.RKEvents.on("jobs", kickPoll);
   }
 
-  if (bulkCompressBtn) {
-    bulkCompressBtn.addEventListener("click", () => {
-      if (compressAllRunning) {
-        stopBulkCompress();
-        return;
-      }
-      const queue = selectedCompressCandidates();
-      if (!queue.length) return;
-      openSelectedCompressModal();
-    });
-  }
-  if (bulkUploadBtn) {
-    bulkUploadBtn.addEventListener("click", () => {
-      // in stop mode (scheduling, or the batch still uploading) the icon cancels the whole batch, same as the text button.
-      if (bulkUploadRunning || bulkUploadInFlight.size > 0) {
-        stopBulkUploads();
-        return;
-      }
-      const queue = selectedUploadCandidates();
-      if (!queue.length) return;
-      runSelectedUploads(queue);
-    });
-  }
-  if (bulkUploadStopBtn) {
-    bulkUploadStopBtn.addEventListener("click", () => {
-      if (bulkUploadStopBtn.hidden || bulkUploadStopBtn.disabled) return;
-      stopBulkUploads();
-    });
-  }
-  if (bulkDeleteBtn) {
-    bulkDeleteBtn.addEventListener("click", (e) => {
-      if (!selectedClipNames.size) return;
-      if (!bulkDeleteArmed) {
-        bulkDeleteArmed = true;
-        bulkDeleteBtn.classList.add("is-armed");
-        paintBulkDeleteButton();
-        bulkDeleteArmTimer = setTimeout(resetBulkDeleteButton, 3000);
-        return;
-      }
-      const permanent = trashOn && (e.shiftKey || shiftHeld);
-      resetBulkDeleteButton();
-      deleteSelectedClips(permanent);
-    });
-  }
-  if (bulkClearBtn) bulkClearBtn.addEventListener("click", clearClipSelection);
-
-  // tooltips come from the shared _tooltip partial; the page-specific rule is that a trigger goes quiet while its own menu is open, since the panel already says what it is -- the 3-dot tip used to sit on top of the menus first row and hide it
-  if (window.RKTooltip) {
-  RKTooltip.suppressWhen((btn) => (btn === sortButton && sortWrap && sortWrap.classList.contains("is-open")) || (btn.classList.contains("menu-btn") && !!btn.closest(".card.menu-open, .screenshot-card.menu-open")));
-  }
-
-  // keep the buttons enabled/disabled state in sync with the current clip list every render.
-  const _origRender = render;
-  render = function (clips) {
-    const r = _origRender.apply(this, arguments);
-    refreshCompressAllButton();
-    refreshBulkSelectionUi();
-    return r;
-  };
-
-  const trimVeil         = document.getElementById("trim-veil");
-  const trimProcessingVeil   = document.getElementById("trim-processing-veil");
-  const saveVeil         = document.getElementById("save-veil");
-  // the save that is running, or null: the editor cannot be closed or changed while there is one
-  let trimSaving = null;
-  let editorLoad = null;
-  let editorRequest = 0;
-  const editorSessionId = crypto.randomUUID();
-  let editorSessionRegistered = false, editorSessionRevision = 0;
-  let editorSessionWrites = Promise.resolve();
-  function editorSessionBody(action, names) {
-    return { view:HOME_MODE ? "home" : "clips", id:editorSessionId, revision:++editorSessionRevision, action, names };
-  }
-  async function sendEditorSession(body, keepalive) {
-    const res = await fetch(HELPER + "/editor/session", { method:"POST", cache:"no-store", keepalive:!!keepalive,
-      headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.message || RK_M("clips.theEditorClipCouldNotBe"));
-  }
-  function protectEditorSources(names) {
-    const body = editorSessionBody("add", names);
-    editorSessionWrites = editorSessionWrites.catch(() => {}).then(async () => {
-      if (!editorSessionRegistered) {
-        await sendEditorSession({ view:body.view, id:editorSessionId, action:"register" });
-        editorSessionRegistered = true;
-      }
-      await sendEditorSession(body);
-    });
-    return editorSessionWrites;
-  }
-  function releaseEditorSources() {
-    const body = editorSessionBody("clear");
-    editorSessionWrites = editorSessionWrites.catch(() => {}).then(() => editorSessionRegistered ? sendEditorSession(body, true) : undefined);
-    editorSessionWrites.catch((err) => showToast(escapeHtml(err.message), "bad", RK_M("common.editor")));
-  }
-  window.addEventListener("pagehide", () => {
-    if (editorSessionRegistered) navigator.sendBeacon(HELPER + "/editor/session", new Blob([JSON.stringify(editorSessionBody("clear"))], { type:"application/json" }));
-  });
-  // the signal every listener and timer of the editor hangs off, and the style and script tags the loader put in the head
-  let editorScope = null;
-  let editorNodes = [];
-  let editorUsedAt = 0;
-  const EDITOR_IDLE_MS = 30000;
-
-  function editorApi() { return window.__replaykitEditorReady ? window.__rkEditorApi : null; }
-
-  function loadEditor() {
-    if (editorLoad) return editorLoad;
-    editorLoad = fetch(HELPER + "/editor-view", { cache: "no-store" }).then(async (res) => {
-      if (!res.ok) throw new Error(RK_M("clips.editorResourcesCouldNotBeLoaded"));
-      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      const editor = doc.getElementById("trim-veil"), saving = doc.getElementById("save-veil");
-      if (!editor || !saving || !doc.querySelector("script")) throw new Error(RK_M("clips.editorResourcesAreIncomplete"));
-      if (doc.querySelector("script[src]")) throw new Error(RK_M("clips.unexpectedEditorResource"));
-      editorScope = new AbortController();
-      window.__rkEditorScope = { signal: editorScope.signal };
-      trimVeil.replaceChildren(...Array.from(editor.childNodes));
-      saveVeil.replaceChildren(...Array.from(saving.childNodes));
-      // the icons of the editor come after the ones of the page were filled, so they are filled the same way here
-      for (const el of [...trimVeil.querySelectorAll("svg[data-i]"), ...saveVeil.querySelectorAll("svg[data-i]")]) _fillIcon(el);
-      for (const node of doc.querySelectorAll("style, script")) {
-        const copy = document.createElement(node.localName);
-        copy.textContent = node.textContent;
-        document.head.appendChild(copy);
-        editorNodes.push(copy);
-      }
-      if (!editorApi()) throw new Error(RK_M("clips.editorInitializationFailed"));
-      applyClipHovers(trimVeil);
-      applyClipHovers(saveVeil);
-      editorUsedAt = Date.now();
-    }).catch((err) => {
-      // whatever got onto the page is taken off again, so the next edit starts from a clean page
-      unloadEditor();
-      throw err;
-    });
-    return editorLoad;
-  }
-
-  // the editor is taken off the page whole: its parts let go of their media, the signal takes every listener and timer it hung on the window, the document and the veils, and with its markup, its tags and its globals gone nothing reaches it any more, so the collector frees all of it; the next edit loads it again
-  function unloadEditor() {
-    const api = window.__rkEditorApi;
-    try { if (api) api.release(); } catch {}
-    if (editorScope) editorScope.abort();
-    for (const media of [...trimVeil.querySelectorAll("video, audio"), ...saveVeil.querySelectorAll("video, audio")]) {
-      if (!media.getAttribute("src")) continue;
-      try { media.pause(); media.removeAttribute("src"); media.load(); } catch {}
-    }
-    for (const canvas of [...trimVeil.querySelectorAll("canvas"), ...saveVeil.querySelectorAll("canvas")]) { canvas.width = 0; canvas.height = 0; }
-    trimVeil.replaceChildren();
-    saveVeil.replaceChildren();
-    editorNodes.forEach((node) => node.remove());
-    editorNodes = [];
-    editorScope = null;
-    for (const name of ["__rkEditorApi", "__rkEditorScope", "RKEditorFx", "RKEditorLanes", "RKEditorTools"]) delete window[name];
-    window.__replaykitEditorReady = false;
-    editorLoad = null;
-  }
-
-  function editorInUse() {
-    return !!trimSaving || editorHeldAway || trimVeil.classList.contains("is-open") || trimProcessingVeil.classList.contains("is-open") || saveVeil.classList.contains("is-open");
-  }
-
-  // a closed editor that has gone unused for EDITOR_IDLE_MS is unloaded, while the page itself stays
-  setInterval(() => {
-    if (!editorApi()) return;
-    if (editorInUse()) { editorUsedAt = Date.now(); return; }
-    if (Date.now() - editorUsedAt >= EDITOR_IDLE_MS) unloadEditor();
-  }, 5000);
-
-  // what the quick action menu under the logo offers for this page: the editor while it is open, else the clip folder. the helper keeps the list for the plugin, and it is only sent again when it changed
-  const QUICK_VIEW = HOME_MODE ? "home" : "clips";
-  let quickSent = "";
-  function publishQuickActions() {
-    const api = editorApi();
-    const editing = !!api && trimVeil.classList.contains("is-open");
-    // the clips window of the classic layout follows the title to know whether the editor is open; the native window keeps its own title, so this one is a marker and not a text anyone reads
-    if (!window.RKEmbedded) document.title = trimVeil.classList.contains("is-open") || trimProcessingVeil.classList.contains("is-open") ? "rk-status:clips:editor" : "rk-status:clips:page";
-    const actions = editing ? api.quickActions() : [{ id:"open-folder", label:RK_M("common.openClipsFolder"), icon:"action/folder-open" }];
-    const body = JSON.stringify({ actions });
-    if (body === quickSent) return;
-    quickSent = body;
-    fetch(HELPER + "/quick-actions/state?view=" + QUICK_VIEW, { method:"POST", cache:"no-store", headers:{ "Content-Type":"application/json" }, body }).catch(() => { quickSent = ""; });
-  }
-  // the sdk opens the editor on a clip the list holds, the way the menu of its card does, and closes it again with an empty name; with show it picks and opens what show names in the editor already open on that clip instead
-  window.__rkEditor = function (name, show) {
-    if (!name) { closeEditor(); return; }
-    if (show) {
-      const api = editorApi();
-      if (api) api.sdkShow(name, show.select, show.tab);
-      return;
-    }
-    const clip = loadedClips.find((c) => c.name === name);
-    if (clip) requestOpenEditor(clip);
-  };
-  window.__rkOpenSections = function (keys) {
-    sdkOpenSections.clear();
-    for (const key of Array.isArray(keys) ? keys : []) if (SECTION_KEYS.has(key)) sdkOpenSections.add(key);
-    stopActivePreviewForScroll();
-    mediaGalleries.forEach(gallery => gallery.paint());
-    renderLoadedClips(loadedClips);
-    queueVirtualRender(true);
-  };
-  window.__rkPublishQuickActions = publishQuickActions;
-  window.__rkQuickAction = function (id) {
-    const api = editorApi();
-    if (api && trimVeil.classList.contains("is-open")) { api.quickAction(id); return; }
-    if (id === "open-folder") postAction(HELPER + "/open-clip-folder");
-    // the deleted history is an action of the plugin in every view, which brings the window to this page and then asks for it here
-    else if (id === "deleted-history" && deletedGallery) deletedGallery.open();
-  };
-  // the editor opening or closing changes the list
-  const editorStatusObserver = new MutationObserver(publishQuickActions);
-  editorStatusObserver.observe(trimVeil, { attributes:true, attributeFilter:["class"] });
-  editorStatusObserver.observe(trimProcessingVeil, { attributes:true, attributeFilter:["class"] });
-  publishQuickActions();
-
-  // the ways out of the editor that this page has, whether it is loaded or still on its way
-  function closeEditor() {
-    const api = editorApi();
-    if (api) return api.close();
-    cancelEditorLoading();
-    return true;
-  }
-
-  function cancelEditorLoading() {
-    ++editorRequest;
-    if (!window.__replaykitEditorReady) {
-      setPopupOpen(trimProcessingVeil, false);
-      releaseEditorSources();
-    }
-  }
-
-  // the editor loads behind a placeholder in its own shape: the one kept from the last time it showed, or the first time the one measured from its markup while that is laid out out of sight
-  const trimProcessingBonesEl = document.getElementById("trim-processing-bones");
-  function drawEditorSkeleton() {
-    if (!window.RKSkeleton || !trimProcessingVeil.classList.contains("is-open")) return;
-    const map = RKSkeleton.load("editor") ||
-      (trimVeil.classList.contains("is-measuring") ? RKSkeleton.measure(trimVeil) : null);
-    trimProcessingVeil.classList.toggle("has-bones", RKSkeleton.draw(trimProcessingBonesEl, map));
-  }
-  let editorShapeTimer = 0;
-  // the editor always opens with its side panels shut, so a shape taken while one of them shows is not the editor a later load draws
-  const EDITOR_SIDE_PANELS = ".ed-tools:not([hidden]), .editor-side > .editor-card:not([hidden])";
-  function rememberEditorShape() {
-    clearTimeout(editorShapeTimer);
-    if (!window.RKSkeleton || !trimVeil.classList.contains("is-open")) return;
-    editorShapeTimer = setTimeout(() => {
-      if (!trimVeil.classList.contains("is-open") || trimVeil.querySelector(".modal-veil.is-open") || trimVeil.querySelector(EDITOR_SIDE_PANELS) || saveVeil.classList.contains("is-open") || document.fullscreenElement) return;
-      RKSkeleton.save("editor", RKSkeleton.measure(trimVeil));
-    }, 1500);
-  }
-  new MutationObserver(rememberEditorShape).observe(trimVeil, { attributes:true, attributeFilter:["class"] });
-  window.addEventListener("resize", rememberEditorShape);
-  // give the resize observer of the hidden editor a frame to fit the video before measuring it
-  new ResizeObserver(() => requestAnimationFrame(drawEditorSkeleton)).observe(trimProcessingVeil);
-  // with no kept shape yet the editor is measured while it loads, and its parts are made as it goes (the video takes its size from the clip, the tool rail comes in after that), so it is measured again at every step the loading screen names
-  new MutationObserver(() => {
-    if (trimVeil.classList.contains("is-measuring") && window.RKSkeleton && !RKSkeleton.load("editor")) drawEditorSkeleton();
-  }).observe(document.getElementById("trim-processing-stage"), { childList:true, characterData:true, subtree:true });
-
-  async function openEditor(clip) {
-    if (editorInUse() && !closeEditor()) return;
-    const request = ++editorRequest;
-    setPopupOpen(trimProcessingVeil, true);
-    drawEditorSkeleton();
-    document.getElementById("trim-processing-stage").textContent = RK_M("clips.preparingTheEditor");
-    try {
-      await afterPopupPaint();
-      if (request !== editorRequest) return;
-      await protectEditorSources([clip.name]);
-      if (request !== editorRequest) return;
-      await loadEditor();
-      if (request !== editorRequest) return;
-      const blocked = clipBusyWith(clip.name);
-      if (blocked) { closeEditor(); showToast(clipBusyMessage(blocked), "bad", RK_M("common.editor")); return; }
-      editorApi().open(clip);
-      if (!trimProcessingVeil.classList.contains("has-bones")) drawEditorSkeleton();
-    } catch (err) {
-      if (request !== editorRequest) return;
-      closeEditor();
-      showToast(escapeHtml(err.message || RK_M("clips.theEditorCouldNotBeLoaded")), "bad", RK_M("common.editor"));
-    }
-  }
-
-  document.getElementById("trim-processing-cancel").addEventListener("click", () => {
-    if (!window.__replaykitEditorReady) cancelEditorLoading();
-  });
-  trimProcessingVeil.addEventListener("mousedown", (e) => {
-    if (!window.__replaykitEditorReady && e.target === trimProcessingVeil) cancelEditorLoading();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || window.__replaykitEditorReady || !trimProcessingVeil.classList.contains("is-open")) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    cancelEditorLoading();
-  }, true);
-
-  // keep client-owned work; accepted helper jobs continue without this page and restore their status when it opens again.
-  window.__rkCanUnload = function () {
-    if (trimSaving || editorHeldAway || clipStateSaveTimer || favoriteSaving || draftWritesPending) return false;
-    if (trimVeil.classList.contains("is-open") || trimProcessingVeil.classList.contains("is-open") || document.querySelector(".modal-veil.is-open")) return false;
-    if (compressAllRunning || bulkUploadRunning || bulkUploadQueued.size > 0 || bulkDeleting || duplicateRequests.size) return false;
-    if (linkTransitionBusy.size > 0 || inFlightCancels.size > 0) return false;
-    return true;
-  };
-
-  hydrateClipUiState();
-  refreshDrafts();
-  mediaGalleries.forEach(gallery => gallery.refresh());
-  if (deletedGallery) deletedGallery.refresh();
-  // the caps gate Create Link, so fetch them before the first paint and repaint once they land; re-fetched on re-show because signing in or out between sessions changes what Streamable will accept.
-  refreshUploadLimits().then(() => queueVirtualRender(true));
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") refreshUploadLimits().then(() => queueVirtualRender(true));
-  });
-  if (HOME_MODE && typeof ResizeObserver === "function") {
-    let homeWidth = scrollAreaEl.clientWidth;
-    new ResizeObserver(() => {
-      if (scrollAreaEl.clientWidth === homeWidth) return;
-      homeWidth = scrollAreaEl.clientWidth;
-      // a row holds as many cards as the width has room for, so a new width draws the shelves again, thru the guards of the fullscreen and the theater
-      if (homeRenderedOnce) renderLoadedClips(loadedClips);
-    }).observe(scrollAreaEl);
-  }
-  if (HOME_MODE && window.RKHomeDashboard) {
-    RKHomeDashboard.mount(document.getElementById("hm-root"));
-    // the shell page holds back the first reveal of this view until the summary, the first clips and the favorites are in; a favorites list that never answers must not hold it for good
-    setTimeout(resolveFirstRender, 3000);
-    window.__rkReady = Promise.all([RKHomeDashboard.ready, firstRender]);
-  }
-  if (!HOME_MODE) {
-    const sections = {
-      favorites: ["favorites-heading", "favorites-grid"],
-      linked: ["linked-heading", "linked-grid"],
-      drafts: ["drafts-heading", "drafts-grid"],
-      screenshots: ["screenshots-area"],
-      gifs: ["gifs-area"],
-      clips: ["rest-heading", "top-spacer", "grid", "bottom-spacer", "empty"],
-    };
-    const key = "rk-library-section-order";
-    let order = Object.keys(sections);
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || "[]");
-      if (Array.isArray(saved)) order = [...new Set([...saved.filter(id => Object.hasOwn(sections,id)), ...order])];
-    } catch (error) { console.warn(RK_M("clips.librarySectionOrderCouldNotBe"), error); }
-    function arrange() {
-      for (const id of order)
-        for (const node of sections[id]) scrollAreaEl.appendChild(document.getElementById(node));
-    }
-    function move(id, index) {
-      order.splice(order.indexOf(id), 1);
-      order.splice(index, 0, id);
-      arrange();
-      queueVirtualRender(true);
-      try { localStorage.setItem(key, JSON.stringify(order)); }
-      catch (error) { console.warn(RK_M("clips.librarySectionOrderCouldNotBe2"), error); }
-    }
-    const headingOf = id => {
-      const first = document.getElementById(sections[id][0]);
-      return first.matches(".section-heading") ? first : first.querySelector(".section-heading");
-    };
-    // the sections on screen now, in their order; a section with nothing to show (no linked clips, no gifs) keeps its place in the order but is not one of them
-    const shownSections = () => order.filter(id => headingOf(id).offsetParent !== null);
-    // puts a section at a place among the shown ones: before the shown section at that index of the others, or after the last of them
-    function place(id, to) {
-      const others = shownSections().filter(item => item !== id);
-      const rest = order.filter(item => item !== id);
-      const index = to < others.length ? rest.indexOf(others[to]) : others.length ? rest.indexOf(others[others.length - 1]) + 1 : rest.length;
-      if (rest[index] === id || order.indexOf(id) === index) return false;
-      move(id, index);
-      return true;
-    }
-    // a section is carried by its handle the way a track is in the editor: the sections fold to their headings, the carried heading follows the pointer and the others glide aside to show where it will land. the drag is read from the pointer, not from what lies under it, so a tooltip or a menu over a heading never blocks a drop
-    const SORT_LIFT_PX = 4;
-    let sorting = null;
-    function liftSection(drag) {
-      const heading = headingOf(drag.id);
-      const before = heading.getBoundingClientRect().top;
-      // where on the heading it was taken hold of, so it stays under the pointer by that spot even when the folded list cannot scroll to keep it in place
-      drag.grab = drag.y - before;
-      if (window.RKTooltip) RKTooltip.hide();
-      drag.tip = drag.handle.dataset.tooltip;
-      delete drag.handle.dataset.tooltip;
-      stopActivePreviewForScroll();
-      document.body.classList.add("is-section-sorting");
-      // the folded list keeps the carried heading where it was on the screen: by scrolling, and when the folded list is too short to scroll that far, with room held open above it
-      scrollAreaEl.scrollTop += heading.getBoundingClientRect().top - before;
-      const short = before - heading.getBoundingClientRect().top;
-      if (short > 1) {
-        drag.pad = document.createElement("div");
-        drag.pad.className = "section-sort-pad";
-        drag.pad.style.height = short + "px";
-        scrollAreaEl.prepend(drag.pad);
-      }
-      const areaTop = scrollAreaEl.getBoundingClientRect().top - scrollAreaEl.scrollTop;
-      drag.rows = shownSections().map(id => {
-        const el = headingOf(id), rect = el.getBoundingClientRect();
-        return { id, el, top: rect.top - areaTop, h: rect.height };
-      });
-      drag.index = drag.rows.findIndex(row => row.id === drag.id);
-      const self = drag.rows[drag.index], next = drag.rows[drag.index + 1], prev = drag.rows[drag.index - 1];
-      drag.slot = next ? next.top - self.top : prev ? self.top - prev.top : self.h;
-      drag.target = drag.index;
-      heading.classList.add("is-floating");
-      drag.live = true;
-    }
-    function steerSection(drag, clientY) {
-      const self = drag.rows[drag.index];
-      const first = drag.rows[0], last = drag.rows[drag.rows.length - 1];
-      const pointer = clientY - scrollAreaEl.getBoundingClientRect().top + scrollAreaEl.scrollTop;
-      // it can be carried half a heading past the first and the last, which is how it asks for the top or the bottom
-      const top = Math.min(Math.max(pointer - drag.grab, first.top - self.h / 2), last.top + last.h - self.h / 2);
-      const dy = top - self.top;
-      self.el.style.transform = "translateY(" + dy + "px)";
-      const centre = self.top + dy + self.h / 2;
-      const others = drag.rows.filter(row => row !== self);
-      let target = others.findIndex(row => centre < row.top + row.h / 2);
-      if (target < 0) target = others.length;
-      drag.target = target;
-      others.forEach((row, i) => {
-        const shift = i >= target && i < drag.index ? drag.slot : i >= drag.index && i < target ? -drag.slot : 0;
-        row.el.style.transform = shift ? "translateY(" + shift + "px)" : "";
-      });
-    }
-    function settleSection(cancelled) {
-      const drag = sorting;
-      sorting = null;
-      if (!drag) return;
-      if (drag.handle.hasPointerCapture && drag.handle.hasPointerCapture(drag.pointer)) drag.handle.releasePointerCapture(drag.pointer);
-      if (!drag.live) return;
-      const heading = headingOf(drag.id);
-      const landed = heading.getBoundingClientRect().top;
-      for (const row of drag.rows) row.el.style.transform = "";
-      heading.classList.remove("is-floating");
-      if (drag.pad) drag.pad.remove();
-      if (!cancelled && drag.target !== drag.index) place(drag.id, drag.target);
-      document.body.classList.remove("is-section-sorting");
-      // the unfolded list keeps the heading where it was let go of
-      scrollAreaEl.scrollTop += heading.getBoundingClientRect().top - landed;
-      if (drag.tip) drag.handle.dataset.tooltip = drag.tip;
-      queueVirtualRender(true);
-      heading.classList.remove("is-landed");
-      void heading.offsetWidth;
-      heading.classList.add("is-landed");
-      heading.addEventListener("animationend", () => heading.classList.remove("is-landed"), { once: true });
-    }
-    window.addEventListener("blur", () => settleSection(true));
-    for (const [id] of Object.entries(sections)) {
-      const heading = headingOf(id);
-      const handle = document.createElement("button");
-      handle.type = "button";
-      handle.className = "icon-mini-btn section-drag";
-      handle.setAttribute("aria-label", RK_M("clips.reorderName", { name: heading.querySelector("span").textContent }));
-      handle.dataset.tooltip = RK_M("clips.dragToReorderOrUseUp");
-      heading.prepend(handle);
-      handle.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || sorting) return;
-        event.preventDefault();
-        if (window.RKTooltip) RKTooltip.hide();
-        sorting = { id, handle, pointer: event.pointerId, y: event.clientY, live: false };
-        handle.setPointerCapture(event.pointerId);
-      });
-      handle.addEventListener("pointermove", event => {
-        if (!sorting || sorting.handle !== handle || sorting.pointer !== event.pointerId) return;
-        if (!sorting.live) {
-          if (Math.abs(event.clientY - sorting.y) < SORT_LIFT_PX) return;
-          liftSection(sorting);
-        }
-        steerSection(sorting, event.clientY);
-      });
-      handle.addEventListener("pointerup", event => { if (sorting && sorting.handle === handle) settleSection(false); });
-      handle.addEventListener("pointercancel", () => { if (sorting && sorting.handle === handle) settleSection(true); });
-      handle.addEventListener("lostpointercapture", () => { if (sorting && sorting.handle === handle) settleSection(false); });
-      handle.addEventListener("keydown", event => {
-        if (sorting && event.key === "Escape") { event.preventDefault(); settleSection(true); return; }
-        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-        event.preventDefault();
-        // up and down step past the sections that are not on screen, so every press visibly moves the section
-        const shown = shownSections(), at = shown.indexOf(id);
-        const to = event.key === "ArrowUp" ? at - 1 : at + 1;
-        if (at < 0 || to < 0 || to >= shown.length) return;
-        if (place(id, to)) handle.focus();
-      });
-    }
-    arrange();
-  }
-  startClipsLoading();
-  poll();
+  //#include clip-bulk
+  //#include clip-editor-host
+  //#include clip-sections

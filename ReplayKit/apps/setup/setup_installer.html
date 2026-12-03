@@ -78,8 +78,8 @@
 
   /* brand left, live status right; the thin fill along the top edge is the progress bar -- same as the update window */
   .foot {
-    position:relative; display:flex; align-items:center; justify-content:space-between;
-    padding:0 18px; background:var(--card); border-top:1px solid var(--line);
+    position:relative; display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:0 18px; background:var(--card); border-top:1px solid var(--line); overflow:hidden;
   }
   .foot-fill {
     position:absolute; left:0; top:-1px; height:2px; width:0%;
@@ -87,12 +87,12 @@
   }
   .foot-fill.is-done { background:var(--success); }
   .foot-fill.is-bad { background:var(--danger); }
-  .brand { display:flex; align-items:center; gap:9px; flex:none; }
+  .brand { display:flex; align-items:center; gap:9px; flex:none; white-space:nowrap; }
   .brand .mark { width:24px; height:24px; flex:none; }
   .brand span { font-size:17px; font-weight:600; letter-spacing:-.2px; }
-  /* the status block shrinks to its content (0 on the landing screen where only the buttons show) and is capped so long step text never pushes the buttons off the edge; js shrinks the font so it stays one line */
-  .stat { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex:none; min-width:0; }
-  .stat-text { flex:0 1 auto; min-width:0; max-width:286px; text-align:right; overflow:hidden; }
+  /* bounded to the space right of the brand so long step or error text can never stretch left over the brand; js shrinks the font before ellipsis */
+  .stat { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex:1 1 0; min-width:0; overflow:hidden; }
+  .stat-text { flex:0 1 auto; min-width:0; max-width:100%; text-align:right; overflow:hidden; }
   .stat-line { font-size:13px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .stat-line.is-bad { color:var(--danger); }
   .stat-line:empty { display:none; }
@@ -109,7 +109,7 @@
   @keyframes rk-spin { to { transform:rotate(360deg); } }
 
   .btn {
-    min-width:52px; height:30px; border:1px solid var(--field); border-radius:4px;
+    flex:none; white-space:nowrap; min-width:52px; height:30px; border:1px solid var(--field); border-radius:4px;
     background:var(--field); color:var(--text); padding:0 13px; cursor:pointer;
     transition:background 90ms linear, transform 130ms var(--ease_smooth);
   }

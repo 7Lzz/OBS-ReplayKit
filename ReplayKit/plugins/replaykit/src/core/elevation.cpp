@@ -38,7 +38,7 @@ bool Elevated()
 	return known && elevation.TokenIsElevated;
 }
 
-// every launch of obs by replaykit carries the same switches (shared/ObsLaunch.cs), so an obs without all of them was started some other way
+// every launch of obs by replaykit carries the same switches (shared/src/values.rs), so an obs without all of them was started some other way
 bool HasLaunchArgs()
 {
 	const QString line = QString::fromWCharArray(GetCommandLineW()).toLower();

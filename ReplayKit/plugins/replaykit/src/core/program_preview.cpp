@@ -32,7 +32,7 @@ struct Header {
 	uint32_t width;
 	uint32_t height;
 };
-static_assert(sizeof(Header) == kProgramPreviewHeaderBytes, "the header must match shared/ProgramPreview.cs");
+static_assert(sizeof(Header) == kProgramPreviewHeaderBytes, "the header must match shared/src/values.rs");
 
 // start, stop and the keep alive run on the pipe thread and the ui thread, so they take this lock
 std::mutex g_control;

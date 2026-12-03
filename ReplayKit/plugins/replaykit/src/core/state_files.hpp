@@ -1,4 +1,4 @@
-// where the saved state and the temp files of replaykit are on the disk, by the same rules as shared/StateLayout.cs and shared/TempLayout.cs
+// where the saved state and the temp files of replaykit are on the disk, by the same rules as shared/src/state_layout.rs and shared/src/values.rs
 #pragma once
 
 #include <QString>

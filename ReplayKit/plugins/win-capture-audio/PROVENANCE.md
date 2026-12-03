@@ -1,6 +1,6 @@
 # win-capture-audio, the ReplayKit build
 
-The two audio sources of the ReplayKit scene, "Desktop Audio (excl. Discord)" and "Discord Audio (record only)", are `audio_capture` sources of the OBS plugin win-capture-audio. The build writes the plugin files to `build/payload/plugins/win-capture-audio/`. The setup project packs them into `win-capture-audio.zip` inside the installer, which extracts them into the OBS folder (`apps/setup/WinCapture.cs`).
+The two audio sources of the ReplayKit scene, "Desktop Audio (excl. Discord)" and "Discord Audio (record only)", are `audio_capture` sources of the OBS plugin win-capture-audio. The build writes the plugin files to `build/payload/plugins/win-capture-audio/`. The setup project packs them into `win-capture-audio.zip` inside the installer, which extracts them into the OBS folder (`apps/setup/src/win_capture.rs`).
 
 ## Why it is not the old release
 

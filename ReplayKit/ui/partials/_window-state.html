@@ -35,5 +35,70 @@
   setInterval(check, 1000);
   // windowUp is false only once the window itself went away (tray, closed); a page that another view covers still has its window up
   window.RKWindow = { up: up, windowUp: function () { return windowUp; }, onChange: function (fn) { if (typeof fn === "function") listeners.push(fn); } };
+
+  // shared Server-Sent Events (/events) subscriber: connects only when a page subscribes and the window is visible, and closes cleanly while hidden so hidden pages hold no sockets
+  var es = null, esConnected = false, esReconnect = 0, topicHandlers = {};
+  function hasSubscribers() {
+    for (var k in topicHandlers) { if (topicHandlers[k] && topicHandlers[k].length) return true; }
+    return false;
+  }
+  function closeEvents() {
+    clearTimeout(esReconnect); esReconnect = 0;
+    if (es) { try { es.close(); } catch (_) {} es = null; }
+    esConnected = false;
+  }
+  function openEvents() {
+    if (es || !up() || !hasSubscribers() || typeof EventSource === "undefined") return;
+    var base = (typeof window.RK_HELPER === "string" && window.RK_HELPER) ? window.RK_HELPER : location.origin;
+    if (!base || base === "null") return;
+    try {
+      var src = new EventSource(base + "/events");
+      es = src;
+      src.onopen = function () { esConnected = true; };
+      src.onerror = function () {
+        esConnected = false;
+        if (es === src) {
+          try { src.close(); } catch (_) {}
+          es = null;
+        }
+        if (up() && hasSubscribers() && !esReconnect) {
+          esReconnect = setTimeout(function () { esReconnect = 0; openEvents(); }, 2500);
+        }
+      };
+      Object.keys(topicHandlers).forEach(function (topic) { bindTopic(src, topic); });
+    } catch (_) {
+      es = null; esConnected = false;
+    }
+  }
+  function bindTopic(src, topic) {
+    if (!src || src._rkBound && src._rkBound[topic]) return;
+    if (!src._rkBound) src._rkBound = {};
+    src._rkBound[topic] = true;
+    src.addEventListener(topic, function (ev) {
+      var list = topicHandlers[topic];
+      if (!list) return;
+      list.slice().forEach(function (fn) { try { fn(ev); } catch (_) {} });
+    });
+  }
+  window.RKWindow.onChange(function (visible) {
+    if (visible) openEvents(); else closeEvents();
+  });
+  window.addEventListener("beforeunload", closeEvents);
+  window.RKEvents = {
+    on: function (topic, fn) {
+      if (!topic || typeof fn !== "function") return function () {};
+      if (!topicHandlers[topic]) topicHandlers[topic] = [];
+      topicHandlers[topic].push(fn);
+      if (es) bindTopic(es, topic); else openEvents();
+      return function () {
+        var list = topicHandlers[topic];
+        if (!list) return;
+        var idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+        if (!hasSubscribers()) closeEvents();
+      };
+    },
+    connected: function () { return esConnected; },
+  };
 })();
 </script>

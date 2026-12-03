@@ -1107,8 +1107,8 @@ pub fn save_settings_from_request(body: &str) -> Result<Value, String> {
         };
         let language = take_language(&mut incoming)?;
         let (mut result, restart_language) = save_settings(&incoming, language.as_deref())?;
-        if restart_language && result.get("ok").and_then(Value::as_bool) == Some(true) {
-            if let Some(obj) = result.as_object_mut() {
+        if restart_language && result.get("ok").and_then(Value::as_bool) == Some(true)
+            && let Some(obj) = result.as_object_mut() {
                 obj.insert("restartRequired".into(), Value::Bool(true));
                 let empty_reason = obj
                     .get("restartReason")
@@ -1121,7 +1121,6 @@ pub fn save_settings_from_request(body: &str) -> Result<Value, String> {
                     );
                 }
             }
-        }
         if let Some(saved) = result.get_mut("settings").and_then(Value::as_object_mut) {
             saved.insert("language".into(), Value::String(locales::picked()));
         }

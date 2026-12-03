@@ -231,7 +231,7 @@ pub fn list() -> io::Result<Vec<Value>> {
             util::meta_mtime_unix_secs(&meta),
         ));
     }
-    files.sort_by(|a, b| b.3.cmp(&a.3));
+    files.sort_by_key(|a| std::cmp::Reverse(a.3));
 
     let mut out = Vec::new();
     for (path, fname, size, _, mtime_secs) in files {

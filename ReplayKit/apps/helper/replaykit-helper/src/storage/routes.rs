@@ -14,8 +14,7 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             let payload = storage_ops::get_summary_payload(r.q_flag("fresh"));
-            response::send_json(r.stream, 200, &payload);
-            Some(false)
+            Some(response::send_json_ka(r.stream, r.req, 200, &payload))
         }
         "/storage/clear-temp" => {
             if r.method() != "POST" {
@@ -23,6 +22,7 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             response::send_json(r.stream, 200, &storage_ops::clear_temp());
+            crate::http::events::emit("storage");
             Some(false)
         }
         "/storage/open" | "/storage/close" | "/storage/trim-apply" => {
@@ -41,6 +41,10 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 match storage_ops::apply_trim(&token) {
                     Ok(applied) => {
                         let ok = applied.get("ok").and_then(Value::as_bool) == Some(true);
+                        if ok {
+                            crate::http::events::emit("storage");
+                            crate::http::events::emit("clips");
+                        }
                         response::send_json(r.stream, if ok { 200 } else { 409 }, &applied);
                     }
                     Err(e) => {
@@ -56,7 +60,12 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             if path == "/storage/compress-status" {
-                response::send_json(r.stream, 200, &storage_ops::get_compress_payload());
+                return Some(response::send_json_ka(
+                    r.stream,
+                    r.req,
+                    200,
+                    &storage_ops::get_compress_payload(),
+                ));
             } else {
                 let favs = r.q_flag("favorites");
                 let limit = r.q("limit", "").parse::<i32>().unwrap_or(0);
@@ -74,6 +83,8 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             }
             if path == "/storage/compress-cancel" {
                 response::send_json(r.stream, 200, &storage_ops::cancel_compress());
+                crate::http::events::emit("jobs");
+                crate::http::events::emit("storage");
             } else {
                 let raw = r.body().trim();
                 let body: Value = if raw.is_empty() {
@@ -102,6 +113,10 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 let mode = body.get("mode").and_then(Value::as_str);
                 let started = storage_ops::start_compress(clips, mode);
                 let ok = started.get("ok").and_then(Value::as_bool) == Some(true);
+                if ok {
+                    crate::http::events::emit("jobs");
+                    crate::http::events::emit("storage");
+                }
                 response::send_json(r.stream, if ok { 200 } else { 409 }, &started);
             }
             Some(false)

@@ -102,7 +102,14 @@
     overlayColorAdd:{ b:document.getElementById("ovcAdd"), n:document.getElementById("ovcAddValue") },
   };
   var resets = {};
-  document.querySelectorAll("[data-reset]").forEach(function (b) { resets[b.dataset.reset] = b; });
+  document.querySelectorAll("[data-reset]").forEach(function (b) {
+    var k = b.dataset.reset;
+    if (sliders[k] || colors[k]) resets[k] = b;
+  });
+
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
 
   function clamp(v, lo, hi, dflt) { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : dflt; }
   function normHex(v, dflt) { v = String(v || "").trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(v) ? v : dflt; }
@@ -149,8 +156,8 @@
       if (!cur) { label.textContent = ""; menu.innerHTML = ""; return; }
       label.textContent = cur.label;
       menu.innerHTML = options.map(function (o) {
-        var blurb = o.blurb ? '<span class="option-blurb">- ' + o.blurb + '</span>' : "";
-        return '<div class="combo-option' + (o.value === cur.value ? " is-selected" : "") + '" role="option" data-v="' + o.value + '"><span>' + o.label + '</span>' + blurb + "</div>";
+        var blurb = o.blurb ? '<span class="option-blurb">- ' + escHtml(o.blurb) + '</span>' : "";
+        return '<div class="combo-option' + (o.value === cur.value ? " is-selected" : "") + '" role="option" data-v="' + escHtml(o.value) + '"><span>' + escHtml(o.label) + '</span>' + blurb + "</div>";
       }).join("");
     };
   }

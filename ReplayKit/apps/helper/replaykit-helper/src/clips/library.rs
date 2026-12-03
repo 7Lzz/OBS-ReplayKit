@@ -1030,7 +1030,7 @@ fn start_clip_index_repair_if_needed(
     {
         return;
     }
-    let max_files = if constants::MAX_CLIPS > 0 {
+    let max_files = if constants::MAX_CLIPS != 0 {
         constants::MAX_CLIPS
     } else {
         20_000
@@ -1381,7 +1381,7 @@ pub fn get_home_summary_payload() -> Value {
         "clipCount": clips.len(),
         "clipBytes": bytes,
         "freeBytes": free_bytes,
-        "lowSpace": free_bytes >= 0 && free_bytes < LOW_SPACE_BYTES,
+        "lowSpace": (0..LOW_SPACE_BYTES).contains(&free_bytes),
         "drive": drive,
         "clipDirExists": root.is_dir(),
         "week": week,
@@ -1624,7 +1624,7 @@ pub fn get_clips_list_uncached(folder: Option<&Path>) -> Vec<Value> {
 
     start_clip_index_repair_if_needed(&root, &with_meta, &index);
     let mut sorted = sort_clips_for_page(&items, "newest");
-    if constants::MAX_CLIPS > 0 && sorted.len() > constants::MAX_CLIPS {
+    if constants::MAX_CLIPS != 0 && sorted.len() > constants::MAX_CLIPS {
         sorted.truncate(constants::MAX_CLIPS);
     }
     sorted
@@ -1696,6 +1696,9 @@ pub fn invalidate_cache() {
     let mut s = cache_slot().lock().unwrap_or_else(|e| e.into_inner());
     s.generation = s.generation.wrapping_add(1);
     s.cached = None;
+    drop(s);
+    crate::http::events::emit("clips");
+    crate::http::events::emit("storage");
 }
 
 // which clip folder a list was read from, so a page that keeps clips between polls drops all of them (favorites, drafts, counts) when the folder is switched; a hash so the path itself is not handed out
@@ -1769,7 +1772,7 @@ pub fn get_clips_page_json(
     let safe_limit = if limit > 0 {
         (limit as usize).min(constants::CLIPS_PAGE_LIMIT_MAX)
     } else {
-        total.max(1).min(constants::CLIPS_PAGE_LIMIT_MAX)
+        total.clamp(1, constants::CLIPS_PAGE_LIMIT_MAX)
     };
     let page: Vec<Value> = if total > 0 && safe_offset < total {
         let end = (safe_offset + safe_limit).min(total);

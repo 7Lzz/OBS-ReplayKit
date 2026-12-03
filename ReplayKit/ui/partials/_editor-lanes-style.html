@@ -1,0 +1,465 @@
+<style>
+  .editor-bottom {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 48vh;
+    padding: 0 12px 12px;
+  }
+  /* the toolbar is a long rounded bar of its own across the editor, the panels of the editor come down onto its top edge, and the ruler and the tracks lie under it apart from it. the drag handle sits on that edge and takes no room, its grab area reaching a little above and below it */
+  .tl-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .tl-resizer {
+    flex: 0 0 0;
+    cursor: ns-resize;
+    position: relative;
+    z-index: 6;
+    touch-action: none;
+  }
+  .tl-resizer::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -5px;
+    height: 10px;
+  }
+  .tl-resizer::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 3px;
+    width: 46px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(var(--text-rgb), .22);
+    transform: translateX(-50%);
+    transition: background 120ms linear;
+  }
+  .tl-resizer:hover::after,
+  .tl-resizer.is-dragging::after { background: rgba(var(--text-rgb), .55); }
+  .tl-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 6px;
+    background: var(--ed-panel, var(--grey6));
+    border: 1px solid var(--grey4-solid, var(--grey4));
+    border-radius: 8px;
+  }
+  .tl-group { display: flex; align-items: center; gap: 2px; }
+  /* the two ends take equal room, so the play group sits in the middle of the bar whatever is on either side */
+  .tl-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 2px; }
+  .tl-side-end { justify-content: flex-end; }
+  .tl-play-group { flex: 0 0 auto; margin: 0 8px; }
+  .tl-sep { width: 1px; height: 20px; margin: 0 6px; background: rgba(var(--text-rgb), .16); flex: 0 0 auto; }
+  .tl-btn {
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+  .tl-btn svg { width: 17px; height: 17px; fill: currentColor; display: block; }
+  .tl-btn:hover:not(:disabled) { background: rgba(var(--text-rgb), .1); }
+  .tl-btn:disabled { opacity: .3; cursor: default; }
+  .tl-btn.is-active { background: rgba(var(--text-rgb), .17); }
+  .tl-btn.tl-delete { color: var(--red); }
+  .tl-btn.tl-delete:hover:not(:disabled) { background: rgba(var(--danger-rgb), .15); }
+  .tl-btn.tl-deselect .deselect-line { stroke: var(--selected2); }
+  .tl-toolbar button.rk-hover-control { transform: none !important; translate: none; transition: background-color 90ms linear, border-color 90ms linear, color 90ms linear, opacity 120ms linear; }
+  .tl-toolbar button.rk-hover-control > svg { flex-shrink: 0; width: 17px; height: 17px; transform: none; transition: width min(var(--anim_press, 120ms), 140ms) var(--ease_smooth, ease), height min(var(--anim_press, 120ms), 140ms) var(--ease_smooth, ease); }
+  .tl-toolbar button.rk-hover-control:enabled:hover > svg { width: calc(17px * min(var(--hover_grow, 1.04), var(--rk-hover-limit, 1.04))); height: calc(17px * min(var(--hover_grow, 1.04), var(--rk-hover-limit, 1.04))); }
+  .tl-toolbar button.rk-hover-control:enabled:active > svg { width: calc(17px * max(var(--press_shrink, .97), var(--rk-press-limit, .97))); height: calc(17px * max(var(--press_shrink, .97), var(--rk-press-limit, .97))); }
+  @media (prefers-reduced-motion: reduce) { .tl-toolbar button.rk-hover-control > svg { transition: none; } }
+  .tl-time {
+    min-width: 108px;
+    padding: 0 6px;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .tl-time span { color: var(--text_muted); }
+  /* the note that shows while audio files are being brought in */
+  .tl-busy { display: none; align-items: center; gap: 7px; margin-left: 8px; font-size: 12px; color: var(--text_muted); white-space: nowrap; }
+  .tl-busy.is-on { display: flex; }
+  .tl-busy::before { content: ""; width: 12px; height: 12px; border: 2px solid rgba(var(--text-rgb), .22); border-top-color: var(--text); border-radius: 50%; animation: tl-busy-spin .8s linear infinite; }
+  @keyframes tl-busy-spin { to { transform: rotate(360deg); } }
+  /* laid over the editor while files are dragged over it; it takes no presses, so the drop lands on what lies under it */
+  .tl-drop { position: fixed; inset: 10px; z-index: 60; display: none; align-items: center; justify-content: center; pointer-events: none; border-radius: 12px; border: 2px dashed rgba(var(--accent-rgb), .9); background: rgba(var(--accent-rgb), .14); }
+  .tl-drop.is-on { display: flex; }
+  .tl-drop.is-off { border-color: rgba(var(--text-rgb), .35); background: rgba(0, 0, 0, .28); }
+  .tl-drop span { padding: 8px 16px; border-radius: 8px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 14px; font-weight: 600; }
+  /* stands in the audio area while it has no rows */
+  .tl-empty { display: flex; align-items: center; justify-content: center; height: var(--tl-track-h, 40px); margin-top: 3px; border-radius: 5px; border: 1px dashed rgba(var(--text-rgb), .18); color: var(--text_muted); font-size: 12px; }
+  .tl-empty[hidden] { display: none; }
+
+  /* the frame that holds the tracks keeps its scrollbars outside of it, in the margin along its right and bottom edge, so no scrollbar ever lies over a track; the native bars are hidden and these follow the scroll of the frame */
+  .tl-area {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0 -12px -12px 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8px;
+    grid-template-rows: minmax(0, 1fr) 8px;
+    gap: 4px;
+  }
+  .tl-holder {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--grey7);
+  }
+  .tl-frame {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  .tl-frame::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .tl-bar { position: relative; visibility: hidden; }
+  .tl-bar.is-active { visibility: visible; }
+  .tl-bar.is-v { grid-column: 2; grid-row: 1; }
+  .tl-bar.is-h { grid-column: 1; grid-row: 2; }
+  .tl-thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 4px;
+    background: rgba(var(--text-rgb), .26);
+    transition: background 120ms linear;
+    touch-action: none;
+  }
+  .tl-bar.is-v .tl-thumb { width: 100%; }
+  .tl-bar.is-h .tl-thumb { height: 100%; }
+  .tl-bar:hover .tl-thumb, .tl-thumb.is-dragging { background: rgba(var(--text-rgb), .46); }
+
+  /* the tracks stand inside the frame with room on both sides, and only the ruler stays put while the tracks scroll under it, the video row among them. the script widens the content and the right margin of the axis as pieces move past the source clip */
+  /* the room on the right is the blank room the script adds past the end, so the tracks reach the right edge of the frame when the timeline fits */
+  .tl-content { --tl-pad: 14px; position: relative; min-width: 100%; box-sizing: border-box; padding: 6px 0 0 var(--tl-pad); }
+  .tl-axis { position: relative; }
+  .tl-ruler { position: sticky; top: 0; z-index: 9; height: 33px; background: var(--grey7); }
+  /* the ruler background and scrub surface reach the edges of the frame */
+  .tl-ruler::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(-1 * var(--tl-pad)); right: calc(-1 * var(--tl-ext-r, 0px)); background: var(--grey7); }
+  /* the ruler can be pressed over the room made for pieces past the ends of the clip too, which is where the playhead goes to hear and see them */
+  .tl-ruler .trim-scrubber { left: calc(-1 * var(--tl-pad)); right: calc(-1 * var(--tl-ext-r, 0px)); }
+  /* the strip of room between the ruler and the video row is a part of the ruler as far as the mouse goes, so a press and a drag right above the first track scrub the timeline too */
+  .trim-scrubber.tl-scrub-gap { top: 0; bottom: auto; height: 10px; left: calc(-1 * var(--tl-pad)); right: calc(-1 * var(--tl-ext-r, 0px)); z-index: 8; }
+  .tl-tracks { position: relative; padding-top: 10px; }
+  .tl-lanes { position: relative; padding: 0 0 12px; }
+  .tl-lane {
+    position: relative;
+    height: var(--tl-track-h, 40px);
+    margin-top: 3px;
+    border-radius: 5px;
+  }
+  .tl-lane.is-drop { --tl-holder: rgba(var(--accent-rgb), .16); }
+  .tl-lane.is-drop::before { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .8); }
+  /* every row is a holder that runs the whole width of the timeline, past both ends of the clip, and its pieces lie on it; one strip per row, so no seam shows where the clip used to end and the video row is not darker where its video was trimmed away */
+  .tl-lane::before, .tl-subrow::before, .trim-timeline::before { content: ""; position: absolute; top: 0; left: 0; right: calc(-1 * var(--tl-ext-r, 0px)); border-radius: 5px; background: var(--tl-holder, rgba(var(--text-rgb), .035)); pointer-events: none; }
+  .tl-lane::before, .tl-subrow::before { bottom: 0; }
+  .tl-lane::before { pointer-events: auto; }
+  .trim-timeline::before { height: var(--trim-strip-h, 40px); }
+  .tl-lane.is-floating::before { display: none; }
+  /* the video row takes the presses past the ends of the clip with these, where the bar of the cut does not reach, so a piece lying out there can still be picked */
+  .tl-vext { position: absolute; top: 0; z-index: 0; height: var(--trim-strip-h, 40px); cursor: pointer; }
+  .tl-vext.r { left: 100%; width: var(--tl-ext-r, 0px); }
+  /* a piece that is carried to another row leaves its row for one of its own that is out of the flow and floats over the rest; the rows glide aside to make room where it asks to be put, or hold still while it asks to go into one of them */
+  .tl-lane.is-floating { position: absolute; left: 0; right: 0; margin: 0; z-index: 4; background: transparent; pointer-events: none; }
+  .tl-lane.is-floating .tl-seg { box-shadow: 0 8px 18px rgba(0, 0, 0, .45); }
+  .tl-lane.is-vacated { opacity: 0; }
+  /* a carried piece that is about to go into a row lets the row show through, with the pieces it would be combined with lit */
+  .tl-lane.is-floating.is-entering { opacity: .62; }
+  .tl-lane.is-floating.is-entering .tl-seg { box-shadow: none; }
+  .tl-lanes.is-carrying .tl-lane:not(.is-floating) { transition: transform 170ms cubic-bezier(.2, .7, .2, 1), opacity 120ms linear; }
+  .tl-wave { position: absolute; top: 0; z-index: 1; pointer-events: none; }
+  .tl-gap { position: absolute; top: 0; height: var(--tl-track-h, 40px); z-index: 5; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; overflow: hidden; }
+  .trim-timeline > .tl-gap { height: var(--trim-strip-h, 40px); }
+  .tl-gap.is-hovered { background: repeating-linear-gradient(135deg, rgba(var(--text-rgb), .09) 0 4px, transparent 4px 8px); }
+  .tl-gap.is-selected { background: rgba(var(--text-rgb), .12); }
+  .tl-gap svg { width: 16px; height: 16px; fill: currentColor; opacity: 0; pointer-events: none; }
+  .tl-gap:is(:focus-visible, .is-hovered, .is-selected) svg { opacity: 1; }
+  .tl-gap-preview { pointer-events: none; }
+  .tl-gap-preview[hidden] { display: none; }
+  .tl-film { position: absolute; top: 0; pointer-events: none; }
+  /* a track wears a faint outline in its own colour at rest: the audio tracks in the blue of their fill and the video track in the neutral grey, or the link colour of the clip a piece was taken from. the track that is selected wears the bright outline and the grips of the cut, the same on every track */
+  .tl-seg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    border-radius: 5px;
+    border: 2px solid rgba(var(--seg-rgb, var(--accent-rgb)), .5);
+    cursor: grab;
+    touch-action: none;
+  }
+  .tl-seg:hover { border-color: rgba(var(--seg-rgb, var(--accent-rgb)), .85); }
+  .tl-seg.is-muted { border-color: rgba(var(--text-rgb), .16); }
+  .tl-seg.is-muted:hover { border-color: rgba(var(--text-rgb), .32); }
+  .tl-seg.is-selected { z-index: 3; border-color: rgba(var(--text-rgb), .95); box-shadow: 0 1px 6px rgba(0, 0, 0, .38); }
+  .tl-seg.is-dragging { cursor: grabbing; z-index: 4; }
+  .tl-seg.is-merge-target { z-index: 3; border-color: var(--selected2); box-shadow: inset 0 0 0 2px var(--selected2); background: rgba(var(--accent-rgb), .18); }
+  .tl-seg.is-muted .tl-chip { opacity: .55; }
+  .tl-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px 2px 5px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, .5);
+    color: #fff;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    user-select: none;
+    vertical-align: top;
+  }
+  /* every piece wears its tag at its own start, the same spot on audio, video and layers, and the tag scrolls away with the piece instead of staying in view */
+  .tl-seg, .tl-vseg, .tl-cue.tl-layer { container: track-piece / inline-size; }
+  .tl-seg > .tl-chip, .tl-vseg > .tl-chip, .tl-cue.tl-layer > .tl-chip { position: absolute; z-index: 1; left: 16px; top: 50%; transform: translateY(-50%); margin: 0; box-sizing: border-box; min-width: 0; max-width: max(0px, calc(100% - 24px)); }
+  @container track-piece (max-width: 84px) {
+    :is(.tl-seg, .tl-vseg, .tl-cue.tl-layer) > .tl-chip { left: 50%; width: 16px; max-width: calc(100% - 4px); padding: 2px; gap: 0; transform: translate(-50%, -50%); }
+    .tl-chip-label { display: none; }
+  }
+  @container track-piece (max-width: 20px) { .tl-chip { display: none; } }
+  @container track-piece (max-width: 44px) { .is-selected > .tl-chip { display: none; } }
+  :is(.tl-vseg, .tl-layer).is-linked:not(.is-selected) > .tl-chip, .tl-seg.is-linked > .tl-chip { background: rgba(var(--link-rgb), .85); }
+  /* the subtitles row sits above the video row; a cue is a block like a piece, in a warm colour of its own */
+  .tl-subs[hidden] { display: none; }
+  .tl-marquee { position: absolute; top: 2px; bottom: 2px; z-index: 6; border: 1px solid var(--selected2); border-radius: 4px; background: rgba(var(--accent-rgb), .18); pointer-events: none; }
+  .tl-chip.tl-subchip { cursor: pointer; pointer-events: auto; }
+  .tl-subrow { position: relative; height: var(--tl-track-h); margin: 0 0 3px; border-radius: 6px; }
+  .tl-chip.tl-subchip { position: absolute; z-index: 5; left: 8px; top: 6px; margin: 0; max-width: calc(100% - 32px); }
+  .tl-cue {
+    position: absolute; top: 3px; bottom: 3px; z-index: 2; box-sizing: border-box; min-width: 4px; padding: 0 8px;
+    border-radius: 4px; border: 2px solid rgba(224, 165, 55, .7); background: rgba(224, 165, 55, .2);
+    color: #fff; font-size: 11px; line-height: calc(var(--tl-track-h) - 8px); cursor: grab; touch-action: none; overflow: hidden;
+  }
+  .tl-cue:hover { border-color: rgba(224, 165, 55, 1); }
+  .tl-cue.is-selected { z-index: 3; border-color: rgba(var(--text-rgb), .95); box-shadow: 0 1px 6px rgba(0, 0, 0, .38); }
+  /* a cue the speech engine was unsure of, until its text is edited or kept: orange, with a mark at its start */
+  .tl-cue.is-unsure { border-color: rgba(255, 159, 67, .9); background: rgba(255, 159, 67, .28); padding-left: 22px; }
+  .tl-cue.is-unsure:hover { border-color: rgb(255, 159, 67); }
+  .tl-cue.is-unsure::before { content: "!"; position: absolute; left: 4px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: rgb(255, 159, 67); color: #1a1a1a; font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; pointer-events: none; }
+  .tl-cue.is-unsure.is-selected { border-color: rgba(var(--text-rgb), .95); }
+  /* a layer is a block like a subtitle, in a cool colour of its own, alone in its row */
+  .tl-layers[hidden] { display: none; }
+  .tl-cue.tl-layer { border-color: rgba(120, 140, 255, .75); background: rgba(120, 140, 255, .22); }
+  .tl-cue.tl-layer:hover { border-color: rgba(120, 140, 255, 1); }
+  .tl-cue.tl-layer.is-selected { border-color: rgba(var(--text-rgb), .95); }
+  .tl-chip.tl-layerchip { max-width: 40%; }
+  /* a layer carries its own tag, so the tag goes where the layer goes instead of standing at the start of its row */
+  .tl-layerrow > .tl-layerchip { display: none; }
+  .tl-cue.tl-layer .tl-cue-text { display: none; }
+  /* a layer shows what it is along its block, its picture (a clip its thumbnail) repeated at the height of the block like the strip of the video row, under a faint wash of its colour */
+  .tl-cue.tl-layer.has-thumb { background-repeat: no-repeat, repeat-x; background-size: 100% 100%, auto 100%; background-position: 0 0, left center; }
+  .tl-cue.tl-layer.has-thumb .tl-cue-text { visibility: hidden; }
+  /* a sticker, a shape or a gif sits a little smaller with room between its copies, so they read as separate pictures */
+  .tl-cue.tl-layer.has-thumb.is-pic { background-repeat: no-repeat, space; background-size: 100% 100%, auto 78%; background-position: 0 0, center; }
+  /* a row of another clip is a video row: the same height, ground and outline as the video row, its pieces its frames edge to edge with no wash */
+  .tl-subrow.tl-layerrow.is-video { border-radius: 5px; }
+  /* the matching linked track keeps its clip colour */
+  :is(.tl-seg, .tl-vseg, .tl-layer).is-linked.is-grouped { border-color: rgb(var(--link-rgb)) !important; box-shadow: 0 0 0 1px rgba(var(--link-rgb), .55); }
+  .tl-cue.tl-layer.is-clip { top: 0; bottom: 0; padding: 0; border-radius: 5px; border-color: var(--tl-video-line, rgba(var(--text-rgb), .3)); background-color: transparent; overflow: visible; }
+  .tl-cue.tl-layer.is-clip:hover { border-color: rgba(var(--text-rgb), .55); }
+  .tl-cue.tl-layer.is-clip.is-selected { border-color: rgba(var(--text-rgb), .95); }
+  .tl-subrow.tl-layerrow.is-drop-target::before { outline: 2px dashed var(--selected2); outline-offset: -2px; }
+  .tl-box .btn.tl-wide { width: 100%; height: 32px; margin-top: 12px; --hover_grow: 1.01; --press_shrink: .99; }
+  .tl-box .btn.tl-wide + .btn.tl-wide { margin-top: 8px; }
+  /* the layers on the preview sit over the picture, under the subtitles, each placed by its centre */
+  .lay-overlay { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; }
+  /* a piece of the video taken from another clip plays in an element of its own over the video, fitted into the picture the way the saved copy fits it, and under the canvas of the look, which draws it instead while there is a look */
+  .ed-piece-view { position: absolute; z-index: 1; pointer-events: none; transform-origin: 0 0; }
+  .ed-piece-view[hidden] { display: none; }
+  .ed-piece-pic { position: absolute; background: #000; overflow: hidden; }
+  .ed-piece-pic video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  .lay-overlay[hidden] { display: none; }
+  .lay-item { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: grab; touch-action: none; }
+  .lay-item[hidden] { display: none; }
+  .lay-overlay.is-dragging .lay-item { cursor: grabbing; }
+  /* the overlay is inside the editor, whose rules for its videos lay them over the whole preview, so a clip here is put back in its box with more weight */
+  .lay-overlay .lay-media { position: relative; display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
+  .lay-item::after { content: ""; position: absolute; inset: -2px; border: 1px dashed transparent; border-radius: 2px; pointer-events: none; transition: border-color 120ms linear; }
+  .lay-item:hover::after, .lay-item.is-selected::after { border-color: rgba(255, 255, 255, .7); }
+  .lay-item .lay-grip, .lay-item .lay-rot { opacity: 0; }
+  .lay-item:hover .lay-grip, .lay-item.is-selected .lay-grip, .lay-item:hover .lay-rot, .lay-item.is-selected .lay-rot { opacity: 1; }
+  /* the size and turn label of the main picture sits right after its handles and goes when the page hides them */
+  .main-picture-handles[hidden] + .rk-readout { display: none; }
+  .tl-cue-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; user-select: none; }
+  .tl-chip svg { width: 12px; height: 12px; fill: currentColor; flex: 0 0 auto; }
+  .tl-chip-label { overflow: hidden; text-overflow: ellipsis; }
+  .tl-h { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 4; }
+  .tl-h.l { left: -2px; }
+  .tl-h.r { right: -2px; }
+  /* the grips of the track that is selected are the grips of the cut on the video row: a bright cap at each end with the same short stroke in it */
+  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h,
+  .tl-vseg.is-capped-l .tl-h.l, .tl-vseg.is-capped-r .tl-h.r {
+    top: -2px;
+    bottom: -2px;
+    width: min(12px, 45%);
+    background: var(--text) url(/icons/ui/trim-grip.svg) center / 100% 100% no-repeat;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 1px 6px rgba(0, 0, 0, .45);
+  }
+  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h.l,
+  .tl-vseg.is-capped-l .tl-h.l { border-radius: 5px 0 0 5px; }
+  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h.r,
+  .tl-vseg.is-capped-r .tl-h.r { border-radius: 0 5px 5px 0; }
+  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h { top: -2px; bottom: -2px; width: min(10px, 40%); background: var(--text) url(/icons/ui/trim-grip.svg) center / 100% 100% no-repeat; }
+  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h.l { border-radius: 4px 0 0 4px; }
+  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h.r { border-radius: 0 4px 4px 0; }
+  .tl-dim {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 5;
+    background: rgba(5, 6, 9, .55);
+    pointer-events: none;
+  }
+  .tl-playline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 6;
+    width: 2px;
+    background: var(--text);
+    transform: translateX(-1px);
+    pointer-events: none;
+  }
+  .tl-snapline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 7;
+    width: 1px;
+    background: var(--amber);
+    pointer-events: none;
+    display: none;
+  }
+  .tl-lanes.is-off, .tl-props.is-off { opacity: .4; pointer-events: none; }
+  .tl-lanes[hidden] { display: none; }
+  /* the ruler is drawn for the part of the timeline in view, so its marks carry their own alignment */
+  .trim-time-ruler .trim-time-mark { transform: translateX(-50%); }
+  .trim-time-ruler .trim-time-mark.is-zero { transform: none; }
+  .trim-time-ruler .trim-time-mark.is-zero::after { left: 0; }
+  .trim-time-ruler .trim-time-mark.is-end { transform: translateX(-100%); }
+  .trim-time-ruler .trim-time-mark.is-end::after { left: 100%; }
+
+  /* the video row is a row of pieces like the audio rows are. the script draws the frames of the pieces, leaving the row empty where the saved clip has none, and every piece wears a faint grey outline, or the link colour of the clip it was taken from, the bright one while it is selected. the two handles of the cut show while the video or one of its pieces is selected */
+  .trim-timeline .trim-filmstrip { background: transparent !important; overflow: visible; }
+  .tl-vseg {
+    position: absolute;
+    top: 0;
+    height: var(--trim-strip-h, 40px);
+    z-index: 3;
+    box-sizing: border-box;
+    border: 2px solid var(--tl-video-line, rgba(var(--text-rgb), .3));
+    border-radius: 5px;
+    cursor: grab;
+    touch-action: none;
+    pointer-events: none;
+  }
+  .tl-vseg:hover { border-color: rgba(var(--text-rgb), .55); }
+  .tl-vseg.is-selected { z-index: 6; border-color: rgba(var(--text-rgb), .95); box-shadow: 0 1px 6px rgba(0, 0, 0, .38); }
+  .tl-vseg.is-dragging { cursor: grabbing; }
+  /* a video row carried over the video lights it, and a piece of another clip carried up out of the video fades, since either one changes rows when it is let go */
+  .trim-timeline.is-drop-target::before { outline: 2px dashed var(--selected2); outline-offset: -2px; }
+  .tl-vseg.is-leaving { opacity: .45; border-style: dashed; }
+  /* a press on the video row lands on the bar over it and the piece under the pointer is found by time, so a piece takes no press itself, except at the grips it carries while it is selected: the same bright cap the cut wears, at the edges where the script asks for one */
+  .tl-vseg .tl-h { display: none; }
+  .tl-vseg.is-capped-l .tl-h.l, .tl-vseg.is-capped-r .tl-h.r {
+    display: block;
+    pointer-events: auto;
+  }
+  /* touching pieces keep square seams and rounded outer ends */
+  :is(.tl-seg, .tl-vseg, .tl-cue).is-flat-l { --tl-seam-l: min(1.5px, calc(var(--tl-piece-width) * .2)); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  :is(.tl-seg, .tl-vseg, .tl-cue).is-flat-r { --tl-seam-r: min(1.5px, calc(var(--tl-piece-width) * .2)); border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  :is(.tl-seg, .tl-vseg, .tl-cue).is-flat-l .tl-h.l { border-radius: 0; }
+  :is(.tl-seg, .tl-vseg, .tl-cue).is-flat-r .tl-h.r { border-radius: 0; }
+  .trim-timeline .trim-bar { cursor: pointer; }
+  .trim-timeline .trim-bar input[type=range] { outline: none; }
+  .trim-timeline .trim-bar-range { display: none; }
+  .trim-timeline.is-selected .trim-bar { cursor: default; }
+  /* the grips of the cut show per side, as the script asks for them, so a grip never stands somewhere that is not an edge of what is selected */
+  .trim-timeline.cut-range .trim-bar-range { display: block; }
+  .trim-timeline .trim-bar input[type=range]::-webkit-slider-thumb { opacity: 0; pointer-events: none; }
+  .trim-timeline.cut-l #trim-start::-webkit-slider-thumb, .trim-timeline.cut-r #trim-end::-webkit-slider-thumb { opacity: 1; pointer-events: auto; }
+
+  /* the properties of the selected track: the name over the control, a slider with a round knob, and the value in a box on its right */
+  .tl-props[hidden] { display: none; }
+  .tl-props-head { display: flex; align-items: center; gap: 8px; height: 38px; }
+  .tl-props-head .editor-card-title { height: auto; flex: 0 0 auto; }
+  .tl-source { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+  .tl-box[hidden], .tl-box .trim-mode-row[hidden] { display: none; }
+  .tl-field { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .tl-box > .tl-field:first-child { margin-top: 2px; }
+  .tl-field-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+  .tl-label { flex: 1 1 auto; min-width: 0; color: var(--text_muted); font-size: 12px; line-height: 1.25; }
+  .tl-field-line { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; column-gap: 12px; }
+  .tl-slider-wrap { position: relative; height: 24px; min-width: 0; }
+  /* the look of the slider is the shared one of the slider partial */
+  .tl-slider { position: relative; width: 100%; height: 24px; }
+  .tl-value {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 1px solid var(--grey4-solid, var(--grey4));
+    border-radius: 6px;
+    background: var(--grey8);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    outline: none;
+  }
+  .tl-value:focus { border-color: var(--selected2); }
+  .tl-reset {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text_muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .tl-reset:hover { background: var(--button-hover, rgba(var(--text-rgb), .1)); color: var(--text); }
+  .tl-reset svg { width: 13px; height: 13px; fill: currentColor; }
+  .tl-speeds { display: flex; gap: 6px; }
+  .btn.tl-mini { flex: 0 0 auto; height: 26px; min-width: 0; padding: 0 9px; gap: 6px; }
+  .tl-speeds .btn.tl-mini { flex: 1 1 0; padding: 0; }
+  .btn.tl-mini.is-active { background-color: var(--primary); border-color: var(--primary_light); color: var(--on-accent); }
+  .tl-field .tl-speeds .btn.tl-mini { height: 32px; border-radius: 6px; }
+  .tl-box > .tl-field + .trim-mode-row { margin-top: 12px; }
+  .tl-menu { position: fixed; z-index: 400; min-width: 200px; padding: 4px 0; background: var(--grey5); border: 1px solid var(--grey3); border-radius: 4px; box-shadow: 0 6px 16px rgba(0, 0, 0, .5); }
+  .tl-menu .menu-item .tl-key { margin-left: auto; padding-left: 18px; color: var(--text_muted); font-size: 11px; }
+</style>

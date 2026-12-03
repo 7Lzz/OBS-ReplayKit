@@ -1,0 +1,350 @@
+    <section class="page" id="page-screenshare">
+      <div class="box" id="shareAudioInstallBox" hidden>
+        <div class="box-title" data-i18n="settings.sharePreviewAudio"></div>
+        <div class="form-row">
+          <div class="label"><span data-i18n="settings.audioDriver"></span><span class="setting-description" data-i18n="settings.installTheAudioDriverNeededFor"></span></div>
+          <div class="field-wrap"><button class="btn" type="button" id="installShareAudioBtn" data-i18n="common.install"></button></div>
+        </div>
+        <div class="form-row"><div></div><div class="inline-status" id="shareAudioInstallStatus" role="status" aria-live="polite"></div></div>
+      </div>
+      <div class="box">
+        <div class="box-title" data-i18n="settings.discordScreenshare"></div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.captureSource"></div>
+          <div class="field-wrap"><div class="combo" id="screenshareCaptureMode" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div><button class="icon-btn field-reset" type="button" id="resetScreenshareCaptureMode" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button></div>
+        </div>
+        <div class="form-row" id="screenshareGameWindowRow">
+          <div class="label" data-i18n="settings.gameWindow"></div>
+          <div class="field-wrap"><div class="combo" id="screenshareGameWindow" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="form-row" id="screenshareGameOverridesRow">
+          <div class="label"><span data-i18n="settings.autoGameList"></span> <span class="control-note" id="screenshareAutoGameListNote"></span></div>
+          <div class="field-wrap is-stacked">
+            <div class="game-rule-actions">
+              <div class="combo" id="screenshareGameOverridePicker" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div>
+              <button class="icon-btn" type="button" id="addScreenshareGameOverride" title="Add game" data-i18n-title="settings.addGame">
+                <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
+              </button>
+            </div>
+            <div class="game-rule-table" id="screenshareGameOverrideList" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="form-row tight" id="screenshareAutoGameKeepFocusedRow">
+          <div></div>
+          <div class="check-row"><input aria-label="Keep Game Focus" id="screenshareAutoGameKeepFocused" type="checkbox" data-i18n-aria-label="settings.keepGameFocus"/><span><span data-i18n="settings.keepGameFocus"></span><span class="control-note" data-i18n="settings.whenThisIsOnAndA"></span></span></div>
+        </div>
+        <div class="form-row tight" id="screenshareAutoGameOutOfFocusRow">
+          <div></div>
+          <div class="check-row"><input id="screenshareAutoGameOutOfFocus" type="checkbox" data-i18n-aria-label="settings.showGameOutOfFocus"/><span><span data-i18n="settings.showGameOutOfFocus"></span><span class="control-note" data-i18n="settings.autoGameListOutOfFocusNote"></span></span></div>
+        </div>
+        <div class="form-row" id="screenshareSwitchDelayRow">
+          <div class="label"><span data-i18n="settings.switchSpeed"></span> <span class="control-note" data-i18n="settings.howManySecondsReplaykitWaitsAfter"></span></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="screenshareSwitchDelayValue" type="text" inputmode="decimal" autocomplete="off" aria-label="Capture switch delay in seconds" data-i18n-aria-label="settings.captureSwitchDelayInSeconds">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="screenshareSwitchDelay" type="range" data-limit="screenshareSwitchDelaySeconds" step="0.05" aria-label="Capture switch delay slider" data-i18n-aria-label="settings.captureSwitchDelaySlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetScreenshareSwitchDelay" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.projectorTools"></div>
+          <div class="field-wrap">
+            <div class="projector-action-row">
+              <button class="btn" type="button" id="settingsProjectorInspectBtn" data-i18n="settings.showProjector"></button>
+              <button class="btn" type="button" id="settingsProjectorReparkBtn" data-i18n="settings.repark"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="box" id="shareCoverBox">
+        <div class="box-title" data-i18n="settings.whileObsIsAway"></div>
+        <div class="form-row is-stacked-row" style="grid-template-columns:180px 1fr; align-items:start">
+          <div class="label"><span data-i18n="settings.shareCardPreview"></span><span class="setting-description" data-i18n="settings.shareCardPreviewNote"></span></div>
+          <div class="field-wrap" style="flex-direction:column; align-items:stretch"><!--#include share-motion--><!--#include share-card-editor--></div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.shareCardBackground"></div>
+          <div class="field-wrap"><div class="combo" id="shareCoverBackground" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="form-row" id="shareCoverMediaRow">
+          <div class="label"><span data-i18n="settings.shareCardMedia"></span><span class="setting-description" id="shareCoverMediaNote"></span></div>
+          <div class="field-wrap"><div class="projector-action-row"><button class="btn" type="button" id="shareCoverMediaPick" data-i18n="settings.chooseImageOrVideo"></button><button class="btn" type="button" id="shareCoverMediaRemove" data-i18n="common.remove"></button></div></div>
+        </div>
+        <div class="form-row tight" id="shareCoverVideoSoundRow">
+          <div></div>
+          <div class="check-row"><input aria-label="Play the sound of the video" id="shareCoverVideoSound" type="checkbox" data-i18n-aria-label="settings.playTheSoundOfTheVideo"/><span><span data-i18n="settings.playTheSoundOfTheVideo"></span></span></div>
+        </div>
+        <div class="form-row" id="shareCoverFitRow">
+          <div class="label"><span id="shareCoverImageFitLabel" data-i18n="settings.shareCardImageFit"></span><span id="shareCoverVideoFitLabel" data-i18n="settings.shareCardVideoFit" hidden></span></div>
+          <div class="field-wrap"><div class="combo" id="shareCoverFit" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.shareCardText"></div>
+          <div class="field-wrap"><input class="text-input" id="shareCoverText" type="text" maxlength="80" autocomplete="off" aria-label="Card text" data-i18n-aria-label="settings.shareCardText"></div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="common.textColor"></div>
+          <div class="field-wrap">
+            <div class="color-control">
+              <button class="color-picker" id="shareCoverTextColor" type="button" data-i18n-aria-label="common.textColor"></button>
+              <input class="text-input color-value" id="shareCoverTextColorValue" type="text" maxlength="9" spellcheck="false" autocomplete="off" data-i18n-aria-label="settings.shareCardTextColorHex">
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetShareCoverTextColor" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-row" id="shareCoverBoxColorRow">
+          <div class="label" data-i18n="common.textBackgroundColor"></div>
+          <div class="field-wrap">
+            <div class="color-control">
+              <button class="color-picker" id="shareCoverBoxColor" type="button" data-i18n-aria-label="common.textBackgroundColor"></button>
+              <input class="text-input color-value" id="shareCoverBoxColorValue" type="text" maxlength="9" spellcheck="false" autocomplete="off" data-i18n-aria-label="settings.shareCardTextBackgroundHex">
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetShareCoverBoxColor" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-row" id="shareCoverSoundRow">
+          <div class="label"><span data-i18n="settings.shareCardSound"></span><span class="setting-description" data-i18n="settings.shareCardSoundNote"></span></div>
+          <div class="field-wrap"><div class="combo" id="shareCoverSound" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="form-row" id="shareCoverSoundFileRow">
+          <div class="label" data-i18n="settings.shareCardSoundFile"></div>
+          <div class="field-wrap"><div class="projector-action-row"><button class="btn" type="button" id="shareCoverSoundPick" data-i18n="settings.chooseSound"></button><button class="btn" type="button" id="shareCoverSoundRemove" data-i18n="common.remove"></button></div></div>
+        </div>
+        <div class="form-row">
+          <div class="label"><span data-i18n="settings.keepTheCardAfterObsCloses"></span><span class="setting-description" data-i18n="settings.keepTheCardNote"></span></div>
+          <div class="field-wrap"><div class="combo" id="shareWindowKeep" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="form-row">
+          <div class="label update-label"><span data-i18n="settings.tryTheCard"></span><span class="inline-status" id="shareCoverStatus" role="status" aria-live="polite"></span></div>
+          <div class="field-wrap"><button class="btn" type="button" id="shareCoverShowBtn" data-i18n="settings.showTheCardNow"></button></div>
+        </div>
+      </div>    </section>
+
+    <section class="page" id="page-audio">
+      <div class="box">
+        <div class="box-title" data-i18n="settings.recordingAudio"></div>
+        <div class="form-row" data-search="recording audio audio processes all pc audio all apps specific apps programs game audio pc audio desktop audio microphone mute">
+          <div class="label"><span data-i18n="settings.audioProcesses"></span><span class="control-note" id="raInfo"></span></div>
+          <div class="field-wrap"><div class="combo" id="recordingAudioMode" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
+        </div>
+        <div class="ra-list" id="raList"></div>
+        <div class="form-row tight">
+          <div></div>
+          <div class="check-row">
+<input aria-label="Save separate audio tracks" id="recordingSeparateAudioTracks" type="checkbox" data-i18n-aria-label="settings.saveSeparateAudioTracks"/>
+<span><span data-i18n="settings.saveSeparateAudioTracks"></span><span class="control-note" data-i18n="settings.savesPcAudioDiscordAndYour"></span></span>
+
+</div>
+        </div>
+        <!-- the two mutes of the list: the switches in the rows are the other way round of these, and these are the ones that act on obs -->
+        <input type="checkbox" id="liveMuteMic" disabled hidden>
+        <input type="checkbox" id="liveMuteDesktop" disabled hidden>
+        <!-- the pc audio volume is the slider of the PC Audio row and of the Game Audio section; this row only carries the control the page reads and writes -->
+        <div class="form-row" hidden>
+          <div class="label" data-i18n="settings.pcAudio"></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="desktopAudioVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="PC audio volume" data-i18n-aria-label="settings.pcAudioVolume">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="desktopAudioVolume" type="range" data-limit="desktopAudioVolume" step="1" aria-label="PC audio volume slider" data-i18n-aria-label="settings.pcAudioVolumeSlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetDesktopAudioVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <!-- the recording audio list uses these controls for the discord volume and mute state -->
+      <div class="box" hidden>
+        <div class="box-title" data-i18n="settings.discord"></div>
+        <div class="form-row tight">
+          <div></div>
+          <div class="check-row">
+<input aria-label="Mute Discord audio" disabled="" id="liveMuteDiscord" type="checkbox" data-i18n-aria-label="settings.muteDiscordAudio"/>
+<span><span data-i18n="settings.muteDiscordAudio"></span><span class="control-note" data-i18n="settings.mutesOrUnmutesThisSoundInObs"></span></span>
+
+</div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.discordAudio"></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="discordAudioVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Discord audio volume" data-i18n-aria-label="settings.discordAudioVolume">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="discordAudioVolume" type="range" data-limit="discordAudioVolume" step="1" aria-label="Discord audio volume slider" data-i18n-aria-label="settings.discordAudioVolumeSlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetDiscordAudioVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="box">
+        <div class="box-title" data-i18n="common.microphone"></div>
+        <!--#include mic-controls-->
+      </div>
+      <div class="box">
+        <div class="box-title" data-i18n="settings.sounds"></div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.clippingSound"></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="clipSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Clipping sound volume" data-i18n-aria-label="settings.clippingSoundVolume">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="clipSoundVolume" type="range" data-limit="clipSoundVolume" step="1" aria-label="Clipping sound volume slider" data-i18n-aria-label="settings.clippingSoundVolumeSlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetClipSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.recordingSound"></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="recordingSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Recording sound volume" data-i18n-aria-label="settings.recordingSoundVolume">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="recordingSoundVolume" type="range" data-limit="recordingSoundVolume" step="1" aria-label="Recording sound volume slider" data-i18n-aria-label="settings.recordingSoundVolumeSlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetRecordingSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="label" data-i18n="settings.beRightBackSound"></div>
+          <div class="field-wrap">
+            <div class="volume-control">
+              <input class="text-input volume-value" id="shareCoverSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Be Right Back sound volume" data-i18n-aria-label="settings.beRightBackSoundVolume">
+              <div class="volume-slider-wrap">
+                <input class="volume-slider rk-range" id="shareCoverSoundVolume" type="range" data-limit="share_cover_sound_volume" step="1" aria-label="Be Right Back sound volume slider" data-i18n-aria-label="settings.beRightBackSoundVolumeSlider">
+              </div>
+            </div>
+            <button class="icon-btn field-reset" type="button" id="resetShareCoverSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-hotkeys">
+      <div class="hotkey-grid">
+        <div class="hotkey-section" data-i18n="common.clipping"></div>
+        <div class="hotkey-row" data-hotkey-name="Save Clip">
+          <div class="label" data-i18n="common.saveClip"></div>
+          <div class="hotkey-input" id="clipKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.saveClipHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" id="resetHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="clearHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="addHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
+              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Save Clip" data-extra-of="clipKeybind" hidden>
+          <div class="label"></div>
+          <div class="hotkey-input" id="clipKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraSaveClipHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" data-remove-extra="clipKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-section" data-i18n="common.recording"></div>
+        <div class="hotkey-row" data-hotkey-name="Start / Stop Recording">
+          <div class="label" data-i18n="common.startStopRecording"></div>
+          <div class="hotkey-input" id="recordingKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.recordingHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" id="resetRecordingHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="clearRecordingHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="addRecordingHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
+              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Start / Stop Recording" data-extra-of="recordingKeybind" hidden>
+          <div class="label"></div>
+          <div class="hotkey-input" id="recordingKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraRecordingHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" data-remove-extra="recordingKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-section" data-i18n="common.clips"></div>
+        <div class="hotkey-row" data-hotkey-name="Open Clips">
+          <div class="label" data-i18n="common.openClips"></div>
+          <div class="hotkey-input" id="openClipsKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.openClipsHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" id="resetOpenClipsHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="clearOpenClipsHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="addOpenClipsHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
+              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Open Clips" data-extra-of="openClipsKeybind" hidden>
+          <div class="label"></div>
+          <div class="hotkey-input" id="openClipsKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraOpenClipsHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" data-remove-extra="openClipsKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-section" data-i18n="common.screenshots"></div>
+        <div class="hotkey-row" data-hotkey-name="Take Screenshot">
+          <div class="label" data-i18n="settings.takeScreenshot"></div>
+          <div class="hotkey-input" id="screenshotKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.screenshotHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" id="resetScreenshotHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
+              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="clearScreenshotHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+            <button class="icon-btn" type="button" id="addScreenshotHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
+              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Take Screenshot" data-extra-of="screenshotKeybind" hidden>
+          <div class="label"></div>
+          <div class="hotkey-input" id="screenshotKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraScreenshotHotkey"></div>
+          <div class="hotkey-actions">
+            <button class="icon-btn" type="button" data-remove-extra="screenshotKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
+              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+

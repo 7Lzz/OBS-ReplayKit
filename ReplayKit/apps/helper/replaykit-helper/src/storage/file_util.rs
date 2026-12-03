@@ -149,8 +149,8 @@ pub fn touch_path_now(path: &Path) {
             flags,
             None,
         )
-    } {
-        if handle != INVALID_HANDLE_VALUE && !handle.is_invalid() {
+    }
+        && handle != INVALID_HANDLE_VALUE && !handle.is_invalid() {
             let wft = FILETIME {
                 dwLowDateTime: ft as u32,
                 dwHighDateTime: (ft >> 32) as u32,
@@ -160,7 +160,6 @@ pub fn touch_path_now(path: &Path) {
                 let _ = CloseHandle(handle);
             }
         }
-    }
 }
 
 // ntfs volume + 128-bit file id + creation ticks matching ClipRenames.Identity
@@ -263,8 +262,7 @@ pub fn path_root(path: &Path) -> String {
         }
         return format!("{}:", (bytes[0] as char).to_ascii_uppercase());
     }
-    if s.starts_with(r"\\") {
-        let rest = &s[2..];
+    if let Some(rest) = s.strip_prefix(r"\\") {
         let mut parts = rest.split(['\\', '/']).filter(|p| !p.is_empty());
         if let (Some(srv), Some(share)) = (parts.next(), parts.next()) {
             return format!(r"\\{srv}\{share}");
@@ -493,13 +491,8 @@ pub fn is_game_folder_name(name: &str) -> bool {
         return false;
     }
     let bytes = lower.as_bytes();
-    if bytes.len() == 4
-        && (lower.starts_with("com") || lower.starts_with("lpt"))
-        && (b'1'..=b'9').contains(&bytes[3])
-    {
-        return false;
-    }
-    true
+    !(bytes.len() == 4
+        && (lower.starts_with("com") || lower.starts_with("lpt")) && (b'1'..=b'9').contains(&bytes[3]))
 }
 
 pub fn game_folders(root: &Path) -> Vec<PathBuf> {
@@ -884,27 +877,24 @@ fn apply_job_update(target: &mut UploadJobRecord, upd: &JobUpdate<'_>) {
     let cancelling = target.cancel_requested && upd.cancel_requested != Some(false);
     let finishing = upd.active == Some(false)
         || matches!(upd.state, Some("error" | "idle" | "done"));
-    if let Some(v) = upd.state {
-        if !cancelling || finishing || v == "cancelling" {
+    if let Some(v) = upd.state
+        && (!cancelling || finishing || v == "cancelling") {
             target.state = v.to_string();
         }
-    }
     if let Some(v) = upd.active { target.active = v; }
     if let Some(v) = upd.clip_name { target.clip_name = v.to_string(); }
     if let Some(v) = upd.started_at { target.started_at = v; }
     if let Some(v) = upd.url { target.url = v.to_string(); }
     if let Some(v) = upd.error { target.error = v.to_string(); }
     if let Some(v) = upd.message { target.message = v.to_string(); }
-    if let Some(v) = upd.phase {
-        if !cancelling || finishing || v == "cancelling" || v == "cancelled" {
+    if let Some(v) = upd.phase
+        && (!cancelling || finishing || v == "cancelling" || v == "cancelled") {
             target.phase = v.to_string();
         }
-    }
-    if let Some(v) = upd.percent {
-        if !cancelling || finishing {
+    if let Some(v) = upd.percent
+        && (!cancelling || finishing) {
             target.percent = v;
         }
-    }
     if let Some(v) = upd.kind { target.kind = v.to_string(); }
     if let Some(v) = upd.cancel_requested { target.cancel_requested = v; }
 }
@@ -943,6 +933,8 @@ pub fn set_upload_state(request_id: &str, upd: JobUpdate<'_>) {
         .max_by_key(|j| j.updated_at)
         .cloned();
     us.upload = chosen.unwrap_or(latest_copy);
+    drop(us);
+    crate::http::events::emit("jobs");
 }
 
 pub fn active_upload_jobs_count() -> usize {
@@ -1122,7 +1114,7 @@ pub fn mp4_read_tracks(path: &Path) -> Option<Vec<Mp4Track>> {
         }
         let mut timescale = 0u32;
         if let Some(mdhd) = find_box(&mut f, mdia.payload_start, mdia.end, b"mdhd")
-            && mdhd.payload_start + 1 <= mdhd.end
+            && mdhd.payload_start < mdhd.end
             && read_exact_at(&mut f, mdhd.payload_start, &mut buf[..1])
         {
             let ts_off = mdhd.payload_start + if buf[0] == 1 { 20 } else { 12 };
@@ -1380,7 +1372,7 @@ pub fn state_file_path(file: &str) -> PathBuf {
 
 pub fn ensure_handle_valid(file: &File) -> bool {
     let raw = file.as_raw_handle();
-    !raw.is_null() && raw != INVALID_HANDLE_VALUE.0 as *mut _
+    !raw.is_null() && !std::ptr::eq(raw, INVALID_HANDLE_VALUE.0)
 }
 
 // unused helper suppression for HashMap import if needed

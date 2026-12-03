@@ -33,7 +33,7 @@
   }
   button { font:inherit; }
 
-  /* the host window (UninstallWindow.cs) is borderless; dwm rounds + borders + shadows it to the win11 ~8px radius, so the page matches that so no square corner shows behind the clip */
+  /* the host window (uninstall_window.rs) is borderless; dwm rounds + borders + shadows it to the win11 ~8px radius, so the page matches that so no square corner shows behind the clip */
   .shell { width:100%; height:100%; display:grid; grid-template-rows:1fr 70px; background:var(--window); overflow:hidden; border-radius:8px; }
 
   /* hero: art fills the left, copy sits on the right -- the update-window shape */
@@ -60,8 +60,8 @@
 
   /* brand left, live status right; the thin fill along the top edge is the progress bar -- same as the update window */
   .foot {
-    position:relative; display:flex; align-items:center; justify-content:space-between;
-    padding:0 18px; background:var(--card); border-top:1px solid var(--line);
+    position:relative; display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:0 18px; background:var(--card); border-top:1px solid var(--line); overflow:hidden;
   }
   .foot-fill {
     position:absolute; left:0; top:-1px; height:2px; width:0%;
@@ -69,11 +69,11 @@
   }
   .foot-fill.is-done { background:var(--success); }
   .foot-fill.is-bad { background:var(--danger); }
-  .brand { display:flex; align-items:center; gap:9px; flex:none; }
+  .brand { display:flex; align-items:center; gap:9px; flex:none; white-space:nowrap; }
   .brand .mark { width:24px; height:24px; flex:none; }
   .brand span { font-size:17px; font-weight:600; letter-spacing:-.2px; }
-  .stat { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex:none; min-width:0; }
-  .stat-text { flex:0 1 auto; min-width:0; max-width:300px; text-align:right; overflow:hidden; }
+  .stat { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex:1 1 0; min-width:0; overflow:hidden; }
+  .stat-text { flex:0 1 auto; min-width:0; max-width:100%; text-align:right; overflow:hidden; }
   .stat-line { font-size:13px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .stat-line.is-bad { color:var(--danger); }
   .stat-line:empty { display:none; }
@@ -90,7 +90,7 @@
   @keyframes rk-spin { to { transform:rotate(360deg); } }
 
   .btn {
-    min-width:52px; height:30px; border:1px solid var(--field); border-radius:4px;
+    flex:none; white-space:nowrap; min-width:52px; height:30px; border:1px solid var(--field); border-radius:4px;
     background:var(--field); color:var(--text); padding:0 13px; cursor:pointer;
     transition:background 90ms linear, transform 130ms var(--ease_smooth);
   }

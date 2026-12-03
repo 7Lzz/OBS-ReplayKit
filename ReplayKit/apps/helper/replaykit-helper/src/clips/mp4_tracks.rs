@@ -167,7 +167,7 @@ pub fn read<R: Read + Seek>(s: &mut R) -> Option<Vec<Track>> {
 
         let mut timescale = 0u32;
         if let Some(mdhd) = find_box(s, mdia.payload_start(), mdia.end(), b"mdhd")
-            && mdhd.payload_start() + 1 <= mdhd.end()
+            && mdhd.payload_start() < mdhd.end()
             && s.seek(SeekFrom::Start(mdhd.payload_start())).is_ok()
             && read_exact_or_false(s, &mut buf[..1])
         {
@@ -444,6 +444,7 @@ pub(crate) fn make_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn make_trak(
     id: u32,
     handler: &[u8; 4],

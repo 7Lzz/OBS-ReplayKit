@@ -79,7 +79,7 @@ impl Key {
         if rc != ERROR_SUCCESS {
             return None;
         }
-        let units: Vec<u16> = buf[..size2 as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = buf[..size2 as usize].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
         let text = String::from_utf16_lossy(&units[..end]);
         Some(if kind == REG_EXPAND_SZ { expand_env_vars(&text) } else { text })

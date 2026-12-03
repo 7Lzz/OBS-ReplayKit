@@ -322,8 +322,7 @@ impl RpcPipe {
                     ..Default::default()
                 };
                 let mut n = 0u32;
-                let res = WriteFile(self.handle, Some(&frame[written..]), Some(&mut n), Some(&mut ov));
-                if res.is_err() {
+                if let Err(err) = WriteFile(self.handle, Some(&frame[written..]), Some(&mut n), Some(&mut ov)) {
                     if GetLastError() == ERROR_IO_PENDING {
                         if WaitForSingleObject(self.event, rem) != WAIT_OBJECT_0 {
                             let _ = CancelIo(self.handle);
@@ -331,7 +330,7 @@ impl RpcPipe {
                         }
                         GetOverlappedResult(self.handle, &ov, &mut n, false).map_err(|e| e.to_string())?;
                     } else {
-                        return Err(res.unwrap_err().to_string());
+                        return Err(err.to_string());
                     }
                 }
                 if n == 0 {
@@ -359,8 +358,7 @@ impl RpcPipe {
                     ..Default::default()
                 };
                 let mut n = 0u32;
-                let res = ReadFile(self.handle, Some(&mut buf[read..count]), Some(&mut n), Some(&mut ov));
-                if res.is_err() {
+                if let Err(err) = ReadFile(self.handle, Some(&mut buf[read..count]), Some(&mut n), Some(&mut ov)) {
                     if GetLastError() == ERROR_IO_PENDING {
                         if WaitForSingleObject(self.event, rem) != WAIT_OBJECT_0 {
                             let _ = CancelIo(self.handle);
@@ -368,7 +366,7 @@ impl RpcPipe {
                         }
                         GetOverlappedResult(self.handle, &ov, &mut n, false).map_err(|e| e.to_string())?;
                     } else {
-                        return Err(res.unwrap_err().to_string());
+                        return Err(err.to_string());
                     }
                 }
                 if n == 0 {

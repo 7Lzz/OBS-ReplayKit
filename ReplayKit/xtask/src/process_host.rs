@@ -317,29 +317,28 @@ pub fn build(
     let lines = select_lines(layout, version_filter)?;
     let config = "Release";
 
-    let mut host_inputs: Vec<PathBuf> = fs::read_dir(&host_dir)
-        .map_err(|e| format!("Could not read {}: {e}", host_dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| {
-                        ["cpp", "hpp", "cmake", "manifest"]
-                            .iter()
-                            .any(|want| e.eq_ignore_ascii_case(want))
-                    })
-        })
-        .collect();
-    host_inputs.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-    host_inputs.push(layout.generated.join("replaykit_folder.hpp"));
-    host_inputs.push(layout.generated.join("obs_audio_group.hpp"));
-    host_inputs.push(layout.obs_versions_manifest.clone());
-    host_inputs.push(layout.kit_root.join("xtask/src/process_host.rs"));
+    let mut host_inputs: Vec<PathBuf> = vec![
+        host_dir.join("Cargo.toml"),
+        host_dir.join("build.rs"),
+        host_dir.join("src/main.rs"),
+        host_dir.join("host.cmake"),
+        host_dir.join("host.manifest"),
+        layout.kit_root.join("shared/src/values.rs"),
+        layout.kit_root.join("shared/src/win32_common.rs"),
+        layout.generated.join("replaykit_folder.hpp"),
+        layout.generated.join("obs_audio_group.hpp"),
+        layout.obs_versions_manifest.clone(),
+        layout.kit_root.join("xtask/src/process_host.rs"),
+    ];
+    host_inputs.sort();
 
     let mut fp_parts = Vec::with_capacity(host_inputs.len());
     for p in &host_inputs {
-        let name = p.file_name().unwrap().to_string_lossy();
+        let name = p
+            .strip_prefix(&layout.kit_root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/");
         let hash = sha256_file_upper(p)?;
         fp_parts.push(format!("{name}:{hash}"));
     }
@@ -350,15 +349,27 @@ pub fn build(
         let output = out_dir.join(version);
         let manifest_path = output.join("manifest.json");
         let [host_path, browser_path, role_path] = host_component_paths(&line);
-        let file_map: Vec<(String, String)> = vec![
-            (host_path.clone(), format!("host/{config}/obs64.exe")),
+        let role_rel = if line.plugin_layout == "modern" {
+            "../../../core/obs-browser/obs-browser-role.dll"
+        } else {
+            "../../../obs-plugins/64bit/obs-browser-role.dll"
+        };
+        let rust_host_exe = layout
+            .cache
+            .join("rust/target/x86_64-pc-windows-msvc/release/obs64.exe");
+        let file_map: Vec<(String, PathBuf)> = vec![
+            (host_path.clone(), rust_host_exe.clone()),
             (
                 browser_path.clone(),
-                format!("plugins/obs-browser/{config}/obs-browser.dll"),
+                work_dir
+                    .join(format!("build-{version}"))
+                    .join(format!("plugins/obs-browser/{config}/obs-browser.dll")),
             ),
             (
                 role_path.clone(),
-                format!("plugins/obs-browser/{config}/obs-browser-role.dll"),
+                work_dir
+                    .join(format!("build-{version}"))
+                    .join(format!("plugins/obs-browser/{config}/obs-browser-role.dll")),
             ),
         ];
 
@@ -494,11 +505,36 @@ pub fn build(
                 "--config",
                 config,
                 "--target",
-                "replaykit-host",
+                "obs-browser",
+                "obs-browser-helper",
                 "--parallel",
                 "8",
             ]),
-            &format!("OBS {version} host build failed."),
+            &format!("OBS {version} browser role build failed."),
+        )?;
+
+        let obs_icon = source.join("frontend/cmake/windows/obs-studio.ico");
+        let mut cargo_cmd = Command::new("cargo");
+        cargo_cmd
+            .current_dir(&layout.kit_root)
+            .args([
+                "build",
+                "--profile",
+                "release",
+                "--target",
+                "x86_64-pc-windows-msvc",
+                "-p",
+                "replaykit-process-host",
+            ])
+            .env("RUSTFLAGS", "-C target-feature=+crt-static")
+            .env("REPLAYKIT_OBS_HOST_VERSION", version)
+            .env("REPLAYKIT_OBS_BROWSER_ROLE_PATH", role_rel);
+        if obs_icon.is_file() {
+            cargo_cmd.env("REPLAYKIT_OBS_ICON", &obs_icon);
+        }
+        run_streaming(
+            &mut cargo_cmd,
+            &format!("OBS {version} Rust process host build failed."),
         )?;
 
         let _ = get_obs_binaries(layout, &line)?;
@@ -511,10 +547,10 @@ pub fn build(
         fs::create_dir_all(&output)
             .map_err(|e| format!("Could not create {}: {e}", output.display()))?;
         let mut entries = Vec::with_capacity(file_map.len());
-        for (relative, built_rel) in &file_map {
+        for (relative, built_path) in &file_map {
             let leaf = relative.rsplit('/').next().unwrap();
             let target = output.join(leaf);
-            copy_file_creating_parents(&build_dir.join(built_rel), &target)?;
+            copy_file_creating_parents(built_path, &target)?;
             entries.push(HostFileEntry {
                 path: relative.clone(),
                 sha256: sha256_file_upper(&target)?,

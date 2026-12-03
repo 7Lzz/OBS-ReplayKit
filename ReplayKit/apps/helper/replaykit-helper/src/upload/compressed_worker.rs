@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PASS_TIMEOUT_SECS: u64 = 2 * 3600;
 
+#[allow(clippy::too_many_arguments)]
 fn run_ffmpeg_pass(
     ffmpeg: &Path,
     argv: &[String],
@@ -176,6 +177,7 @@ impl Drop for PassLogCleanup {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     request_id: &str,
     ffmpeg: &Path,

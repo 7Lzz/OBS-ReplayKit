@@ -205,12 +205,11 @@ pub fn remove_abandoned_takes() {
             continue;
         }
         let wav = folder.join(WAV_NAME);
-        if wav.is_file() && !file_util::is_reparse_point(&wav) {
-            if let Err(e) = fs::remove_file(&wav) {
+        if wav.is_file() && !file_util::is_reparse_point(&wav)
+            && let Err(e) = fs::remove_file(&wav) {
                 log::write(&format!("Voiceover startup cleanup: {e}"));
                 continue;
             }
-        }
         let empty = fs::read_dir(&folder)
             .map(|mut it| it.next().is_none())
             .unwrap_or(false);

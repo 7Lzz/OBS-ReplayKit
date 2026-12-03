@@ -477,7 +477,7 @@ fn migrate_legacy_streamable_state(log: &mut dyn FnMut(&str)) -> Result<(), Setu
             ));
             Ok(())
         })();
-        if let Err(_) = step_res {
+        if step_res.is_err() {
             return Err(setup_locale::error(
                 "setup.olderStateCouldNotBeMoved",
                 &[("file", key)],

@@ -234,7 +234,7 @@ fn check_references(
     let mut paths = Vec::new();
     paths.extend(collect_glob_ext(&kit_root.join("ui/pages"), false, &["html"])?);
     paths.extend(collect_glob_ext(&kit_root.join("ui/pages"), false, &["js"])?);
-    paths.extend(collect_glob_ext(&kit_root.join("ui/partials"), false, &["html"])?);
+    paths.extend(collect_glob_ext(&kit_root.join("ui/partials"), false, &["html", "js"])?);
     paths.extend(collect_glob_ext(&kit_root.join("apps/setup/src"), true, &["rs"])?);
     paths.extend(collect_glob_ext(&kit_root.join("apps/setup"), false, &["html"])?);
     paths.extend(collect_glob_ext(&kit_root.join("apps/helper"), true, &["rs"])?);

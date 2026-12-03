@@ -279,7 +279,7 @@ pub fn sha1_digest(data: &[u8]) -> [u8; 20] {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -827,8 +827,9 @@ mod tests {
             }
             out.extend_from_slice(&(!crc).to_be_bytes());
         }
-        let mut raw = Vec::new();
-        for _ in 0..h { raw.push(0u8); for _ in 0..w { raw.extend_from_slice(&[255, 0, 0]); } }
+        let mut raw = Vec::with_capacity((h * (1 + w * 3)) as usize);
+        let row: Vec<u8> = std::iter::once(0u8).chain([255u8, 0, 0].into_iter().cycle().take((w * 3) as usize)).collect();
+        for _ in 0..h { raw.extend_from_slice(&row); }
         // stored deflate blocks, so no compressor is needed
         let mut z = vec![0x78, 0x01];
         for (i, block) in raw.chunks(65535).enumerate() {

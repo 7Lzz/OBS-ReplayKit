@@ -1,0 +1,545 @@
+<style>
+  /* title row (name + edit pencil + delete + 3-dot menu) */
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .name {
+    /* dont grow -- the name sizes to its text so the pencil sits right next to it. can still shrink (with ellipsis) when the filename is too long for the card. */
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 2px 0;
+  }
+  .name-edit-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--grey7);
+    border: 1px solid var(--button_border_hover);
+    border-radius: 3px;
+    padding: 1px 4px;
+    outline: none;
+  }
+  /* static extension chip next to the rename input -- not an input, so it cant be typed into, and user-select:none keeps a drag-select from grabbing it either. darker fill than the input reads as "this part isnt editable" without needing a label to say so. */
+  .name-edit-ext {
+    flex: 0 0 auto;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text_muted);
+    background: var(--grey8);
+    border: 1px solid var(--button_border);
+    border-radius: 3px;
+    padding: 1px 4px;
+    user-select: none;
+    cursor: default;
+  }
+  /* title-row icons are always visible -- the cursor doesnt need to be on the card for them to make sense (the user might already be looking at the card to know they want to rename / open folder). */
+  .icon-mini-btn {
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    color: var(--text_muted);
+    cursor: pointer;
+    width: 22px;
+    height: 22px;
+    border-radius: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: color 80ms linear, background-color 80ms linear;
+  }
+  .icon-mini-btn:hover { color: var(--text); background: var(--button_bg_hover); }
+  .icon-mini-btn svg   { width: 14px; height: 14px; fill: currentColor; display: block; }
+  .title-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .icon-mini-btn.delete-btn {
+    color: var(--red);
+    overflow: hidden;
+    white-space: nowrap;
+    box-sizing: border-box;
+    transition: width 140ms ease, color 80ms linear, background-color 80ms linear, transform var(--anim_press) var(--ease_pop);
+  }
+  /* same hover-grow / press-shrink as every other button. transform composes with the armed-state width animation without disturbing it; the armed (confirm) state opts back out below. */
+  .icon-mini-btn.delete-btn:hover {
+    color: var(--red);
+    background: rgba(var(--danger-rgb), 0.16);
+    transform: scale(var(--hover_grow));
+  }
+  .icon-mini-btn.delete-btn:active { transform: scale(var(--press_shrink)); }
+  .icon-mini-btn.delete-btn.is-armed { transform: none; }
+  .icon-mini-btn.delete-btn svg {
+    transition: width 140ms ease, opacity 80ms linear;
+  }
+  /* both trash and permanent-delete glyphs live inside one svg so holding shift swaps every visible icon via visibility with no dom reparsing or layout */
+  .delete-btn .ic-perm, .bulk-delete .ic-perm { visibility: hidden; }
+  body.is-shift-delete .delete-btn:not([data-delete-label]) .ic-trash,
+  body.is-shift-delete .bulk-delete .ic-trash { visibility: hidden; }
+  body.is-shift-delete .delete-btn:not([data-delete-label]) .ic-perm,
+  body.is-shift-delete .bulk-delete .ic-perm { visibility: visible; }
+  .delete-confirm-text {
+    display: inline-block;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    transform: translateX(-4px);
+    transition: max-width 140ms ease, opacity 80ms linear, transform 140ms ease;
+  }
+  /* armed state: the trash icon has been clicked once and is waiting for a second click to confirm. */
+  .icon-mini-btn.delete-btn.is-armed,
+  .icon-mini-btn.delete-btn.is-armed:hover {
+    width: 64px;
+    background: var(--red);
+    color: #fff;
+  }
+  .icon-mini-btn.delete-btn.is-armed svg {
+    width: 0;
+    opacity: 0;
+  }
+  .icon-mini-btn.delete-btn.is-armed .delete-confirm-text {
+    max-width: 48px;
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  /* dropdown for the card actions. pointer placement is calculated in JS for both a three-dot click and a card right-click. */
+  .menu-container { position: static; flex-shrink: 0; }
+  .menu-dropdown {
+    position: absolute;
+    top: var(--menu-top, 0px);
+    left: var(--menu-left, 0px);
+    right: auto;
+    min-width: 190px;
+    background: var(--grey5);
+    border: 1px solid var(--grey3);
+    border-radius: 4px;
+    padding: 4px 0;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+    z-index: 100;
+    /* same glide as the sort menu -- kept in the dom, faded + lifted + shrunk from its top edge while closed, eased down into place on open. */
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-10px) scale(.96);
+    transform-origin: top left;
+    transition: opacity 160ms ease, transform var(--anim_menu) var(--ease_smooth), visibility 0s linear var(--anim_menu);
+  }
+  .menu-dropdown.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+    transition: opacity 130ms ease, transform var(--anim_menu) var(--ease_smooth);
+  }
+  /* group labels plus a left icon rail let the eye jump to a group by its name and then to a row by its glyph -- the icons used to sit a whole menu width from the text they described and one row had none, which broke the column; label style matches .clip-sort-heading so the two menus stay related */
+  .menu-heading {
+    padding: 8px 14px 3px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .03em;
+    color: var(--text_muted);
+    user-select: none;
+  }
+  .menu-heading:first-child { padding-top: 5px; }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .menu-item[hidden] { display: none; }
+  .menu-item svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    flex-shrink: 0;
+  }
+  .menu-item:hover { background: var(--button_bg_hover); }
+  .menu-item.is-disabled { opacity: .5; cursor: default; pointer-events: none; }
+  /* the share icons keep their blue accent */
+  .menu-item.share-menu-item .menu-item-icon { color: var(--link_accent); }
+  .menu-item.share-menu-item:hover { background: rgba(var(--accent-rgb), .13); }
+  .menu-item.favorite-menu-item.is-favorite .menu-item-icon { color: var(--favorite); }
+  .menu-separator {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--grey4);
+  }
+  .menu-item.delete-menu-item { color: var(--red); }
+  .menu-item.delete-menu-item:hover { background: rgba(var(--danger-rgb), 0.16); color: var(--red); }
+  .menu-item.delete-menu-item.is-armed,
+  .menu-item.delete-menu-item.is-armed:hover { background: var(--red); color: var(--text); }
+
+  /* link icon inside action buttons */
+  .btn .btn-icon {
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    fill: currentColor;
+    flex-shrink: 0;
+  }
+  .body {
+    padding: 8px 10px 6px;
+    min-width: 0;
+  }
+  .meta {
+    font-size: 11px;
+    color: var(--text_muted);
+    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .meta .dot {
+    width: 3px;
+    height: 3px;
+    background: var(--text_muted);
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .meta .size,
+  .meta .age,
+  .meta .dot {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .meta .link-status {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--green);
+  }
+  .meta .link-status.is-expiring { color: var(--amber); }
+  .actions {
+    min-height: 40px;
+    padding: 0 10px;
+    display: flex;
+    gap: 6px;
+    background: var(--grey4);
+    border-top: 0;
+    border-radius: 0 0 5px 5px;
+  }
+  .actions .action-link-btn {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    height: 40px;
+    padding: 0 2px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .actions .action-link-btn:hover,
+  .actions .action-link-btn.is-flashing {
+    background: transparent;
+    border-color: transparent;
+    color: var(--link_accent);
+  }
+  .actions .action-link-btn,
+  .actions .action-link-btn:hover,
+  .actions .action-link-btn:active {
+    transform: none !important;
+    scale: 1 !important;
+    transition: color 80ms linear;
+  }
+  .actions.is-progress {
+    padding: 0;
+    background: var(--grey4);
+  }
+  /* the dotted corner of a card, the one the corner of the window has: dragging it makes every card bigger or smaller together. quiet until the pointer is on the card, and gone in the home view, in theater mode and in fullscreen */
+  .card-resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 0 1px 1px 0;
+    cursor: nwse-resize;
+    color: var(--text);
+    opacity: .4;
+    touch-action: none;
+    transition: opacity 120ms linear;
+    /* only the lower right half of its box, where the dots are, answers the pointer: the X of an upload bar or of a failed link sits right beside it and keeps its whole box */
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  }
+  .card:hover .card-resize, .screenshot-card:hover .card-resize { opacity: .65; }
+  .card .card-resize:hover, .screenshot-card .card-resize:hover { opacity: 1; }
+  /* a clip that was only just saved has no picture yet: its card says it is being processed in place of the grey tile, and the player stays out of reach until the picture is there */
+  .processing-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: var(--grey8);
+    color: var(--text_muted);
+    font-size: 12px;
+    border-radius: 5px 5px 0 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 200ms linear, visibility 0s linear 200ms;
+  }
+  .rk-home .processing-overlay { border-radius: 10px; }
+  .card.is-processing .processing-overlay { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 120ms linear; }
+  .processing-spinner {
+    width: 26px;
+    height: 26px;
+    border: 3px solid rgba(var(--text-rgb), .16);
+    border-top-color: var(--text);
+    border-radius: 50%;
+  }
+  /* only a card that shows the overlay spins it, since every card carries one and a hidden spin still keeps the page drawing frames */
+  .card.is-processing .processing-spinner, .save-ghost .processing-spinner,
+  .clip-game-icon:not(.is-ready):has(> img.artwork-visible) > .processing-spinner { animation: clip-sort-spin .8s linear infinite; }
+  /* the card that stands in for a clip being saved until the clip takes its place: the box of a card with only the processing look in it, out of reach of the pointer */
+  .save-ghost { position: relative; display: flex; flex-direction: column; background: var(--bg_card); border: 1px solid var(--grey4-solid,var(--grey4)); border-radius: 6px; pointer-events: none; animation: save-ghost-in 220ms linear; }
+  #grid .save-ghost { position: absolute; left: 0; top: 0; min-width: 0; max-width: 100%; width: var(--virtual-card-width, 260px); transform: translate3d(var(--virtual-card-x, 0px), var(--virtual-card-y, 0px), 0); }
+  .save-ghost .preview { cursor: default; }
+  .save-ghost .processing-overlay { opacity: 1; visibility: visible; transition: none; }
+  @keyframes save-ghost-in { from { opacity: 0; } to { opacity: 1; } }
+  .card.is-processing .preview { cursor: default; }
+  .card.is-processing .play-overlay, .card.is-processing .player-shade, .card.is-processing .preview-controls, .card.is-processing .progress-bar, .card.is-processing .center-pulse, .card.is-processing .duration-badge { display: none !important; }
+  /* its buttons are greyed out too, and setCardProcessing keeps them out of reach until the clip is done */
+  .card.is-processing .title-row .icon-mini-btn, .card.is-processing .actions > *, .card.is-processing:hover .select-clip-btn, .card.is-processing:hover .favorite-btn { opacity: .4; cursor: default; }
+  .card-resize svg { width: 14px; height: 14px; fill: currentColor; display: block; pointer-events: none; }
+  .rk-home .card-resize, .card.is-theater-card .card-resize { display: none; }
+  /* while a drag of the corner runs the cursor stays the corner cursor wherever the pointer is, nothing under it reacts, and the cards do not play their hover motion as the rows move */
+  html.is-card-resizing, html.is-card-resizing * { cursor: nwse-resize !important; user-select: none !important; }
+  html.is-card-resizing .card, html.is-card-resizing .screenshot-card { pointer-events: none; transition: none !important; translate: 0 0 !important; }
+  /* a chosen size is the same for every list: columns of that width, left aligned, and the room that is left stays empty */
+  html.rk-card-sized .grid { grid-template-columns: repeat(auto-fill, min(var(--rk-card-w), 100%)); justify-content: start; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--button_bg);
+    color: var(--text);
+    border: 1px solid var(--button_border);
+    border-radius: var(--border_radius);
+    height: 30px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    outline: none;
+    white-space: nowrap;
+    transition: background-color 60ms linear, border-color 60ms linear;
+    user-select: none;
+    flex: 1;
+  }
+  .btn:hover {
+    background-color: var(--button_bg_hover);
+    border-color: var(--button_border_hover);
+  }
+  .btn:active { background-color: var(--button_bg_down); }
+  /* :disabled blocks pointer events natively; .is-busy is used by the "uploading x% - cancel" button which must remain clickable so the user can cancel. buttons that should be fully locked also set the `disabled` attribute, so this split is safe. */
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+    pointer-events: none;
+  }
+  .actions .action-link-btn.is-blocked {
+    opacity: .55;
+    cursor: not-allowed;
+    pointer-events: auto;
+  }
+  .btn.is-busy {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .btn.is-flashing,
+  .btn.primary {
+    background-color: var(--primary);
+    border-color: var(--primary_light);
+    color: var(--on-accent);
+  }
+  .btn.primary:hover { background-color: var(--primary_light); }
+  /* in-card progress readout shown during compress / upload. its a plain div, not a button -- only the trailing X (.progress-cancel) is clickable, so the bar no longer swallows clicks or flips the whole control to a red Cancel the instant the pointer touches it. a real .progress-fill child holds the blue fill, kept out of pointer-events so the X stays hittable. no text -- the bar itself is the readout. */
+  .btn.is-progress {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    height: 38px;
+    padding: 0 30px 0 12px;
+    background-color: transparent;
+    border-color: transparent;
+    border-radius: 0 0 5px 5px;
+    cursor: default;
+  }
+  /* the div still matches .btn:hover/.btn:active -- pin the resting look so hovering the bar doesnt shift it. */
+  .btn.is-progress:hover,
+  .btn.is-progress:active {
+    background-color: transparent;
+    border-color: transparent;
+  }
+  .btn.is-progress {
+    animation: rk-progress-in 150ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+  @keyframes rk-progress-in {
+    from { opacity: 0; transform: translateY(3px) scale(.985); }
+    to   { opacity: 1; transform: none; }
+  }
+  .btn.is-progress .progress-track {
+    position: absolute;
+    left: 12px;
+    right: 34px;
+    top: 50%;
+    height: 6px;
+    transform: translateY(-50%);
+    border-radius: 3px;
+    background: var(--grey3);
+    overflow: hidden;
+  }
+  /* predictive shimmer while the worker is probing/spinning up before real percentages arrive */
+  .btn.is-progress.is-starting .progress-track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 42%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent 0%, var(--link_accent) 50%, transparent 100%);
+    opacity: .85;
+    animation: rk-progress-starting 1.15s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes rk-progress-starting {
+    from { transform: translateX(-110%); }
+    to   { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn.is-progress,
+    .btn.is-progress.is-starting .progress-track::after,
+    .snap-btn.is-busy,
+    .card.is-duplicating,
+    .card.is-deleting { animation: none; transition: none; }
+  }
+  /* predictive card feedback for delete and duplicate before the helper finishes disk I/O */
+  .card.is-deleting {
+    opacity: .38;
+    transform: scale(.975);
+    pointer-events: none;
+    transition: opacity 140ms ease-out, transform 140ms ease-out;
+  }
+  .card.is-duplicating {
+    animation: rk-card-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes rk-card-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .68; }
+  }
+  .btn.is-progress .progress-phase {
+    position: absolute;
+    inset: 0 34px 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    pointer-events: none;
+  }
+  .btn.is-progress .progress-phase:empty { display: none; }
+  .btn.is-progress.is-queued .progress-track { visibility: hidden; }
+  /* width is driven frame-by-frame from updateDisplayProgress -- no css width transition, it only fought the raf and added ~600ms of lag. */
+  .btn.is-progress .progress-fill {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 0;
+    background: var(--link_accent);
+    border-radius: inherit;
+    transition: background-color 60ms linear;
+    pointer-events: none;
+    z-index: 0;
+  }
+  /* finalizing: bytes are all sent; the bar holds at 99 while the quick transcode-trigger call finishes. a faint sheen keeps it from reading as stalled -- no text, no jump to 100. */
+  .btn.is-progress.is-finalizing .progress-fill {
+    background-image: linear-gradient(100deg, transparent 20%, rgba(var(--on-accent-rgb), .22) 50%, transparent 80%);
+    background-size: 220% 100%;
+    animation: progress-sheen 1s linear infinite;
+  }
+  @keyframes progress-sheen { from { background-position: 140% 0; } to { background-position: -60% 0; } }
+  /* streamable transcode readout -- same bar mechanism as upload but amber, full-width (no cancel X, a server-side transcode cannot be cancelled), and the link stays uncopyable until it finishes. */
+  .btn.is-progress.is-transcode { padding: 0 12px; }
+  .btn.is-progress.is-transcode .progress-track { right: 12px; }
+  .btn.is-progress.is-transcode .progress-fill { background: var(--amber); }
+  .btn.is-progress > .btn-icon,
+  .btn.is-progress > .btn-label {
+    display: none;
+  }
+  /* the cancel target keeps a comfortable hit area while only its close icon is visible. */
+  .btn.is-progress > .progress-cancel {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    /* above the resize corner (3) for the few pixels where the two boxes still touch */
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition: color 80ms ease-out;
+  }
+  .btn.is-progress > .progress-cancel:hover { background: transparent; color: var(--red); }
+  .btn.is-progress > .progress-cancel svg { width: 10px; height: 10px; fill: currentColor; }
+  /* "remove link" X on a failed upload -- same treatment as the upload bar cancel X, pushed to the right end of the action row. */
+  .actions .link-remove-btn {
+    position: relative;
+    z-index: 4;
+    flex: 0 0 auto;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text_muted);
+    cursor: pointer;
+    transition: color 80ms ease-out;
+  }
+  .actions .link-remove-btn:hover { background: transparent; color: var(--red); }
+  .actions .link-remove-btn svg { width: 10px; height: 10px; fill: currentColor; }
+</style>

@@ -15,6 +15,7 @@ use windows::core::PCWSTR;
 use crate::build_helper;
 use crate::build_setup;
 use crate::check_ffmpeg;
+use crate::check_ui;
 use crate::layout::{
     BuildLayout, assert_build_path, remove_work_dir, sha256_file_lower, to_wide_null,
 };
@@ -186,6 +187,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
     println!("[1/4] Syncing version...");
     sync_version::run(layout)?;
     sync_shared::run(layout)?;
+    check_ui::run(layout)?;
     update_games::run_for_build(layout);
 
     println!("[2/4] Building helper...");

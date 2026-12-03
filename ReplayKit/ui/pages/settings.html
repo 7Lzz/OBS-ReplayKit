@@ -6,617 +6,7 @@
 <meta name="color-scheme" content="dark" />
 <title>ReplayKit Settings</title>
   <link rel="icon" type="image/svg+xml" href="/obs-icon.svg?v=3" />
-<style>
-  :root {
-    --window:#1D1F26;
-    --side:#272A33;
-    --panel:#272A33;
-    --field:#3C404D;
-    --field2:#323540;
-    --field-dark:#1D1F26;
-    --line:#3C404D;
-    --line2:#5B6273;
-    --selected:#284CB8;
-    --selected2:#476BD7;
-    --text:#ffffff;
-    --muted:#969696;
-    --disabled:#969696;
-    --danger:#e33b57;
-    --danger-deep:#7f2232;
-    --success:#37D247;
-    --warning:#E2A33B;
-    --link:#5c78df;
-    --button:#3C404D;
-    --button-hover:#464B59;
-    --on-accent:#ffffff;
-    --on-accent-rgb:255, 255, 255;
-    --text-rgb:255, 255, 255;
-    --bg-rgb:29, 31, 38;
-    --accent-rgb:40, 76, 184;
-    --danger-rgb:227, 59, 87;
-    --hairline:rgba(var(--text-rgb),.08);
-    --overlay-soft:rgba(var(--text-rgb),.06);
-    --overlay-strong:rgba(var(--text-rgb),.14);
-    --shadow:rgba(0,0,0,.45);
-    --shadow-weak:rgba(0,0,0,.28);
-    --font:"Segoe UI",system-ui,sans-serif;
-    /* shared motion language -- kept in step with clips.html / controls_app.html. */
-    --ease_pop:cubic-bezier(.2, .7, .3, 1);
-    --ease_smooth:cubic-bezier(.16, 1, .3, 1);
-    --anim_press:130ms;
-    --anim_menu:200ms;
-    --hover_grow:1.03;
-    --press_shrink:.96;
-  }
-  * { box-sizing:border-box; }
-  html,body {
-    width:100%; height:100%; margin:0; overflow:hidden;
-    background:var(--window); color:var(--text); font:13px var(--font);
-    user-select:none; -webkit-user-select:none;
-  }
-  button,input { font:inherit; }
-  button { user-select:none; }
-  .shell {
-    width:100vw;
-    height:100vh;
-    display:grid;
-    grid-template-columns:190px 1fr;
-    grid-template-rows:1fr 58px;
-    gap:0;
-    background:var(--window);
-    padding:10px 8px 0 10px;
-    position:relative;
-  }
-  .sidebar {
-    grid-row:1 / span 2;
-    background:var(--side);
-    border-radius:4px;
-    padding:10px 6px;
-    margin:0 8px 50px 0;
-    display:flex;
-    flex-direction:column;
-  }
-  .sidebar-footer {
-    margin-top:auto;
-    padding:8px 8px 2px;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:6px;
-  }
-  /* each version says which program it is, split by the dot of the clip cards */
-  .sidebar-version {
-    display:flex;
-    align-items:center;
-    gap:5px;
-    min-width:0;
-    white-space:nowrap;
-    font-size:11px;
-    color:var(--muted);
-  }
-  .sidebar-version .dot {
-    flex:none;
-    width:3px;
-    height:3px;
-    border-radius:50%;
-    background:var(--muted);
-  }
-  .sidebar-github {
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    width:24px;
-    height:24px;
-    border-radius:4px;
-    color:var(--muted);
-    flex:0 0 auto;
-  }
-  .sidebar-github:hover { background:var(--button-hover); color:var(--text); }
-  .sidebar-github svg { display:block; width:15px; height:15px; fill:currentColor; }
-  .search-wrap {
-    padding:0 3px 8px;
-  }
-  .search-wrap .search-input {
-    height:30px;
-    background:var(--window);
-  }
-  .nav-btn {
-    width:100%;
-    height:34px;
-    border:1px solid transparent;
-    border-radius:4px;
-    background:transparent;
-    color:var(--text);
-    display:flex;
-    align-items:center;
-    gap:9px;
-    padding:0 10px;
-    cursor:pointer;
-    text-align:left;
-  }
-  .nav-btn:hover { background:var(--button-hover); }
-  .nav-btn.is-active {
-    background:var(--selected);
-    border-color:var(--selected2);
-    color:var(--on-accent);
-  }
-  .nav-btn svg { width:17px; height:17px; fill:currentColor; flex:0 0 auto; }
-  .main {
-    overflow:auto;
-    padding:0 10px 10px 0;
-  }
-  /* inside the obs window the resize grip sits over the last 18px of the right edge, so the track of this scrollbar stops above it; the page reaches the edge of the window there, and the 8px the shell keeps on the right is the whole gap, the same as the one between the tabs and the page */
-  html.rk-embedded .main { --sb-end:26px; padding-right:0; }
-  /* the buttons of the footer keep clear of the resize corner, which sits over the last 18px of the bottom right of the window */
-  html.rk-embedded .footer { padding-right:14px; }
-  .page { display:none; }
-  .page.is-active { display:block; }
-  body.is-searching .page { display:block; }
-  body.is-searching .page.search-hidden { display:none; }
-  .search-empty {
-    display:none;
-    color:var(--muted);
-    padding:12px 8px;
-  }
-  body.is-searching .search-empty.is-visible { display:block; }
-  .search-hidden-row { display:none !important; }
-  .nav-btn { transition:opacity 120ms linear; }
-  /* inside the obs window the list is drawn flat with section labels, and the obs settings draw the same list natively in the same column, so going from one to the other reads as one settings window. the classic popup keeps its own look */
-  .nav-group, .nav-switch, .nav-foot, .nav-rule { display:none; }
-  /* the column is the 214px list of the obs settings plus the 8px margin of the panel, so the panel keeps its size when going over to them */
-  html.rk-embedded .shell { grid-template-columns:222px 1fr; }
-  html.rk-embedded .sidebar { border-radius:8px; margin:0 8px 8px 0; padding-bottom:4px; overflow-y:auto; }
-  html.rk-embedded .nav-group { display:block; padding:16px 12px 6px; font-size:11px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); flex:0 0 auto; }
-  html.rk-embedded .nav-group.is-first { padding-top:6px; }
-  html.rk-embedded .nav-btn, html.rk-embedded .nav-switch { display:flex; width:100%; height:36px; margin-bottom:2px; border:0; border-radius:8px; background:transparent; color:rgba(var(--text-rgb),.86); align-items:center; gap:10px; padding:0 12px; cursor:pointer; text-align:left; font-size:14px; font-weight:500; flex:0 0 auto; }
-  html.rk-embedded .nav-btn:hover, html.rk-embedded .nav-switch:hover { background:rgba(var(--text-rgb),.07); }
-  html.rk-embedded .nav-btn.is-active { background:rgba(var(--text-rgb),.13); color:var(--text); font-weight:600; }
-  html.rk-embedded .nav-btn svg { display:block; width:17px; height:17px; fill:currentColor; flex:0 0 auto; opacity:.72; }
-  html.rk-embedded .nav-btn:hover svg, html.rk-embedded .nav-btn.is-active svg { opacity:1; }
-  html.rk-embedded .nav-btn span, html.rk-embedded .nav-switch span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  /* the version and the link sit on a rule at the bottom of the list, and under the rule is the way over to the obs settings, at the same place the way back sits on the obs side; the footer is what pushes itself and the foot down */
-  html.rk-embedded .nav-foot { display:block; flex:0 0 auto; }
-  html.rk-embedded .nav-rule { display:block; height:1px; margin:0 10px; background:rgba(var(--text-rgb),.10); flex:0 0 auto; }
-  html.rk-embedded .nav-foot .nav-group { height:22px; margin:5px 0 8px; padding:0 12px; line-height:22px; }
-  html.rk-embedded .nav-switch span { flex:1 1 auto; }
-  html.rk-embedded .nav-switch { padding-right:11px; }
-  html.rk-embedded .nav-logo { display:block; width:17px; height:17px; object-fit:contain; flex:0 0 auto; }
-  /* the chevron is stroked like the one on the way back of the obs settings: thin, round ends, pointing on */
-  html.rk-embedded .nav-chev { display:block; width:10px; height:12px; flex:0 0 auto; fill:none; stroke:rgba(var(--text-rgb),.62); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-  html.rk-embedded .sidebar-footer { padding:0 10px 6px; }
-  /* the shared hover nudge of a tab button is 1.5px sideways; here it is 1px, and the press shrinks less, so it reads as a hint rather than a slide */
-  html.rk-embedded .rk-hover-nav:hover { transform:translateX(1px); }
-  html.rk-embedded .rk-hover-nav:active { transform:translateX(1px) scale(.985); }
-  .box {
-    background:var(--panel);
-    border-radius:4px;
-    padding:0 0 11px;
-    margin:0 8px 10px 0;
-  }
-  .box-title {
-    height:30px;
-    display:flex;
-    align-items:center;
-    padding:0 8px;
-    font-weight:700;
-  }
-  .form-row {
-    display:grid;
-    grid-template-columns:180px minmax(260px,1fr);
-    align-items:center;
-    column-gap:8px;
-    min-height:42px;
-    padding:3px 8px;
-  }
-  /* the [hidden] attribute otherwise loses to .form-row's display:grid (same specificity, author sheet wins). */
-  .form-row[hidden] { display:none; }
-  .form-row.tight { min-height:30px; }
-  .box-title + #setupFileRow[hidden] + #setupFileStatusRow[hidden] + .form-row > .action-row { border-top:0; }
-  .label {
-    justify-self:end;
-    text-align:right;
-    color:var(--text);
-    line-height:1.25;
-  }
-  .field-wrap { min-width:0; display:flex; align-items:center; gap:6px; }
-  .field-wrap.obs-menu-buttons { flex-wrap:wrap; }
-  .field-wrap.is-stacked {
-    flex-direction:column;
-    align-items:stretch;
-  }
-  /* a stacked field-wrap (input + hint under it) grows the row -- pin the label to the input's row, not the cell's center, so it stays aligned when the hint appears. inputs are 32px tall. */
-  .form-row:has(> .field-wrap.is-stacked) { align-items:start; }
-  .form-row:has(> .field-wrap.is-stacked) > .label { line-height:32px; }
-  .hint { color:var(--muted); font-size:12px; margin-left:4px; }
-  #storageCompressionType .combo-option[data-value="smaller"],
-  #storageCompressionType.is-smaller .combo-label,
-  .storage-compression-warning { color:var(--danger); }
-  #storageCompressionType .combo-option[data-value="smaller"].is-selected { background:var(--danger); color:var(--on-accent); }
-  #compressionMode .combo-option[data-value="tiniest"],
-  #compressionMode[data-value="tiniest"] .combo-label { color:var(--danger); }
-  #compressionMode .combo-option[data-value="tiniest"].is-selected { background:var(--danger); color:var(--on-accent); }
-  .storage-compression-warning { line-height:1.5; }
-  .form-row.is-disabled .label,
-  .form-row.is-disabled .hint {
-    color:var(--disabled);
-  }
-  .text-input:disabled { color:var(--disabled); background:var(--field2); cursor:default; }
-  .form-row.is-disabled .check-row {
-    color:var(--disabled);
-    cursor:default;
-  }
-  .text-input,.spin-input,.hotkey-input {
-    width:100%;
-    height:32px;
-    border:1px solid var(--field-solid,var(--field));
-    border-radius:4px;
-    background:var(--field);
-    color:var(--text);
-    outline:none;
-  }
-  .game-rule-actions {
-    width:100%;
-    display:grid;
-    grid-template-columns:minmax(180px,1fr) 28px;
-    align-items:center;
-    gap:4px;
-  }
-  /* the auto game list is drawn like the recording audio list: one row per game with its icon, the name, what it was matched on, and a remove button that comes up on hover */
-  .game-rule-table {
-    width:100%;
-    min-height:30px;
-    border:1px solid var(--line);
-    border-radius:4px;
-    overflow:hidden;
-    background:rgba(var(--text-rgb),.035);
-  }
-  .game-rule-empty { padding:14px 14px; color:var(--muted); font-size:12px; line-height:1.5; }
-  .game-rule-row {
-    display:grid;
-    grid-template-columns:24px minmax(0,1fr) 28px;
-    align-items:center;
-    column-gap:12px;
-    min-height:50px;
-    padding:0 8px 0 14px;
-    transition:background 120ms linear;
-  }
-  .game-rule-row + .game-rule-row { border-top:1px solid var(--line); }
-  .game-rule-row:hover { background:rgba(var(--text-rgb),.06); }
-  .game-rule-ic { width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:var(--text); }
-  .game-rule-ic svg, .game-rule-ic img { width:22px; height:22px; object-fit:contain; }
-  .game-rule-text { min-width:0; }
-  .game-rule-main,
-  .game-rule-sub {
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-  }
-  .game-rule-main { font-weight:600; }
-  .game-rule-sub {
-    color:var(--muted);
-    font-size:12px;
-    margin-top:1px;
-  }
-  .form-row.is-disabled .game-rule-table {
-    border-color:var(--field2);
-    opacity:.6;
-  }
-  .projector-action-row {
-    width:100%;
-    max-width:380px;
-    display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:6px;
-  }
-  .projector-action-row .btn { width:100%; }
-  .account-line { min-height:20px; display:flex; align-items:center; color:var(--text); }
-  .account-line.is-off { color:var(--muted); }
-  .account-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .text-input { padding:0 9px; }
-  .volume-control {
-    width:100%;
-    display:grid;
-    grid-template-columns:72px minmax(180px,1fr);
-    align-items:center;
-    gap:8px;
-  }
-  .volume-value {
-    background:transparent;
-    border-color:var(--field-solid,var(--field));
-    text-align:center;
-    padding:0 8px;
-  }
-  .volume-slider-wrap {
-    position:relative;
-    height:32px;
-    min-width:0;
-  }
-  /* the look of the slider is the shared one of the slider partial */
-  .volume-slider { position:relative; z-index:1; width:100%; height:32px; }
-  /* recording audio in the audio tab: the mode of the list on a row of its own, then one row per source, and under the game audio section one row per program */
-  /* the list stands in the column of the fields, under the dropdown that decides what it shows: 8px of the row, the 180px label column and the 8px gap */
-  .ra-list { margin:6px 8px 0 196px; border:1px solid var(--line); border-radius:4px; overflow:hidden; background:rgba(var(--text-rgb),.035); }
-  .ra-row { display:grid; grid-template-columns:42px 26px minmax(110px,1fr) minmax(170px,300px) 46px; align-items:center; column-gap:12px; min-height:54px; padding:0 14px; --sw-w:34px; --sw-h:20px; }
-  .ra-row + .ra-row { border-top:1px solid var(--line); }
-  /* the whole row is the button, so it shows a pointer and a hover fill; the slider keeps its own cursor */
-  .ra-row { cursor:pointer; user-select:none; transition:background 120ms linear; }
-  .ra-row:hover, .ra-row.is-app:hover { background:rgba(var(--text-rgb),.06); }
-  .ra-row .volume-slider-wrap { cursor:default; }
-  .ra-row .check-row { min-height:0; width:auto; justify-content:center; }
-  .ra-row .check-row input[type=checkbox] { margin:0; }
-  .ra-row.is-section .ra-name { font-weight:700; }
-  .ra-row.is-app { min-height:46px; padding-left:36px; background:rgba(var(--text-rgb),.02); }
-  .ra-empty { padding:14px 14px 14px 36px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.5; }
-  .ra-ic { width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:var(--text); transition:opacity 120ms linear; }
-  .ra-ic svg, .ra-ic img { width:22px; height:22px; object-fit:contain; }
-  .ra-name { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:opacity 120ms linear; }
-  .ra-pct { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; transition:opacity 120ms linear; }
-  .ra-slider-note { color:var(--muted); font-size:12px; transition:opacity 120ms linear; }
-  .ra-row .volume-slider-wrap { transition:opacity 120ms linear; }
-  .ra-row.is-off .ra-ic, .ra-row.is-off .ra-name, .ra-row.is-off .ra-pct, .ra-row.is-off .ra-slider-note { opacity:.5; }
-  .ra-row.is-off .volume-slider-wrap { opacity:.4; }
-  /* the microphone volume is the slider of the recording audio list in this tab, so the row of the shared microphone controls is not drawn a second time; its control stays on the page and follows the list */
-  #page-audio .form-row:has(#micVolume) { display:none; }
-  .color-control {
-    width:100%;
-    display:grid;
-    grid-template-columns:42px minmax(120px, 180px);
-    align-items:center;
-    gap:8px;
-  }
-  .color-picker {
-    width:42px;
-    height:32px;
-    border:1px solid var(--field-solid,var(--field));
-    border-radius:4px;
-    background:var(--color, var(--field));
-    padding:3px;
-    cursor:pointer;
-    box-shadow:inset 0 0 0 3px var(--field-dark);
-  }
-  .color-picker:hover { border-color:var(--line2); }
-  .color-value {
-    width:100%;
-    text-transform:lowercase;
-  }
-  .spin {
-    position:relative;
-    width:100%;
-    max-width:none;
-  }
-  .spin-input {
-    padding:0 37px 0 9px;
-  }
-  .spin-buttons {
-    position:absolute;
-    right:0;
-    top:0;
-    width:28px;
-    height:32px;
-    border-left:1px solid var(--panel-solid,var(--panel));
-    display:grid;
-    grid-template-rows:1fr 1fr;
-    background:var(--field);
-  }
-  .spin-btn {
-    border:0;
-    background:transparent;
-    color:var(--text);
-    cursor:pointer;
-    line-height:1;
-    padding:0;
-  }
-  .spin-btn:hover { background:var(--button-hover); }
-  .spin-btn + .spin-btn { border-top:1px solid var(--panel-solid,var(--panel)); }
-  .spin-btn svg { width:9px; height:9px; fill:currentColor; }
-  /* the switch and the rows it sits in come from the shared _switch partial; the base of a row of text and a switch is here */
-  .check-row {
-    min-height:32px;
-    width:100%;
-    max-width:440px;
-    display:flex;
-    align-items:center;
-    gap:8px;
-    color:var(--text);
-  }
-  .form-row.is-disabled .check-row input { opacity:.45; cursor:default; }
-  .hotkey-grid {
-    border:1px solid var(--line);
-    border-radius:4px;
-    padding:12px 0;
-    margin-right:8px;
-    min-height:380px;
-  }
-  .hotkey-section {
-    font-weight:700;
-    padding:9px 8px 5px;
-  }
-  .hotkey-row {
-    display:grid;
-    grid-template-columns:280px minmax(240px,1fr) auto;
-    gap:6px;
-    align-items:center;
-    min-height:36px;
-    padding:0 8px;
-  }
-  .hotkey-row .label { justify-self:end; }
-  .hotkey-input {
-    display:flex;
-    align-items:center;
-    padding:0 9px;
-    overflow:hidden;
-    white-space:nowrap;
-  }
-  .hotkey-input:focus {
-    border-color:var(--selected2);
-    background:var(--field-dark);
-  }
-  .hotkey-input.is-empty { color:var(--muted); }
-  /* the keys of a bongo cat mode: a hotkey field each that takes the next key pressed, quieter while it keeps the key of the mode */
-  .bongo-keys { flex:1; display:grid; grid-template-columns:repeat(auto-fill, 66px); justify-content:end; gap:6px; min-width:0; }
-  .bongo-keys .hotkey-input { justify-content:center; cursor:pointer; }
-  .bongo-keys .hotkey-input.is-default { color:var(--muted); }
-  .bongo-keys .hotkey-input.is-listening { border-color:var(--selected2); background:var(--field-dark); color:var(--text); }
-  #bongoKeysRow > .label { align-self:start; }
-  /* the keys of the custom wasd keyboard where they sit on a keyboard; a picked key is filled with the accent the way a picked option is */
-  /* the keys row is a wide row: its label in the top left and the keyboard under it across the page, the reset beside the keyboard */
-  .page .box .form-row.ovk-row { grid-template-columns:minmax(0,1fr); }
-  .page .form-row.ovk-row > .field-wrap { align-items:flex-start; justify-content:space-between; }
-  .ovk-board { position:relative; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; }
-  .ovk-key { position:absolute; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:0; overflow:hidden; white-space:nowrap; border:1px solid var(--line2); border-radius:4px; background:var(--button); color:var(--text); font:inherit; cursor:pointer; transition:background-color 90ms linear, border-color 90ms linear, color 90ms linear; }
-  .ovk-key:hover { background:var(--button-hover); }
-  .ovk-key.is-on { background:var(--selected, var(--primary)); border-color:transparent; color:var(--on-accent); }
-  .ovk-key:focus-visible { outline:2px solid var(--selected2); outline-offset:1px; }
-  .hotkey-actions { display:flex; gap:3px; }
-  .hotkey-row[hidden] { display:none; }
-  /* as wide as the three buttons of the row above, so both fields line up */
-  .hotkey-extra-row .hotkey-actions { width:90px; }
-  .icon-btn {
-    width:28px;
-    height:28px;
-    border:1px solid var(--line2);
-    border-radius:4px;
-    background:var(--button);
-    color:var(--text);
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    cursor:pointer;
-    padding:0;
-  }
-  .icon-btn:hover { background:var(--button-hover); }
-  .icon-btn:disabled {
-    color:var(--disabled);
-    opacity:.65;
-    cursor:default;
-  }
-  .icon-btn svg { width:16px; height:16px; fill:currentColor; }
-  /* per-field "reset to default" button -- let the control give up room for it. dimmed while the value is already default. */
-  .field-wrap:has(> .field-reset) > .volume-control,
-  .field-wrap:has(> .field-reset) > .color-control { width:auto; flex:1; }
-  .field-reset { flex:none; }
-  .field-reset.is-default { opacity:.4; }
-  .field-reset.is-default:hover { opacity:1; }
-  /* "browse…" button next to a path text field -- opens a native file/folder picker */
-  .field-wrap:has(> .field-browse) > .text-input { width:auto; flex:1 1 0; min-width:0; }
-  .field-browse { flex:none; }
-  /* the floating colour picker lives in the shared _color-picker partial now */
-
-  .inline-status {
-    color:var(--muted);
-    font-size:12px;
-    line-height:1.35;
-    min-height:18px;
-  }
-  .inline-status.good { color:var(--success); }
-  .inline-status.bad { color:var(--danger); }
-  .update-label { display:flex; align-items:baseline; gap:12px; }
-  .update-label .inline-status { min-height:0; font-weight:400; overflow-wrap:anywhere; }
-  .release-link { color:var(--link); font-size:12px; text-decoration:none; }
-  .release-link:hover { text-decoration:underline; }
-  .release-link[hidden] { display:none; }
-  .footer {
-    grid-column:2;
-    display:flex;
-    justify-content:flex-end;
-    align-items:center;
-    gap:8px;
-    padding:9px 8px 13px 0;
-  }
-  .settings-history { display:flex; gap:4px; margin-right:auto; }
-  .settings-history .btn { display:grid; place-items:center; min-width:32px; width:32px; padding:0; }
-  .settings-history svg { width:17px; height:17px; fill:currentColor; }
-  .footer-note { min-width:0; color:var(--muted); font-size:12px; line-height:1.35; text-align:right; }
-  .footer-note.bad { color:var(--danger); }
-  .btn {
-    min-width:52px;
-    height:30px;
-    border:1px solid var(--field-solid,var(--field));
-    border-radius:4px;
-    background:var(--field);
-    color:var(--text);
-    padding:0 13px;
-    cursor:pointer;
-  }
-  .btn:hover { background:var(--button-hover); }
-  .btn.is-primary {
-    background:var(--selected);
-    border-color:var(--selected2);
-    color:var(--on-accent);
-  }
-  .btn.is-primary:hover { background:var(--selected2); }
-  .btn.is-danger {
-    background:var(--danger-deep);
-    border-color:var(--danger);
-    color:#fff;
-  }
-  .btn.is-danger:hover { background:var(--danger); }
-  .btn:disabled {
-    color:var(--muted);
-    opacity:1;
-    cursor:default;
-    background:var(--panel);
-    border-color:var(--field-solid,var(--field));
-  }
-  .modal-backdrop {
-    position:absolute;
-    inset:0;
-    display:none;
-    align-items:center;
-    justify-content:center;
-    padding:24px;
-    background:rgba(0,0,0,0.42);
-    z-index:20;
-  }
-  .modal-backdrop.is-visible { display:flex; }
-  .modal {
-    width:min(430px, calc(100vw - 48px));
-    background:var(--panel);
-    border:1px solid var(--line2);
-    border-radius:4px;
-    box-shadow:0 16px 42px var(--shadow);
-    overflow:hidden;
-  }
-  .modal-title {
-    min-height:34px;
-    display:flex;
-    align-items:center;
-    padding:0 10px;
-    font-weight:700;
-    border-bottom:1px solid var(--line);
-    background:var(--field-dark);
-  }
-  .modal-body {
-    padding:13px 12px 12px;
-  }
-  .modal-text {
-    line-height:1.45;
-    margin-bottom:12px;
-  }
-  .modal-actions {
-    display:flex;
-    justify-content:flex-end;
-    gap:8px;
-    padding:0 12px 12px;
-  }
-  @media (max-width:760px) {
-    .shell { grid-template-columns:154px 1fr; }
-    html.rk-embedded .shell { grid-template-columns:176px 1fr; }
-    .form-row { grid-template-columns:130px minmax(180px,1fr); }
-    .ra-list { margin-left:146px; }
-    .hotkey-row { grid-template-columns:180px minmax(180px,1fr) auto; }
-  }
-
-  .spin-btn { transition:background-color 90ms linear; }
-
-  /* modal + section-switch settle in rather than snapping. */
-  @keyframes rk-veil-in { from { opacity:0; } to { opacity:1; } }
-  @keyframes rk-modal-in { from { opacity:0; transform:translateY(10px) scale(.965); } to { opacity:1; transform:none; } }
-  @keyframes rk-page-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
-  .modal-backdrop.is-visible { animation:rk-veil-in 130ms ease both; }
-  .modal-backdrop.is-visible .modal { animation:rk-modal-in 190ms var(--ease_smooth) both; }
-  .page.is-active { animation:rk-page-in 190ms var(--ease_smooth) both; }
-</style>
+<!--#include settings-style-->
 <link rel="stylesheet" href="rk-theme.css" />
 <!--#include scrollbar-->
 <!--#include interaction-states-->
@@ -627,144 +17,7 @@
 <!--#include slider-->
 <!--#include window-state-->
 <!--#include skeleton-->
-<style id="settings-layout">
-  .shell { grid-template-columns:222px minmax(0,1fr); padding:10px 10px 0; }
-  .sidebar { min-height:0; overflow-y:auto; margin-bottom:10px; border-radius:8px; }
-  .nav-group { display:block; padding:16px 12px 6px; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
-  .nav-group.is-first { padding-top:8px; }
-  .nav-btn { flex-shrink:0; height:36px; margin-bottom:2px; border:0; border-radius:6px; }
-  .nav-btn.is-active { background:rgba(var(--text-rgb),.13); color:var(--text); }
-  .main, html.rk-embedded .main { min-width:0; padding:20px 24px 24px; }
-  .page, .search-empty { width:100%; max-width:900px; margin:0 auto; }
-  .page-header { display:flex; align-items:center; gap:10px; padding:0 0 14px; text-align:left; }
-  .page-header svg { display:block; flex:none; width:22px; height:22px; margin:0; fill:currentColor; color:var(--muted); }
-  .page-heading { margin:0; font-size:17px; font-weight:650; line-height:1.3; }
-  .page-subtitle { display:none; max-width:560px; margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
-  .box, .hotkey-grid { margin:0 0 16px; padding:4px 20px; border:0; border-radius:8px; background:var(--panel); }
-  .box-title { display:block; height:auto; padding:16px 0; border-bottom:1px solid var(--hairline); font-size:14px; line-height:1.4; }
-  .page .box .form-row {
-    grid-template-columns:minmax(0,1fr) minmax(200px,300px);
-    gap:12px 28px; min-height:66px; padding:16px 0;
-    border-top:1px solid var(--hairline); background-image:none;
-  }
-  .page .box-title + .form-row { border-top:0; }
-  .page .box-title + #setupFileRow[hidden] + #setupFileStatusRow[hidden] + .form-row { border-top:0; }
-  .page .form-row > .label { justify-self:stretch; text-align:left; line-height:1.4; font-weight:600; min-width:0; }
-  .setting-description { display:block; margin-top:5px; color:var(--muted); font-size:12px; line-height:1.55; font-weight:400; }
-  .setting-description:empty { display:none; }
-  .page .form-row > .field-wrap { width:100%; }
-  .page .form-row > .field-wrap:has(> .btn) { justify-content:flex-end; }
-  .page .form-row > .field-wrap.is-stacked { align-self:center; gap:6px; }
-  .page .form-row:has(> .field-wrap.is-stacked) > .label { line-height:1.4; }
-  .page .form-row.setting-wide { grid-template-columns:minmax(0,1fr); gap:10px; }
-  .page .form-row.setting-wide > :first-child:empty { display:none; }
-  .page .form-row.setting-wide > :is(.check-row, .action-row) {
-    grid-column:1; max-width:none; min-height:32px; padding:0; border:0;
-    gap:24px; font-weight:600;
-  }
-  .page .form-row.setting-wide > :is(.check-row, .action-row) > span { flex:1; }
-  .page .form-row.setting-wide > :is(.field-wrap, .inline-status) { grid-column:1; }
-  .page .form-row:not(:has(> .label)):has(.inline-status, .release-link):not(:has(.inline-status:not(:empty), .release-link:not([hidden]))) { display:none; }
-  .page .field-wrap > .text-input, .page .field-wrap > .spin { min-width:0; }
-  .page .hint { margin-left:0; line-height:1.5; }
-  .page .volume-control { grid-template-columns:60px minmax(0,1fr); min-width:0; }
-  /* a slider runs the full width of its row under the name; the value box and the reset button stay on the line of the name */
-  .page .box .form-row:has(> .field-wrap > .volume-control) { grid-template-columns:minmax(0,1fr) 64px auto; grid-template-areas:"label value reset" "slider slider slider"; gap:10px 8px; }
-  .page .form-row:has(> .field-wrap > .volume-control) > .label { grid-area:label; }
-  .page .form-row:has(> .field-wrap > .volume-control) > .field-wrap,
-  .page .form-row:has(> .field-wrap > .volume-control) .volume-control { display:contents; }
-  .page .form-row:has(> .field-wrap > .volume-control) .volume-value { grid-area:value; }
-  .page .form-row:has(> .field-wrap > .volume-control) .field-reset { grid-area:reset; }
-  .page .form-row:has(> .field-wrap > .volume-control) :is(.volume-slider-wrap, .sens-wrap) { grid-area:slider; }
-  .page .color-control { grid-template-columns:42px minmax(0,1fr); min-width:0; }
-  .page .ra-list { margin:0 0 16px; }
-  .page .ra-row { grid-template-columns:34px 24px minmax(80px,1fr) minmax(90px,200px) 40px; gap:10px; padding:0 12px; }
-  .page .ra-row.is-app { padding-left:24px; }
-  .page .hotkey-grid { min-height:0; padding-bottom:12px; }
-  .hotkey-section { padding:16px 0 12px; margin-bottom:4px; border-bottom:1px solid var(--hairline); font-size:14px; }
-  .hotkey-row { grid-template-columns:minmax(0,1fr) minmax(150px,280px) auto; gap:10px; min-height:64px; padding:12px 0; }
-  .hotkey-row .label { justify-self:stretch; text-align:left; line-height:1.4; font-weight:600; }
-  .hotkey-row.hotkey-extra-row { min-height:44px; padding-top:0; }
-  .page .theme-section-title { flex-wrap:wrap; }
-  .page .theme-section-title > span { flex:1; }
-  .page .theme-section-title .setting-description { margin-bottom:6px; }
-  .page .mic-test { flex-wrap:wrap; justify-content:flex-end; }
-  .page .mic-test .btn { order:1; }
-  .page .mic-meter { flex-basis:160px; }
-  .page .projector-action-row { max-width:none; }
-  .page .combo-option { min-height:30px; padding:6px 10px; line-height:1.4; }
-  .page .combo-option.is-selected { padding-right:30px; }
-  /* every blurb of the combo sits in the same grid cell and only the one shown is visible, so the note is as tall as the longest of them and the card keeps its height while the options are hovered */
-  .combo-note { display:grid; min-height:2.9em; }
-  .combo-note > .combo-note-text { grid-area:1 / 1; visibility:hidden; }
-  .combo-note > .combo-note-text.is-shown { visibility:visible; }
-  .combo-note:empty { display:block; }
-  .combo-note[hidden] { display:none; }
-  .search-summary { width:100%; max-width:900px; margin:0 auto 16px; color:var(--muted); font-size:12px; }
-  body.is-searching .page { margin-bottom:12px; }
-  .nav-btn:focus:not(:focus-visible) { outline:none; }
-  body.is-searching .nav-btn:not(.search-match) { opacity:.38; }
-  .account-status, .account-value { width:100%; text-align:right; font-weight:600; overflow-wrap:anywhere; }
-  .account-label { display:flex; align-items:center; gap:8px; }
-  .account-label svg { width:17px; height:17px; fill:currentColor; flex:none; }
-  /* the picture of the account circle in the title bar, drawn the way the account menu draws it: the circle leads the label like a profile header, and its buttons sit on one line in the field column */
-  .profile-label { display:flex; align-items:center; gap:14px; }
-  .profile-label > span { min-width:0; }
-  .page .profile-actions { flex-wrap:nowrap; margin-top:0; }
-  .profile-avatar { position:relative; flex:none; width:44px; height:44px; padding:0; border:0; border-radius:50%; overflow:hidden; background:rgba(var(--text-rgb), .08); box-shadow:inset 0 0 0 1px rgba(var(--text-rgb), .2); color:var(--text); font:inherit; font-size:18px; font-weight:700; cursor:pointer; }
-  .profile-avatar:disabled { cursor:default; }
-  .profile-avatar:focus-visible { outline:2px solid var(--selected2); outline-offset:2px; }
-  .profile-avatar > img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-  .profile-avatar > .profile-person { position:absolute; inset:0; width:100%; height:100%; fill:none; stroke:rgba(var(--text-rgb), .5); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-  .profile-edit { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0, 0, 0, .5); opacity:0; transition:opacity 120ms linear; }
-  .profile-edit svg { width:18px; height:18px; fill:var(--on-accent); }
-  .profile-avatar:hover:not(:disabled) .profile-edit, .profile-avatar:focus-visible .profile-edit { opacity:1; }
-  .profile-picture-error { margin-top:6px; color:var(--danger); font-size:12px; text-align:right; }
-  .page .account-actions { justify-content:flex-end; margin:0 0 0 auto; }
-  .upload-details-note { margin:0; padding:12px 0 16px; border-top:1px solid var(--hairline); color:var(--muted); font-size:12px; line-height:1.6; }
-  .account-actions:not(:has(button:not([hidden]))) { display:none; }
-  #uninstallConfirmModal .modal { width:min(500px,calc(100vw - 32px)); max-height:calc(100vh - 32px); display:flex; flex-direction:column; }
-  #uninstallConfirmModal .modal-body { min-height:0; overflow:auto; }
-  #uninstallConfirmOkBtn { min-width:88px; }
-  #uninstallConfirmOkBtn.is-armed { background:var(--danger); }
-  #uninstallConfirmModal .modal-title, #uninstallConfirmModal .modal-actions { flex-shrink:0; }
-  .uninstall-targets { padding:0; margin:0 0 14px; border:0; }
-  .uninstall-targets legend { padding:0 0 10px; font-weight:600; }
-  .uninstall-choice { display:flex; align-items:flex-start; gap:10px; padding:10px 0; cursor:pointer; }
-  .uninstall-choice input { margin:3px 0 0; accent-color:var(--selected); }
-  .uninstall-choice:has(input:disabled) { opacity:.5; cursor:default; }
-  #uninstallReplayOptions { border-top:1px solid var(--hairline); margin-bottom:14px; }
-  #uninstallReplayOptions .check-row { max-width:none; padding:12px 0; gap:16px; }
-  .footer, html.rk-embedded .footer { width:100%; max-width:948px; margin:0 auto; padding:9px 24px 13px; }
-  body.is-searching .page-header { padding:16px 0; text-align:left; }
-  body.is-searching .page-header svg, body.is-searching .page-subtitle { display:none; }
-  body.is-searching .page-heading { font-size:17px; }
-  @media (max-width:1100px) {
-    .main, html.rk-embedded .main { padding:12px 16px 20px; }
-    .box, .hotkey-grid { padding-left:16px; padding-right:16px; }
-    .page .box .form-row { grid-template-columns:minmax(0,1fr) minmax(170px,240px); gap:12px 20px; }
-  }
-  @media (max-width:900px) {
-    .shell { grid-template-columns:180px minmax(0,1fr); }
-    html.rk-embedded .shell { grid-template-columns:190px minmax(0,1fr); }
-    .page .box .form-row { grid-template-columns:minmax(0,1fr); gap:10px; }
-    .page .form-row > .field-wrap { grid-column:1; }
-    .page .form-row > .label { line-height:1.4; }
-    .hotkey-row { grid-template-columns:minmax(0,1fr) auto; gap:8px; }
-    .hotkey-row > .label { grid-column:1 / -1; }
-    .hotkey-extra-row > .label:empty { display:none; }
-    .page .ra-row { grid-template-columns:30px 22px minmax(0,1fr) 36px; gap:8px; padding:10px; }
-    .page .ra-row .volume-slider-wrap, .page .ra-slider-note { grid-column:3 / 5; grid-row:2; }
-    .page .ra-pct { grid-column:4; grid-row:1; }
-  }
-  @media (max-width:600px) {
-    .shell, html.rk-embedded .shell { grid-template-columns:146px minmax(0,1fr); }
-    .main, html.rk-embedded .main { padding-left:8px; padding-right:8px; }
-    .box, .hotkey-grid { padding-left:12px; padding-right:12px; }
-    .page-header { padding-left:0; padding-right:0; }
-    .page .form-row.setting-wide > :is(.check-row, .action-row) { gap:12px; }
-  }
-</style>
+<!--#include settings-layout-->
 </head>
 <body>
 <div class="shell">
@@ -958,999 +211,8 @@
       </div>
     </section>
 
-    <section class="page" id="page-screenshare">
-      <div class="box" id="shareAudioInstallBox" hidden>
-        <div class="box-title" data-i18n="settings.sharePreviewAudio"></div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.audioDriver"></span><span class="setting-description" data-i18n="settings.installTheAudioDriverNeededFor"></span></div>
-          <div class="field-wrap"><button class="btn" type="button" id="installShareAudioBtn" data-i18n="common.install"></button></div>
-        </div>
-        <div class="form-row"><div></div><div class="inline-status" id="shareAudioInstallStatus" role="status" aria-live="polite"></div></div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.discordScreenshare"></div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.captureSource"></div>
-          <div class="field-wrap"><div class="combo" id="screenshareCaptureMode" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div><button class="icon-btn field-reset" type="button" id="resetScreenshareCaptureMode" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button></div>
-        </div>
-        <div class="form-row" id="screenshareGameWindowRow">
-          <div class="label" data-i18n="settings.gameWindow"></div>
-          <div class="field-wrap"><div class="combo" id="screenshareGameWindow" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="screenshareGameOverridesRow">
-          <div class="label"><span data-i18n="settings.autoGameList"></span> <span class="control-note" id="screenshareAutoGameListNote"></span></div>
-          <div class="field-wrap is-stacked">
-            <div class="game-rule-actions">
-              <div class="combo" id="screenshareGameOverridePicker" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div>
-              <button class="icon-btn" type="button" id="addScreenshareGameOverride" title="Add game" data-i18n-title="settings.addGame">
-                <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
-              </button>
-            </div>
-            <div class="game-rule-table" id="screenshareGameOverrideList" aria-live="polite"></div>
-          </div>
-        </div>
-        <div class="form-row tight" id="screenshareAutoGameKeepFocusedRow">
-          <div></div>
-          <div class="check-row"><input aria-label="Keep Game Focus" id="screenshareAutoGameKeepFocused" type="checkbox" data-i18n-aria-label="settings.keepGameFocus"/><span><span data-i18n="settings.keepGameFocus"></span><span class="control-note" data-i18n="settings.whenThisIsOnAndA"></span></span></div>
-        </div>
-        <div class="form-row tight" id="screenshareAutoGameOutOfFocusRow">
-          <div></div>
-          <div class="check-row"><input id="screenshareAutoGameOutOfFocus" type="checkbox" data-i18n-aria-label="settings.showGameOutOfFocus"/><span><span data-i18n="settings.showGameOutOfFocus"></span><span class="control-note" data-i18n="settings.autoGameListOutOfFocusNote"></span></span></div>
-        </div>
-        <div class="form-row" id="screenshareSwitchDelayRow">
-          <div class="label"><span data-i18n="settings.switchSpeed"></span> <span class="control-note" data-i18n="settings.howManySecondsReplaykitWaitsAfter"></span></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="screenshareSwitchDelayValue" type="text" inputmode="decimal" autocomplete="off" aria-label="Capture switch delay in seconds" data-i18n-aria-label="settings.captureSwitchDelayInSeconds">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="screenshareSwitchDelay" type="range" data-limit="screenshareSwitchDelaySeconds" step="0.05" aria-label="Capture switch delay slider" data-i18n-aria-label="settings.captureSwitchDelaySlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetScreenshareSwitchDelay" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.projectorTools"></div>
-          <div class="field-wrap">
-            <div class="projector-action-row">
-              <button class="btn" type="button" id="settingsProjectorInspectBtn" data-i18n="settings.showProjector"></button>
-              <button class="btn" type="button" id="settingsProjectorReparkBtn" data-i18n="settings.repark"></button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="box" id="shareCoverBox">
-        <div class="box-title" data-i18n="settings.whileObsIsAway"></div>
-        <div class="form-row is-stacked-row" style="grid-template-columns:180px 1fr; align-items:start">
-          <div class="label"><span data-i18n="settings.shareCardPreview"></span><span class="setting-description" data-i18n="settings.shareCardPreviewNote"></span></div>
-          <div class="field-wrap" style="flex-direction:column; align-items:stretch"><!--#include share-motion--><!--#include share-card-editor--></div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.shareCardBackground"></div>
-          <div class="field-wrap"><div class="combo" id="shareCoverBackground" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="shareCoverMediaRow">
-          <div class="label"><span data-i18n="settings.shareCardMedia"></span><span class="setting-description" id="shareCoverMediaNote"></span></div>
-          <div class="field-wrap"><div class="projector-action-row"><button class="btn" type="button" id="shareCoverMediaPick" data-i18n="settings.chooseImageOrVideo"></button><button class="btn" type="button" id="shareCoverMediaRemove" data-i18n="common.remove"></button></div></div>
-        </div>
-        <div class="form-row tight" id="shareCoverVideoSoundRow">
-          <div></div>
-          <div class="check-row"><input aria-label="Play the sound of the video" id="shareCoverVideoSound" type="checkbox" data-i18n-aria-label="settings.playTheSoundOfTheVideo"/><span><span data-i18n="settings.playTheSoundOfTheVideo"></span></span></div>
-        </div>
-        <div class="form-row" id="shareCoverFitRow">
-          <div class="label"><span id="shareCoverImageFitLabel" data-i18n="settings.shareCardImageFit"></span><span id="shareCoverVideoFitLabel" data-i18n="settings.shareCardVideoFit" hidden></span></div>
-          <div class="field-wrap"><div class="combo" id="shareCoverFit" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.shareCardText"></div>
-          <div class="field-wrap"><input class="text-input" id="shareCoverText" type="text" maxlength="80" autocomplete="off" aria-label="Card text" data-i18n-aria-label="settings.shareCardText"></div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.textColor"></div>
-          <div class="field-wrap">
-            <div class="color-control">
-              <button class="color-picker" id="shareCoverTextColor" type="button" data-i18n-aria-label="common.textColor"></button>
-              <input class="text-input color-value" id="shareCoverTextColorValue" type="text" maxlength="9" spellcheck="false" autocomplete="off" data-i18n-aria-label="settings.shareCardTextColorHex">
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetShareCoverTextColor" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row" id="shareCoverBoxColorRow">
-          <div class="label" data-i18n="common.textBackgroundColor"></div>
-          <div class="field-wrap">
-            <div class="color-control">
-              <button class="color-picker" id="shareCoverBoxColor" type="button" data-i18n-aria-label="common.textBackgroundColor"></button>
-              <input class="text-input color-value" id="shareCoverBoxColorValue" type="text" maxlength="9" spellcheck="false" autocomplete="off" data-i18n-aria-label="settings.shareCardTextBackgroundHex">
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetShareCoverBoxColor" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row" id="shareCoverSoundRow">
-          <div class="label"><span data-i18n="settings.shareCardSound"></span><span class="setting-description" data-i18n="settings.shareCardSoundNote"></span></div>
-          <div class="field-wrap"><div class="combo" id="shareCoverSound" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="shareCoverSoundFileRow">
-          <div class="label" data-i18n="settings.shareCardSoundFile"></div>
-          <div class="field-wrap"><div class="projector-action-row"><button class="btn" type="button" id="shareCoverSoundPick" data-i18n="settings.chooseSound"></button><button class="btn" type="button" id="shareCoverSoundRemove" data-i18n="common.remove"></button></div></div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.keepTheCardAfterObsCloses"></span><span class="setting-description" data-i18n="settings.keepTheCardNote"></span></div>
-          <div class="field-wrap"><div class="combo" id="shareWindowKeep" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row">
-          <div class="label update-label"><span data-i18n="settings.tryTheCard"></span><span class="inline-status" id="shareCoverStatus" role="status" aria-live="polite"></span></div>
-          <div class="field-wrap"><button class="btn" type="button" id="shareCoverShowBtn" data-i18n="settings.showTheCardNow"></button></div>
-        </div>
-      </div>    </section>
-
-    <section class="page" id="page-audio">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.recordingAudio"></div>
-        <div class="form-row" data-search="recording audio audio processes all pc audio all apps specific apps programs game audio pc audio desktop audio microphone mute">
-          <div class="label"><span data-i18n="settings.audioProcesses"></span><span class="control-note" id="raInfo"></span></div>
-          <div class="field-wrap"><div class="combo" id="recordingAudioMode" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="ra-list" id="raList"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Save separate audio tracks" id="recordingSeparateAudioTracks" type="checkbox" data-i18n-aria-label="settings.saveSeparateAudioTracks"/>
-<span><span data-i18n="settings.saveSeparateAudioTracks"></span><span class="control-note" data-i18n="settings.savesPcAudioDiscordAndYour"></span></span>
-
-</div>
-        </div>
-        <!-- the two mutes of the list: the switches in the rows are the other way round of these, and these are the ones that act on obs -->
-        <input type="checkbox" id="liveMuteMic" disabled hidden>
-        <input type="checkbox" id="liveMuteDesktop" disabled hidden>
-        <!-- the pc audio volume is the slider of the PC Audio row and of the Game Audio section; this row only carries the control the page reads and writes -->
-        <div class="form-row" hidden>
-          <div class="label" data-i18n="settings.pcAudio"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="desktopAudioVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="PC audio volume" data-i18n-aria-label="settings.pcAudioVolume">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="desktopAudioVolume" type="range" data-limit="desktopAudioVolume" step="1" aria-label="PC audio volume slider" data-i18n-aria-label="settings.pcAudioVolumeSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetDesktopAudioVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-      <!-- the recording audio list uses these controls for the discord volume and mute state -->
-      <div class="box" hidden>
-        <div class="box-title" data-i18n="settings.discord"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Mute Discord audio" disabled="" id="liveMuteDiscord" type="checkbox" data-i18n-aria-label="settings.muteDiscordAudio"/>
-<span><span data-i18n="settings.muteDiscordAudio"></span><span class="control-note" data-i18n="settings.mutesOrUnmutesThisSoundInObs"></span></span>
-
-</div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.discordAudio"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="discordAudioVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Discord audio volume" data-i18n-aria-label="settings.discordAudioVolume">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="discordAudioVolume" type="range" data-limit="discordAudioVolume" step="1" aria-label="Discord audio volume slider" data-i18n-aria-label="settings.discordAudioVolumeSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetDiscordAudioVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="common.microphone"></div>
-        <!--#include mic-controls-->
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.sounds"></div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.clippingSound"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="clipSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Clipping sound volume" data-i18n-aria-label="settings.clippingSoundVolume">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="clipSoundVolume" type="range" data-limit="clipSoundVolume" step="1" aria-label="Clipping sound volume slider" data-i18n-aria-label="settings.clippingSoundVolumeSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetClipSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.recordingSound"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="recordingSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Recording sound volume" data-i18n-aria-label="settings.recordingSoundVolume">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="recordingSoundVolume" type="range" data-limit="recordingSoundVolume" step="1" aria-label="Recording sound volume slider" data-i18n-aria-label="settings.recordingSoundVolumeSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetRecordingSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.beRightBackSound"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="shareCoverSoundVolumeValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Be Right Back sound volume" data-i18n-aria-label="settings.beRightBackSoundVolume">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="shareCoverSoundVolume" type="range" data-limit="share_cover_sound_volume" step="1" aria-label="Be Right Back sound volume slider" data-i18n-aria-label="settings.beRightBackSoundVolumeSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetShareCoverSoundVolume" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-hotkeys">
-      <div class="hotkey-grid">
-        <div class="hotkey-section" data-i18n="common.clipping"></div>
-        <div class="hotkey-row" data-hotkey-name="Save Clip">
-          <div class="label" data-i18n="common.saveClip"></div>
-          <div class="hotkey-input" id="clipKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.saveClipHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" id="resetHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="clearHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="addHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
-              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Save Clip" data-extra-of="clipKeybind" hidden>
-          <div class="label"></div>
-          <div class="hotkey-input" id="clipKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraSaveClipHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" data-remove-extra="clipKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-section" data-i18n="common.recording"></div>
-        <div class="hotkey-row" data-hotkey-name="Start / Stop Recording">
-          <div class="label" data-i18n="common.startStopRecording"></div>
-          <div class="hotkey-input" id="recordingKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.recordingHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" id="resetRecordingHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="clearRecordingHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="addRecordingHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
-              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Start / Stop Recording" data-extra-of="recordingKeybind" hidden>
-          <div class="label"></div>
-          <div class="hotkey-input" id="recordingKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraRecordingHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" data-remove-extra="recordingKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-section" data-i18n="common.clips"></div>
-        <div class="hotkey-row" data-hotkey-name="Open Clips">
-          <div class="label" data-i18n="common.openClips"></div>
-          <div class="hotkey-input" id="openClipsKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.openClipsHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" id="resetOpenClipsHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="clearOpenClipsHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="addOpenClipsHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
-              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Open Clips" data-extra-of="openClipsKeybind" hidden>
-          <div class="label"></div>
-          <div class="hotkey-input" id="openClipsKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraOpenClipsHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" data-remove-extra="openClipsKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-section" data-i18n="common.screenshots"></div>
-        <div class="hotkey-row" data-hotkey-name="Take Screenshot">
-          <div class="label" data-i18n="settings.takeScreenshot"></div>
-          <div class="hotkey-input" id="screenshotKeybind" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.screenshotHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" id="resetScreenshotHotkey" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="clearScreenshotHotkey" title="Clear hotkey" data-i18n-title="common.clearHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-            <button class="icon-btn" type="button" id="addScreenshotHotkey" title="Add another hotkey" data-i18n-title="settings.addAnotherHotkey">
-              <svg data-i="action/plus" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="hotkey-row hotkey-extra-row" data-hotkey-name="Take Screenshot" data-extra-of="screenshotKeybind" hidden>
-          <div class="label"></div>
-          <div class="hotkey-input" id="screenshotKeybindExtra" translate="no" tabindex="0" role="textbox" data-i18n-aria-label="settings.extraScreenshotHotkey"></div>
-          <div class="hotkey-actions">
-            <button class="icon-btn" type="button" data-remove-extra="screenshotKeybind" title="Remove this hotkey" data-i18n-title="settings.removeThisHotkey">
-              <svg data-i="action/backspace" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-overlay">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.inputOverlay"></div>
-        <div class="form-row is-stacked-row" style="grid-template-columns:180px 1fr; align-items:start">
-          <div class="label" style="line-height:32px" data-i18n="common.preview"></div>
-          <div class="field-wrap" style="flex-direction:column; align-items:stretch"><!--#include live2d-bongo--><!--#include overlay-preview--></div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="overlayFlipH" aria-label="Flip horizontally" data-i18n-aria-label="settings.flipHorizontally">
-            <span data-i18n="settings.flipHorizontally"></span>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.overlay"></div>
-          <div class="field-wrap"><div class="combo" id="overlayStyle" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="bongoModeRow" hidden>
-          <div class="label" data-i18n="settings.bongoCatMode"></div>
-          <div class="field-wrap"><div class="combo" id="bongoMode" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row bongo-row" id="bongoKeysRow" hidden>
-          <div class="label"><span data-i18n="settings.keys"></span> <span class="control-note" data-i18n="settings.clickAKeyThenPressThe"></span></div>
-          <div class="field-wrap">
-            <div class="bongo-keys" id="bongoKeys"></div>
-            <button class="icon-btn field-reset" type="button" id="resetBongoKeys" title="Reset to default" data-i18n-title="common.resetToDefault"><svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg></button>
-          </div>
-        </div>
-        <div class="form-row bongo-row" hidden>
-          <div class="label"><span data-i18n="common.speed"></span> <span class="control-note" data-i18n="settings.howFastTheCatBreathesBlinks"></span></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="bongoSpeedValue" type="text" inputmode="decimal" autocomplete="off" aria-label="Bongo Cat speed" data-i18n-aria-label="settings.bongoCatSpeed">
-              <div class="volume-slider-wrap"><input class="volume-slider rk-range" id="bongoSpeed" type="range" data-limit="bongoSpeed" step="0.1" aria-label="Bongo Cat speed slider" data-i18n-aria-label="settings.bongoCatSpeedSlider"></div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetBongoSpeed" title="Reset to default" data-i18n-title="common.resetToDefault"><svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg></button>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoLive2d" aria-label="Animated cat" data-i18n-aria-label="settings.animatedCat">
-            <span><span data-i18n="settings.animatedCat"></span><span class="control-note" data-i18n="settings.theLive2dCatWhosePawFollows"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoTrack" aria-label="Head follows the mouse" data-i18n-aria-label="settings.headFollowsTheMouse">
-            <span><span data-i18n="settings.headFollowsTheMouse"></span><span class="control-note" data-i18n="settings.theCatTurnsItsHeadToward"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoBreath" aria-label="Breathing" data-i18n-aria-label="settings.breathing">
-            <span><span data-i18n="settings.breathing"></span><span class="control-note" data-i18n="settings.theCatBreathesWhileItWaits"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoBlink" aria-label="Blinking" data-i18n-aria-label="settings.blinking">
-            <span><span data-i18n="settings.blinking"></span><span class="control-note" data-i18n="settings.theCatBlinksNowAndThen"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoFaces" aria-label="Faces on F1 to F4" data-i18n-aria-label="settings.facesOnF1ToF4">
-            <span><span data-i18n="settings.facesOnF1ToF4"></span><span class="control-note" data-i18n="settings.f1ToF4GiveTheCat"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight bongo-row" hidden>
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="bongoRelativeMouse" aria-label="Raw mouse movement" data-i18n-aria-label="settings.rawMouseMovement">
-            <span><span data-i18n="settings.rawMouseMovement"></span><span class="control-note" data-i18n="settings.followsHowTheMouseItselfMoves"></span></span>
-          </div>
-        </div>
-        <div class="form-row" id="inputOverlayMouseRow" hidden>
-          <div class="label" data-i18n="settings.mouse"></div>
-          <div class="field-wrap"><div class="combo" id="inputOverlayMouse" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="inputOverlayKeyboardRow" hidden>
-          <div class="label" data-i18n="settings.keyboard"></div>
-          <div class="field-wrap"><div class="combo" id="inputOverlayKeyboard" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row setting-wide ovk-row" id="inputOverlayKeysRow" hidden>
-          <div class="label"><span data-i18n="settings.keys"></span> <span class="control-note" data-i18n="settings.pickTheKeysToShowThey"></span></div>
-          <div class="field-wrap">
-            <div class="ovk-board" id="inputOverlayKeys" role="group" aria-label="Keys of the custom keyboard" data-i18n-aria-label="settings.keysOfTheCustomKeyboard"></div>
-            <button class="icon-btn field-reset" type="button" id="resetInputOverlayKeys" title="Reset to default" data-i18n-title="common.resetToDefault"><svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg></button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.opacity"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="overlayOpacityValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Overlay opacity" data-i18n-aria-label="settings.overlayOpacity">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="overlayOpacity" type="range" data-limit="overlayOpacity" step="1" aria-label="Overlay opacity slider" data-i18n-aria-label="settings.overlayOpacitySlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetOverlayOpacity" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.hueShift"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="overlayHueShiftValue" type="text" inputmode="numeric" autocomplete="off" aria-label="Overlay hue shift" data-i18n-aria-label="settings.overlayHueShift">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="overlayHueShift" type="range" data-limit="overlayHueShift" step="1" aria-label="Overlay hue shift slider" data-i18n-aria-label="settings.overlayHueShiftSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetOverlayHueShift" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.colorMultiply"></span><span class="control-note" data-i18n="settings.darkensAndTintsTheOverlayWhite"></span></div>
-          <div class="field-wrap">
-            <div class="color-control">
-              <button class="color-picker" id="overlayColorMultiply" type="button" aria-label="Overlay color multiply" data-i18n-aria-label="settings.overlayColorMultiply"></button>
-              <input class="text-input color-value" id="overlayColorMultiplyValue" type="text" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Overlay color multiply hex" data-i18n-aria-label="settings.overlayColorMultiplyHex">
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetOverlayColorMultiply" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.colorAdd"></span><span class="control-note" data-i18n="settings.brightensAndTintsTheOverlayBlack"></span></div>
-          <div class="field-wrap">
-            <div class="color-control">
-              <button class="color-picker" id="overlayColorAdd" type="button" aria-label="Overlay color add" data-i18n-aria-label="settings.overlayColorAdd"></button>
-              <input class="text-input color-value" id="overlayColorAddValue" type="text" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Overlay color add hex" data-i18n-aria-label="settings.overlayColorAddHex">
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetOverlayColorAdd" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.captureEffects"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="motionBlurEnabled" aria-label="Enable motion blur on capture sources" data-i18n-aria-label="settings.enableMotionBlurOnCaptureSources">
-            <span data-i18n="settings.enableMotionBlurOnCaptureSources"></span>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.strength"></div>
-          <div class="field-wrap">
-            <div class="volume-control">
-              <input class="text-input volume-value" id="motionBlurStrengthValue" type="text" inputmode="decimal" autocomplete="off" aria-label="Motion blur strength" data-i18n-aria-label="settings.motionBlurStrength">
-              <div class="volume-slider-wrap">
-                <input class="volume-slider rk-range" id="motionBlurStrength" type="range" data-limit="motionBlurStrength" step="0.001" aria-label="Motion blur strength slider" data-i18n-aria-label="settings.motionBlurStrengthSlider">
-              </div>
-            </div>
-            <button class="icon-btn field-reset" type="button" id="resetMotionBlurStrength" title="Reset to default" data-i18n-title="common.resetToDefault">
-              <svg data-i="action/reset" viewBox="0 0 16 16" aria-hidden="true"></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-editor">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.trimming"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Use the graphics card to encode edits" id="trimGpuEncode" type="checkbox" data-i18n-aria-label="settings.useTheGraphicsCardToEncode"/>
-<span><span data-i18n="settings.useTheGraphicsCardToEncode"></span><span class="control-note" data-i18n="settings.usesYourGraphicsCardToSave"></span></span>
-
-</div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.playback"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Start playing when the editor opens" id="editorAutoplay" type="checkbox" data-i18n-aria-label="settings.startPlayingWhenTheEditorOpens"/>
-<span><span data-i18n="settings.startPlayingWhenTheEditorOpens"></span><span class="control-note" data-i18n="settings.playsTheClipAsSoonAs"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Loop the selected part" id="editorLoopPreview" type="checkbox" data-i18n-aria-label="settings.loopTheSelectedPart"/>
-<span><span data-i18n="settings.loopTheSelectedPart"></span><span class="control-note" data-i18n="settings.playsThePartBetweenTheTwo"></span></span>
-
-</div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.arrowKeySkip"></span> <span class="control-note" data-i18n="settings.howFarTheLeftAndRight"></span></div>
-          <div class="field-wrap"><div class="combo" id="editorSeekStep" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.rendering"></div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.antiAliasing"></div>
-          <div class="field-wrap is-stacked"><div class="combo" id="clipAntialiasing" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div>
-            <div class="hint" id="clipAntialiasingHint" hidden data-i18n="settings.needsGraphicsAccelerationInTheObs"></div>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.gifExport"></div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="common.frameRate"></span> <span class="control-note" data-i18n="settings.howSmoothExportedGifsPlayHigher"></span></div>
-          <div class="field-wrap"><div class="combo" id="gifFrameDelay" tabindex="0" role="combobox" aria-expanded="false" aria-label="GIF frame rate" data-i18n-aria-label="settings.gifFrameRate"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="common.preview"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Zoom the video with the mouse wheel" id="editorWheelZoom" type="checkbox" data-i18n-aria-label="settings.zoomTheVideoWithTheMouse"/>
-<span><span data-i18n="settings.zoomTheVideoWithTheMouse"></span><span class="control-note" data-i18n="settings.letsYouZoomIntoTheVideo"></span></span>
-
-</div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="settings.zoomedInVideo"></div>
-          <div class="field-wrap"><div class="combo" id="editorZoomScaling" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-storage">
-      <div class="box">
-        <div class="box-title" data-i18n="common.storage"></div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.compressionType"></span><span class="setting-description" data-i18n="settings.usedByCompressClipsInFree"></span></div>
-          <div class="field-wrap is-stacked">
-            <div class="combo" id="storageCompressionType" tabindex="0" role="combobox" aria-expanded="false" aria-label="Storage compression type" aria-describedby="storageCompressionWarning" data-i18n-aria-label="settings.storageCompressionType"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div>
-            <div class="hint storage-compression-warning" id="storageCompressionWarning" role="note" hidden><strong data-i18n="settings.muchSlower"></strong> <span data-i18n="settings.smallerCanTakeMuchLongerWith"></span></div>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="compressSkipFavorites" aria-label="Leave favorites out of Compress Clips" data-i18n-aria-label="settings.leaveFavoritesOutOfCompressClips">
-            <span data-i18n="settings.leaveFavoritesOutOfCompressClips"></span>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.storageLimit"></div>
-          <div class="field-wrap"><div class="combo" id="storageLimit" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" id="storageLimitCustomRow" hidden>
-          <div class="label" data-i18n="settings.customLimit"></div>
-          <div class="field-wrap is-stacked">
-            <input class="text-input" id="storageLimitGb" type="number" min="1" step="1" inputmode="numeric" autocomplete="off">
-            <div class="hint" data-i18n="settings.sizeInGb"></div>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="common.deletedHistory"></span><span class="setting-description" data-i18n="settings.howLongDeletedClipsAndScreenshots"></span></div>
-          <div class="field-wrap"><div class="combo" id="deletedHistoryDays" tabindex="0" role="combobox" aria-expanded="false" aria-label="Deleted history" data-i18n-aria-label="common.deletedHistory"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row">
-          <div class="label" data-i18n="common.freeUpSpace"></div>
-          <div class="field-wrap">
-            <button class="btn" type="button" id="openStorageCard" data-i18n="settings.openFreeUpSpace"></button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-notifications">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.popups"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="clipNotificationEnabled" aria-label="Show clip saved popup" data-i18n-aria-label="settings.showClipSavedPopup">
-            <span data-i18n="settings.showClipSavedPopup"></span>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="recordingNotificationEnabled" aria-label="Show recording started/stopped popup" data-i18n-aria-label="settings.showRecordingStartedStoppedPopup">
-            <span data-i18n="settings.showRecordingStartedStoppedPopup"></span>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Hide popups from screenshots and screen recordings" id="hideNotificationsFromCapture" type="checkbox" data-i18n-aria-label="settings.hidePopupsFromScreenshotsAndScreen"/>
-<span><span data-i18n="settings.hidePopupsFromScreenshotsAndScreen"></span><span class="control-note" data-i18n="settings.keepsReplaykitSPopUpMessages"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Show a notification when a link is ready" id="linkNotificationEnabled" type="checkbox" data-i18n-aria-label="settings.showANotificationWhenALink"/>
-<span><span data-i18n="settings.showANotificationWhenALink"></span><span class="control-note" data-i18n="settings.showsAWindowsNotificationWhenA"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input aria-label="Automatically copy link" id="autoCopyLink" type="checkbox" data-i18n-aria-label="settings.automaticallyCopyLink"/>
-            <span><span data-i18n="settings.automaticallyCopyLink"></span><span class="control-note" data-i18n="settings.copiesTheStreamableLinkWhenYour"></span></span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-privacy">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.privacyVisibility"></div>
-        <div class="form-row tight" id="discordRichPresenceRow" data-search="discord rich presence activity status profile privacy">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="discordRichPresence" data-i18n-aria-label="settings.discordRichPresence">
-            <span><span data-i18n="settings.discordRichPresence"></span><span class="control-note" data-i18n="settings.discordRichPresenceNote"></span></span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-windows">
-      <div class="box">
-        <div class="box-title" data-i18n="settings.startup"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Automatic startup" id="obsStartupEnabled" type="checkbox" data-i18n-aria-label="settings.automaticStartup"/>
-<span><span data-i18n="settings.automaticStartup"></span><span class="control-note" data-i18n="settings.opensObsAndReplaykitWhenYou"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Start minimized" id="startMinimized" type="checkbox" data-i18n-aria-label="settings.startMinimized"/>
-<span><span data-i18n="settings.startMinimized"></span><span class="control-note" data-i18n="settings.obsStartsInTheSystemTray"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Always run as administrator" id="runObsAsAdmin" type="checkbox" data-i18n-aria-label="settings.alwaysRunAsAdministrator"/>
-<span><span data-i18n="settings.alwaysRunAsAdministrator"></span><span class="control-note" data-i18n="settings.opensObsWithAdministratorRightsThe"></span></span>
-
-</div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.whileObsRuns"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Disable sleeping" id="disableSleeping" type="checkbox" data-i18n-aria-label="settings.disableSleeping"/>
-<span><span data-i18n="settings.disableSleeping"></span><span class="control-note" data-i18n="settings.keepsYourScreenAndPcAwake"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Quit on close" id="quitOnClose" type="checkbox" data-i18n-aria-label="settings.quitOnClose"/>
-<span><span data-i18n="settings.quitOnClose"></span><span class="control-note" data-i18n="settings.chooseWhatTheCloseButtonDoes"></span></span>
-
-</div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Always on top" id="alwaysOnTop" type="checkbox" data-i18n-aria-label="settings.alwaysOnTop"/>
-<span><span data-i18n="settings.alwaysOnTop"></span><span class="control-note" data-i18n="settings.keepsTheObsWindowAboveOther"></span></span>
-
-</div>
-        </div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="settings.freeMemoryWhenHidden"></span><span class="setting-description" data-i18n="settings.howLongTheObsWindowStays"></span></div>
-          <div class="field-wrap"><div class="combo" id="browserSleepSeconds" tabindex="0" role="combobox" aria-expanded="false" aria-label="Free memory when hidden" data-i18n-aria-label="settings.freeMemoryWhenHidden"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="pinObsTrayIcon" aria-label="Keep the OBS tray icon pinned next to the clock" data-i18n-aria-label="settings.keepTheObsTrayIconPinned">
-            <span data-i18n="settings.keepTheObsTrayIconPinned"></span>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="disableObsCloseWarning" aria-label="Do not warn when closing OBS with active outputs" data-i18n-aria-label="settings.doNotWarnWhenClosingObs">
-            <span data-i18n="settings.doNotWarnWhenClosingObs"></span>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="disableObsCrashPopup" aria-label="Disable the OBS &quot;crash detected / safe mode&quot; popup after an unclean shutdown" data-i18n-aria-label="settings.disableTheObsCrashDetectedSafe">
-            <span data-i18n="settings.disableTheObsCrashDetectedSafe"></span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-account">
-      <div class="box">
-        <div class="box-title" data-i18n="common.streamableAccount"></div>
-        <div class="form-row" data-search="profile picture avatar account icon image photo">
-          <div class="label profile-label">
-            <button class="profile-avatar" type="button" id="profileAvatar" aria-label="Change profile picture" data-i18n-aria-label="settings.changeProfilePicture"><span class="profile-edit" aria-hidden="true"><svg data-i="action/edit" viewBox="0 0 24 24"></svg></span></button>
-            <span><span data-i18n="settings.profilePicture"></span><span class="setting-description" data-i18n="settings.shownInTheAccountCircleAt"></span></span>
-          </div>
-          <div class="field-wrap is-stacked">
-            <div class="account-actions profile-actions">
-              <button class="btn" type="button" id="profilePictureChange" data-i18n="common.changePicture"></button>
-              <button class="btn" type="button" id="profilePictureRemove" hidden data-i18n="common.remove"></button>
-            </div>
-            <div class="profile-picture-error" id="profilePictureError" role="alert" hidden></div>
-          </div>
-        </div>
-        <div class="form-row" data-search="streamable account anonymous uploads connection delete">
-          <div class="label">
-            <span data-i18n="settings.connection"></span>
-            <span class="setting-description"><span id="streamableHelp" data-i18n="settings.youCanUploadClipsAndCreate"></span> <span data-i18n="settings.streamableUploadDeletion"></span></span>
-          </div>
-          <div class="field-wrap is-stacked">
-          <div class="account-status" id="streamableStatus" role="status" aria-live="polite" data-i18n="settings.checkingConnection"></div>
-          <div class="account-actions">
-            <button class="btn is-primary" type="button" id="streamableSignIn" hidden data-i18n="common.signInToStreamable"></button>
-            <button class="btn" type="button" id="streamableSignOut" hidden data-i18n="common.signOut"></button>
-            <button class="btn" type="button" id="streamableForce" hidden data-i18n="settings.resetSignIn"></button>
-          </div>
-          </div>
-        </div>
-      </div>
-      <div class="box" id="streamableDetails" hidden>
-        <div class="box-title" id="streamableDetailsTitle" data-i18n="settings.uploadDetails"></div>
-        <div class="form-row"><div class="label"><span data-i18n="settings.plan"></span><span class="setting-description" data-i18n="settings.thePlanUsedForNewUploads"></span></div><div class="field-wrap"><span class="account-value" id="streamablePlan"></span></div></div>
-        <div class="form-row"><div class="label"><span class="account-label"><svg data-i="nav/tab-storage" viewBox="0 0 16 16" aria-hidden="true"></svg><span data-i18n="settings.uploadSize"></span></span><span class="setting-description" data-i18n="settings.maximumFileSizePerVideo"></span></div><div class="field-wrap"><span class="account-value" id="streamableSize"></span></div></div>
-        <div class="form-row"><div class="label"><span class="account-label"><svg data-i="nav/tab-editor" viewBox="0 0 16 16" aria-hidden="true"></svg><span data-i18n="settings.videoLength"></span></span><span class="setting-description" data-i18n="settings.maximumLengthPerVideo"></span></div><div class="field-wrap"><span class="account-value" id="streamableDuration"></span></div></div>
-        <div class="form-row"><div class="label"><span class="account-label"><svg viewBox="0 0 24 24" aria-hidden="true">{{glyph:settings-3}}</svg><span data-i18n="settings.clipRetention"></span></span><span class="setting-description" data-i18n="settings.howLongNewUploadsRemainAvailable"></span></div><div class="field-wrap"><span class="account-value" id="streamableRetention"></span></div></div>
-        <p class="upload-details-note"><span data-i18n="settings.limitsApplyToNewUploadsExisting"></span> <span data-i18n="settings.notAffiliatedWithStreamable"></span></p>
-      </div>
-    </section>
-
-    <section class="page" id="page-advanced">
-      <div class="box">
-        <div class="box-title" data-i18n="common.recording"></div>
-        <div class="form-row">
-          <div class="label"><span data-i18n="common.recordingBuffer"></span> <span class="control-note" data-i18n="common.storesRecentGameplayUntilYouSave"></span></div>
-          <div class="field-wrap">
-            <div class="combo" id="recordingBuffer" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.general"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="hevcFixEnabled" aria-label="Fix HEVC playback compatibility" data-i18n-aria-label="settings.fixHevcPlaybackCompatibility">
-            <span><span data-i18n="settings.fixHevcPlaybackCompatibility"></span><span class="control-note" data-i18n="settings.repairsTheVideoTagOnHevc"></span></span>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="showCodecTags" aria-label="Show codec tags on clips" data-i18n-aria-label="settings.showCodecTagsOnClips">
-            <span data-i18n="settings.showCodecTagsOnClips"></span>
-          </div>
-        </div>
-        <div class="form-row tight" data-search="game detection game recognition game folders game icons">
-          <div></div>
-          <div class="check-row">
-            <input type="checkbox" id="gameRecognition" aria-label="Recognize games in clips" data-i18n-aria-label="settings.recognizeGamesInClips">
-            <span><span data-i18n="settings.recognizeGamesInClips"></span><span class="control-note" data-i18n="settings.findsTheGameYouWerePlaying"></span></span>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.updates"></div>
-        <div class="form-row">
-          <div class="label update-label">
-            <span data-i18n="common.replaykit"></span>
-            <span class="inline-status" id="updateStatusLine" role="status"></span>
-          </div>
-          <div class="field-wrap">
-            <button class="btn" type="button" id="checkUpdateBtn" data-i18n="settings.checkForUpdates"></button>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div>
-            <a class="release-link" id="updateReleaseLink" href="https://github.com/7Lzz/OBS-ReplayKit/releases/latest" target="_blank" rel="noopener noreferrer" hidden data-i18n="settings.downloadManuallyFromGithub"></a>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.obsMenu"></div>
-        <div class="form-row setting-wide" data-search="obs menu bar file edit view docks profile scene collection tools help">
-          <div class="label"><span data-i18n="settings.menuBar"></span><span class="setting-description" data-i18n="settings.openToolsOrHelpOtherMenus"></span></div>
-          <div class="field-wrap obs-menu-buttons" id="obsMenuButtons">
-            <button class="btn" type="button" data-obs-menu="0" disabled data-i18n="common.file"></button>
-            <button class="btn" type="button" data-obs-menu="1" disabled data-i18n="common.edit"></button>
-            <button class="btn" type="button" data-obs-menu="2" disabled data-i18n="settings.view"></button>
-            <button class="btn" type="button" data-obs-menu="3" disabled data-i18n="settings.docks"></button>
-            <button class="btn" type="button" data-obs-menu="4" disabled data-i18n="settings.profile"></button>
-            <button class="btn" type="button" data-obs-menu="5" disabled data-i18n="settings.sceneCollection"></button>
-            <button class="btn" type="button" data-obs-menu="6" data-i18n="settings.tools"></button>
-            <button class="btn" type="button" data-obs-menu="7" data-i18n="settings.help"></button>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="settings.development"></div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="check-row">
-<input aria-label="Development mode" id="developmentMode" type="checkbox" data-i18n-aria-label="settings.developmentMode"/>
-<span><span data-i18n="settings.developmentMode"></span><span class="control-note" data-i18n="settings.showsExtraSettingsForTroubleshootingAnd"></span></span>
-
-</div>
-        </div>
-        <div id="developmentSettings" hidden>
-          <div class="form-row tight">
-            <div></div>
-            <div class="check-row">
-              <input type="checkbox" id="classicLayout" aria-label="Use classic OBS layout" data-i18n-aria-label="settings.useClassicObsLayout">
-              <span><span data-i18n="settings.useClassicObsLayout"></span><span class="control-note" data-i18n="settings.showsTheStandardObsInterfaceChanging"></span></span>
-            </div>
-          </div>
-          <div class="form-row tight">
-            <div></div>
-            <div class="check-row">
-              <input type="checkbox" id="debugLoggingEnabled" aria-label="Enable debug logging" data-i18n-aria-label="settings.enableDebugLogging">
-              <span data-i18n="settings.enableDebugLogging"></span>
-            </div>
-          </div>
-          <div class="form-row tight">
-            <div></div>
-            <div class="check-row">
-              <input type="checkbox" id="logInterfaceEvents" aria-label="Log interface events" data-i18n-aria-label="settings.logInterfaceEvents">
-              <span data-i18n="settings.logInterfaceEvents"></span>
-            </div>
-          </div>
-          <div class="form-row tight" id="autoDeleteLogsOnLaunchRow">
-            <div></div>
-            <div class="check-row">
-<input aria-label="Automatically delete logs on next launch" id="autoDeleteLogsOnLaunch" type="checkbox" data-i18n-aria-label="settings.automaticallyDeleteLogsOnNextLaunch"/>
-<span><span data-i18n="settings.automaticallyDeleteLogsOnNextLaunch"></span><span class="control-note" data-i18n="settings.deletesTheOldLogsEachTime"></span></span>
-
-</div>
-          </div>
-          <div class="form-row tight">
-            <div></div>
-            <div class="check-row">
-              <input type="checkbox" id="sdkMode" aria-label="SDK mode" data-i18n-aria-label="settings.sdkMode">
-              <span data-i18n="settings.sdkMode"></span>
-            </div>
-          </div>
-          <div class="form-row tight" data-search="obs update version check new release">
-            <div></div>
-            <div class="check-row">
-              <input type="checkbox" id="checkObsUpdates" aria-label="Check for OBS updates" data-i18n-aria-label="settings.checkForObsUpdates">
-              <span><span data-i18n="settings.checkForObsUpdates"></span><span class="control-note" data-i18n="settings.showsAGreyBadgeAtThe"></span></span>
-            </div>
-          </div>
-          <div class="form-row tight">
-            <div></div>
-            <div class="field-wrap">
-              <button class="btn" type="button" id="openLogFolderBtn" data-i18n="settings.openLogFolder"></button>
-            </div>
-          </div>
-          <div class="form-row tight">
-            <div></div>
-            <div class="inline-status" id="logFolderStatusLine"></div>
-          </div>
-        </div>
-      </div>
-      <div class="box">
-        <div class="box-title" data-i18n="common.uninstall"></div>
-        <div class="form-row tight" id="setupFileRow" hidden>
-          <div class="label" data-i18n="settings.setupFile"></div>
-          <div class="action-row">
-            <span id="setupFileText"></span>
-            <span class="control-note" data-i18n="settings.theUninstallAndInstallButtonsOn"></span>
-            <button class="btn" type="button" id="setupFileRepairBtn" data-i18n="settings.downloadAgain"></button>
-          </div>
-        </div>
-        <div class="form-row tight" id="setupFileStatusRow" hidden>
-          <div></div>
-          <div class="inline-status" id="setupFileStatusLine"></div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="action-row">
-            <span><span data-i18n="settings.removeReplaykitOrSharePreviewAudio"></span><span class="setting-description" data-i18n="settings.chooseWhatToRemoveAndWhether"></span></span>
-            <button class="btn is-danger" type="button" id="uninstallReplayKitBtn" data-i18n="settings.uninstall"></button>
-          </div>
-        </div>
-        <div class="form-row tight">
-          <div></div>
-          <div class="inline-status" id="uninstallStatusLine" role="status" aria-live="polite"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="page" id="page-appearance">
-      <!--#include appearance-panel-->
-      <div class="box">
-        <div class="box-title" data-i18n="settings.interface"></div>
-        <div class="form-row" data-search="date format time ago days ago clip cards screenshots">
-          <div class="label" data-i18n="settings.cardDates"></div>
-          <div class="field-wrap"><div class="combo" id="cardDateFormat" tabindex="0" role="combobox" aria-expanded="false"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" data-search="font typeface text letters interface">
-          <div class="label" data-i18n="settings.font"></div>
-          <div class="field-wrap"><div class="combo" id="uiFont" tabindex="0" role="combobox" aria-expanded="false" aria-label="Font" data-i18n-aria-label="settings.font"><button class="combo-button" type="button"><span class="combo-label"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox"></div></div></div>
-        </div>
-        <div class="form-row" data-search="language translation locale idioma sprache langue">
-          <div class="label"><span data-i18n="common.language"></span> <span class="control-note" data-i18n="settings.theLanguageOfReplaykitAndObs"></span></div>
-          <div class="field-wrap"><div class="combo" id="language" tabindex="0" role="combobox" aria-expanded="false" aria-label="Language" data-i18n-aria-label="common.language"><button class="combo-button" type="button"><span class="combo-label" translate="no"></span><span class="combo-arrow"><svg data-i="nav/combo-arrow" viewBox="0 0 16 16" aria-hidden="true"></svg></span></button><div class="combo-menu" role="listbox" translate="no"></div></div></div>
-        </div>
-      </div>
-    </section>
+    <!--#include settings-tabs-recording-->
+    <!--#include settings-tabs-extra-->
   </main>
 
   <footer class="footer">
@@ -1961,62 +223,7 @@
     <span class="footer-note" id="saveNote" role="status" aria-live="polite"></span>
     <button class="btn is-primary" type="button" id="restartObsBtn" hidden data-i18n="common.restartObs"></button>
   </footer>
-  <div class="modal-backdrop" id="uninstallConfirmModal" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="uninstallConfirmTitle">
-      <div class="modal-title" id="uninstallConfirmTitle" data-i18n="settings.uninstallOptions"></div>
-      <div class="modal-body">
-        <fieldset class="uninstall-targets">
-          <legend data-i18n="settings.whatWouldYouLikeToRemove"></legend>
-          <label class="uninstall-choice"><input type="radio" name="uninstallTarget" value="replaykit" checked><span><span data-i18n="common.replaykit"></span><span class="setting-description" data-i18n="settings.removeReplaykitAndItsInstalledComponents"></span></span></label>
-          <label class="uninstall-choice"><input type="radio" name="uninstallTarget" value="audio" id="uninstallAudioTarget" disabled><span><span data-i18n="settings.sharePreviewAudioOnly"></span><span class="setting-description" data-i18n="settings.removeTheVirtualAudioDriverAnd"></span></span></label>
-        </fieldset>
-        <div id="uninstallReplayOptions">
-          <label class="check-row"><input type="checkbox" id="uninstallKeepSettings" checked><span data-i18n="common.keepUserSettingsForNextInstall"></span></label>
-          <label class="check-row"><input type="checkbox" id="uninstallRemoveObs"><span data-i18n="common.alsoUninstallObsStudio"></span></label>
-        </div>
-        <div class="modal-text" id="uninstallSelectionNote" data-i18n="settings.obsWillCloseWhileTheSelected"></div>
-        <div class="modal-text" id="uninstallRemoveObsWarn" hidden><strong data-i18n="settings.obsStudioItselfWillAlsoBe"></strong> <span data-i18n="settings.yourScenesAndProfilesInAppdata"></span></div>
-        <div class="modal-text" id="uninstallSetupNote" hidden></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn" type="button" id="uninstallConfirmCancelBtn" data-i18n="common.cancel"></button>
-        <button class="btn is-danger" type="button" id="uninstallConfirmOkBtn" aria-live="polite" disabled data-i18n="common.uninstall"></button>
-      </div>
-    </div>
-  </div>
-  <div class="modal-backdrop" id="discordScreenshareConfirmModal" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="discordScreenshareConfirmTitle">
-      <div class="modal-title" id="discordScreenshareConfirmTitle" data-i18n="settings.removeDiscordScreenshareSharePreviewAudio"></div>
-      <div class="modal-body">
-        <div class="modal-text" id="discordScreenshareConfirmText" data-i18n="settings.thisClosesObsAndUninstallsThe"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn" type="button" id="discordScreenshareConfirmCancelBtn" data-i18n="common.cancel"></button>
-        <button class="btn is-danger" type="button" id="discordScreenshareConfirmOkBtn" data-i18n="common.uninstall"></button>
-      </div>
-    </div>
-  </div>
-  <div class="modal-backdrop" id="leaveConfirmModal" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="leaveConfirmTitle">
-      <div class="modal-title" id="leaveConfirmTitle" data-i18n="settings.youHaveUnsavedChanges"></div>
-      <div class="modal-body">
-        <div class="modal-text" data-i18n="settings.saveThemBeforeYouLeaveSettings"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn" type="button" id="leaveConfirmStayBtn" data-i18n="settings.stay"></button>
-        <button class="btn" type="button" id="leaveConfirmDiscardBtn" data-i18n="settings.leaveWithoutSaving"></button>
-        <button class="btn is-primary" type="button" id="leaveConfirmSaveBtn" data-i18n="common.save"></button>
-      </div>
-    </div>
-  </div>
-  <!--#include window-chrome-->
-  <!--#include shell-nav-->
-</div>
-
-<!--#include color-picker-->
-<!--#include tooltip-->
-<!--#include hotkey-keys-->
-
+<!--#include settings-modals-->
 <script>
   function formatSettings() {
     const subtitles = {
@@ -2479,11 +686,20 @@
   }
 
   function setStatus(text, kind) {
-    const target = els.statusLine || els.saveNote;
-    if (!target) return;
-    target.textContent = text || "";
-    target.classList.toggle("good", kind === "good");
-    target.classList.toggle("bad", kind === "bad");
+    const msg = text || "";
+    if (els.statusLine) {
+      els.statusLine.textContent = msg;
+      els.statusLine.classList.toggle("good", kind === "good");
+      els.statusLine.classList.toggle("bad", kind === "bad");
+      return;
+    }
+    if (els.saveNote) {
+      saveNote = { text: msg, bad: kind === "bad", good: kind === "good" };
+      els.saveNote.textContent = msg;
+      els.saveNote.title = msg;
+      els.saveNote.classList.toggle("good", kind === "good");
+      els.saveNote.classList.toggle("bad", kind === "bad");
+    }
   }
 
   // the up to date note goes away on its own, like the card shown note of Share Preview
@@ -2543,10 +759,11 @@
 
   // while a request that may download the setup file is out, the bytes of that download are read from the helper and shown as the status
   async function withSetupProgress(show, run) {
+    let finished = false;
     const timer = setInterval(async () => {
       try {
         const p = await helperJson("update/progress?t=" + Date.now());
-        if (p.stage === "download" && p.total > 0 && p.done < p.total) {
+        if (!finished && p.stage === "download" && p.total > 0 && p.done < p.total) {
           show(RK_M("settings.downloadingTheSetupFileDoneOf", { done: RK_I18N.number(p.done / 1048576, 1), total: RK_I18N.number(p.total / 1048576, 1) }));
         }
       } catch (e) {}
@@ -2554,6 +771,7 @@
     try {
       return await run();
     } finally {
+      finished = true;
       clearInterval(timer);
     }
   }
@@ -2607,7 +825,11 @@
       document.querySelectorAll(".page").forEach((page) => {
         page.classList.toggle("is-active", page.id === "page-" + pageName);
       });
-      setStatus(dirty ? RK_M("settings.settingsChanged") : RK_M("settings.settingsLoaded"), dirty ? "" : "good");
+      if (!saveNote.bad && !needsObsRestart()) {
+        setStatus(dirty ? RK_M("settings.settingsChanged") : RK_M("settings.settingsLoaded"), dirty ? "" : "good");
+      } else {
+        updateFooter();
+      }
       return;
     }
 
@@ -2648,7 +870,9 @@
     summary.textContent = matches === 1 ? RK_M("settings.n1SettingFound") : RK_M("settings.countSettingsFound", { count: matches });
     summary.hidden = matches === 0;
     els.searchEmpty.classList.toggle("is-visible", matches === 0);
-    setStatus(matches === 0 ? RK_M("settings.noMatchingSettings") : matches === 1 ? RK_M("settings.n1MatchingSetting") : RK_M("settings.countMatchingSettings", { count: matches }), matches ? "" : "bad");
+    if (!saveNote.bad && !needsObsRestart()) {
+      setStatus(matches === 0 ? RK_M("settings.noMatchingSettings") : matches === 1 ? RK_M("settings.n1MatchingSetting") : RK_M("settings.countMatchingSettings", { count: matches }), matches ? "" : "bad");
+    }
   }
 
   // the query is shared with the search box of the obs settings, through the helper, so both lists of tabs answer the same question: a change here is sent after a short pause, and the other side is read again whenever this page comes back on screen
@@ -2737,7 +961,9 @@
     els.restartObsBtn.disabled = restartPending;
     const text = restartPending ? RK_M("clips.saving") : saveNote.text || (restart ? RK_M("settings.someChangesTakeEffectAfterObsRestarts") : "");
     if (els.saveNote.textContent !== text) els.saveNote.textContent = text;
-    els.saveNote.classList.toggle("bad", !restartPending && !!saveNote.text && saveNote.bad);
+    els.saveNote.title = text;
+    els.saveNote.classList.toggle("good", !restartPending && !!saveNote.text && !!saveNote.good);
+    els.saveNote.classList.toggle("bad", !restartPending && !!saveNote.text && !!saveNote.bad);
     updateHistoryButtons();
     reportDirty();
     publishQuickActions();
@@ -2887,6 +1113,7 @@
       // an edit made while this was on its way stays, and goes out with the next save
       if (sameSetting(state[key], sent[key])) state[key] = data.settings[key];
       originalState[key] = data.settings[key];
+      if (lastServerSettings) lastServerSettings[key] = data.settings[key];
     });
     overlayPreviewTouched = false;
     markDirty(false);
@@ -3033,6 +1260,8 @@
         combo.classList.remove("is-open");
         combo.setAttribute("aria-expanded", "false");
         delete combo.dataset.noteValue;
+        const menu = combo.querySelector(".combo-menu");
+        if (menu) { menu.style.removeProperty("max-height"); menu.style.removeProperty("top"); menu.style.removeProperty("bottom"); }
         updateComboNote(combo);
       }
     });
@@ -3553,9 +1782,14 @@
       field.setAttribute("translate", "no");
       field.setAttribute("aria-label", RK_M("settings.keyNumberOfModeKey", { number: slot + 1, mode, key: code ? BONGO_KEY_LABELS[code] || code : bongoNameLabel(name) }));
       field.textContent = field.classList.contains("is-listening") ? RK_M("settings.pressAKey") : code ? BONGO_KEY_LABELS[code] || code : bongoNameLabel(name);
-      field.addEventListener("click", () => { bongoListening = { mode, slot }; paintBongoKeys(); els.bongoKeys.children[slot]?.focus(); });
+      const startListen = () => { bongoListening = { mode, slot }; paintBongoKeys(); els.bongoKeys.children[slot]?.focus(); };
+      field.addEventListener("click", startListen);
+      field.addEventListener("keydown", (e) => {
+        if (bongoListening) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startListen(); }
+      });
       field.addEventListener("blur", (e) => {
-        if (bongoRepainting || !bongoListening || bongoListening.slot !== slot) return;
+        if (bongoRepainting || !bongoListening) return;
         // clicking directly onto another bongo slot fires blur before that slot's click; let its click switch slots instead of tearing down its DOM node mid-click
         if (e.relatedTarget && els.bongoKeys.contains(e.relatedTarget)) return;
         bongoListening = null;
@@ -3807,7 +2041,7 @@
     syncStorageLimit();
     syncDevelopmentFields();
     syncHotkeyFields();
-    markDirty();
+    markDirty(false);
     if ((els.settingsSearch.value || "").trim()) applySettingsSearch();
   }
 
@@ -4047,8 +2281,13 @@
         if (window.RKOverlayPreview) RKOverlayPreview.resetPosition();
       }
       if (combo === els.storageLimit) {
-        els.storageLimitCustomRow.hidden = comboValue(els.storageLimit) !== "custom";
-        if (!els.storageLimitCustomRow.hidden) els.storageLimitGb.focus();
+        const isCustom = comboValue(els.storageLimit) === "custom";
+        els.storageLimitCustomRow.hidden = !isCustom;
+        if (isCustom) {
+          els.storageLimitGb.focus();
+          typingIn = els.storageLimitGb;
+          if (!String(els.storageLimitGb.value || "").trim()) return;
+        }
       }
       markDirty();
     });
@@ -4085,7 +2324,7 @@
 
   [els.replaySeconds, els.fps, els.downscaleHeight, els.clipDir, els.storageLimitGb].forEach((input) => {
     input.addEventListener("input", () => { readUi(); markDirty(); });
-    input.addEventListener("change", () => { readUi(); syncUi(); });
+    input.addEventListener("change", () => { readUi(); syncUi(); markDirty(); });
   });
 
   [
@@ -4219,7 +2458,7 @@
       applyTextColor(false);
     });
     input.addEventListener("change", () => {
-      state[key] = cleanHexColor(input.value, fallback);
+      state[key] = cleanHexColor(input.value, state[key] || fallback);
       syncColorControl(picker, input, state[key], fallback);
       refreshFieldResetState(key, def);
       markDirty();
@@ -4422,6 +2661,7 @@
       clearHotkey(btn.dataset.removeExtra + "Extra");
     });
   });
+  let settingsLoadedOnce = false;
   async function loadSettings() {
     setStatus(RK_M("settings.loadingSettings"), "");
     try {
@@ -4469,6 +2709,7 @@
       if (data.defaultClipDir) els.clipDir.placeholder = data.defaultClipDir;
       restartSettingKeys = Array.isArray(data.restartKeys) ? new Set(data.restartKeys) : null;
       lastServerSettings = clone(data.settings);
+      settingsLoadedOnce = true;
       acceptSettings(data.settings || {});
       setStatus(RK_M("settings.settingsLoaded"), "good");
       refreshSetupFile();
@@ -4620,7 +2861,7 @@
     syncUi();
     dirty = false;
     updateFooter();
-    if (window.RKOverlayPreview) { RKOverlayPreview.resetPosition(); RKOverlayPreview.refresh(); }
+    if (window.RKOverlayPreview) { RKOverlayPreview.resetPosition(true); RKOverlayPreview.refresh(); }
     settingsHistory.restoring = false;
     resetSettingsHistory();
   }
@@ -4643,6 +2884,11 @@
     _externalRefreshInFlight = true;
     const epoch = saveEpoch;
     try {
+      // if the initial loadSettings() failed while the helper was starting, run a full load instead of filling only 3 combos
+      if (!settingsLoadedOnce) {
+        await loadSettings();
+        return;
+      }
       let data;
       try { data = await helperJson("settings?t=" + Date.now()); } catch (e) { return; }
       // re-check: the user may have opened a dropdown or started editing during the fetch, and a save that ran meanwhile makes this answer older than what the page holds. clobbering their in-progress choice here is the "select native, it jumps back to downscale" race.
@@ -4652,6 +2898,7 @@
       fillCombo(els.screenshareGameOverridePicker, (data.options.screenshareGameWindows || []).filter((w) => !w.saved));
       // a display plugged in or out while the page is open shows up in the list
       fillCombo(els.captureDisplay, data.options.captureDisplays || [{ value:"primary", label:RK_M("common.primaryDisplay") }]);
+      syncScreenshareCaptureFields();
       if (!sameSetting(next, lastServerSettings)) {
         lastServerSettings = clone(next);
         adoptSavedSettings(next, originalState);
@@ -4786,6 +3033,7 @@
     els.discordScreenshareConfirmOkBtn.classList.toggle("is-danger", !installing);
     els.discordScreenshareConfirmModal.classList.add("is-visible");
     els.discordScreenshareConfirmModal.setAttribute("aria-hidden", "false");
+    (els.discordScreenshareConfirmCancelBtn || els.discordScreenshareConfirmOkBtn).focus();
     return new Promise((resolve) => {
       discordScreenshareConfirmResolve = resolve;
     });
@@ -5022,12 +3270,20 @@
       if (saved[key] === undefined) return;
       state[key] = saved[key];
       originalState[key] = saved[key];
+      if (lastServerSettings) lastServerSettings[key] = saved[key];
     });
     setComboValue(els.shareCoverBackground, coverComboValue(state.share_cover_background), false);
     setComboValue(els.shareCoverSound, state.share_cover_sound, false);
+    markDirty(false);
+    if (settingsHistory && settingsHistory.entries && settingsHistory.entries[settingsHistory.index]) {
+      ["share_cover_background", "share_cover_sound"].forEach((key) => {
+        if (saved[key] !== undefined) settingsHistory.entries[settingsHistory.index].state[key] = saved[key];
+      });
+    }
   }
   // the same status line as the updates row: green when the card went up, red when an action failed; the card shown note goes away on its own
   let shareCoverStatusTimer = 0;
+  let shareCoverBusy = false;
   function setShareCoverStatus(text, kind, clearAfterMs) {
     clearTimeout(shareCoverStatusTimer);
     if (clearAfterMs) shareCoverStatusTimer = setTimeout(() => setShareCoverStatus(""), clearAfterMs);
@@ -5036,7 +3292,10 @@
     els.shareCoverStatus.classList.toggle("bad", kind === "bad");
   }
   async function runShareCoverAction(button, path, busyText) {
-    button.disabled = true;
+    if (shareCoverBusy) return;
+    shareCoverBusy = true;
+    const actionButtons = [button, els.shareCoverMediaPick, els.shareCoverMediaRemove, els.shareCoverSoundPick, els.shareCoverSoundRemove, els.shareCoverShowBtn].filter(Boolean);
+    actionButtons.forEach((b) => { b.disabled = true; });
     setShareCoverStatus(busyText || "");
     // the editor lets go of the video it plays while the helper replaces or deletes the file
     const holdsVideo = path.startsWith("share/cover/media") && !!window.RKShareCardEditor;
@@ -5051,7 +3310,8 @@
     } catch (error) {
       setShareCoverStatus(error.message, "bad");
     } finally {
-      button.disabled = false;
+      shareCoverBusy = false;
+      actionButtons.forEach((b) => { b.disabled = false; });
       if (holdsVideo) RKShareCardEditor.holdVideo(false);
       syncShareCoverRows();
     }
@@ -5186,19 +3446,25 @@
     liveState.discord = s.discordMuted;
     paintLiveControls();
   }
-  // a switch that obs refuses goes back to what obs reports
+  // a switch that obs refuses goes back to what obs reports; serialize per key so rapid clicks cannot land out of order
+  const liveInFlight = new Map();
   async function applyLiveNow(key, want) {
-    liveEpoch++;
-    try {
-      if (key === "clipping") await helperJson("obs/replay-buffer?state=" + (want ? "on" : "off"), { method:"POST" });
-      else await helperJson("audio-mute", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ input:key, muted:want }) });
-      liveState[key] = want;
-      if (key === "clipping") setStatus(want ? RK_M("settings.clippingOn") : RK_M("settings.clippingOff"), "good");
-    } catch (e) {
-      if (key === "clipping") setStatus(want ? RK_M("settings.couldNotTurnClippingOnError", { error: e.message || e }) : RK_M("settings.couldNotTurnClippingOffError", { error: e.message || e }), "bad");
-    }
-    liveEpoch++;
-    paintLiveControls();
+    const prev = liveInFlight.get(key) || Promise.resolve();
+    const run = prev.catch(() => {}).then(async () => {
+      liveEpoch++;
+      try {
+        if (key === "clipping") await helperJson("obs/replay-buffer?state=" + (want ? "on" : "off"), { method:"POST" });
+        else await helperJson("audio-mute", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ input:key, muted:want }) });
+        liveState[key] = want;
+        if (key === "clipping") setStatus(want ? RK_M("settings.clippingOn") : RK_M("settings.clippingOff"), "good");
+      } catch (e) {
+        if (key === "clipping") setStatus(want ? RK_M("settings.couldNotTurnClippingOnError", { error: e.message || e }) : RK_M("settings.couldNotTurnClippingOffError", { error: e.message || e }), "bad");
+      }
+      liveEpoch++;
+      paintLiveControls();
+    });
+    liveInFlight.set(key, run);
+    return run;
   }
   Object.keys(liveEls).forEach((key) => {
     liveEls[key].addEventListener("change", () => applyLiveNow(key, liveEls[key].checked));
@@ -5245,13 +3511,20 @@
     fetch(HELPER + "/audio/app-icon?exe=" + encodeURIComponent(exe), { cache:"no-store" })
       .then((res) => (res.ok ? res.blob() : null))
       .then((blob) => {
+        const prev = raIcons.get(key);
+        if (typeof prev === "string") URL.revokeObjectURL(prev);
         raIcons.set(key, blob ? URL.createObjectURL(blob) : false);
         renderRecordingAudio();
-        // the auto game list shows the same icons
+        // the auto game list shows the same icons; keep its disabled state in sync with capture mode
         renderScreenshareGameOverrides();
+        syncScreenshareCaptureFields();
       })
       .catch(() => { raIcons.set(key, false); });
   }
+  window.addEventListener("pagehide", () => {
+    raIcons.forEach((v) => { if (typeof v === "string") URL.revokeObjectURL(v); });
+    raIcons.clear();
+  });
 
   function raSliderHtml(key, volume, name) {
     return '<div class="volume-slider-wrap"><input class="volume-slider rk-range" type="range" min="0" max="200" step="1" value="' + volume + '" data-vol="' + key +
@@ -5299,6 +3572,17 @@
     if (html !== raState.html) {
       raState.html = html;
       list.innerHTML = html;
+    } else {
+      // even when the HTML string did not change (e.g. a failed POST /audio-mute reverted liveState), sync the live DOM checkbox state back to liveState
+      list.querySelectorAll("input[data-live]").forEach((box) => {
+        const kind = box.dataset.live;
+        const known = typeof liveState[kind] === "boolean";
+        const on = known && liveState[kind] === false;
+        box.checked = on;
+        box.disabled = !known;
+        const row = box.closest(".ra-row");
+        if (row) row.classList.toggle("is-off", !on);
+      });
     }
     // the description follows the selected recording mode.
     const info = document.getElementById("raInfo");
@@ -5450,7 +3734,7 @@
     document.getElementById("streamablePlan").textContent = authState.signedIn ? planLabel(authState.plan) : RK_M("common.anonymous");
     document.getElementById("streamableRetention").textContent = authState.retentionDays === null ? RK_M("settings.unavailable") : (authState.retentionDays === 1 ? RK_M("settings.n1Day") : RK_M("settings.countDays", { count: authState.retentionDays }));
     document.getElementById("streamableSize").textContent = formatUploadSize(authState.maxUploadBytes);
-    document.getElementById("streamableDuration").textContent = authState.maxDurationSec === null ? RK_M("settings.unavailable") : authState.maxDurationSec === 0 ? RK_M("settings.unlimited") : RK_M("settings.countMinutes", { count: (authState.maxDurationSec / 60).toLocaleString(undefined, { maximumFractionDigits:1 }) });
+    document.getElementById("streamableDuration").textContent = authState.maxDurationSec === null ? RK_M("settings.unavailable") : authState.maxDurationSec === 0 ? RK_M("settings.unlimited") : RK_M("settings.countMinutes", { count: (authState.maxDurationSec / 60).toLocaleString(RK_I18N.lang(), { maximumFractionDigits:1 }) });
     if (busyText) {
       acct.status.hidden = false;
       acct.status.textContent = busyText;
@@ -5554,17 +3838,22 @@
     clearLoginTimers();
     loginFlowActive = true;
     let sawWindowOpen = false;
+    let pollInFlight = false;
     renderAuth(RK_M("common.openingStreamable"));
     async function poll(isStart) {
-      if (!loginFlowActive) return;
+      if (!loginFlowActive || pollInFlight) return;
+      if (!isStart && !RKWindow.up()) return;
+      pollInFlight = true;
       let res, data;
       try {
         res = await fetch(HELPER + "/import-session?source=owned" + (isStart ? "&start=1" : ""), { method:"POST", cache:"no-store" });
         data = await res.json().catch(() => ({}));
       } catch (e) { return; }
+      finally { pollInFlight = false; }
       if (!loginFlowActive) return;
       if (!res.ok) {
-        if (data.message) { finishLoginFlow(); setStatus(data.message, "bad"); }
+        finishLoginFlow();
+        setStatus(data.message || ("HTTP " + res.status), "bad");
         return;
       }
       if (data.signedIn) { applyAuthData(data); finishLoginFlow(); return; }
@@ -5603,13 +3892,19 @@
   const settingsShell = document.querySelector(".shell");
   if (window.RKSkeleton) RKSkeleton.cover(settingsShell, { view: "settings", variant: document.body.dataset.skelPage });
   window.__rkReady = loadSettings().finally(() => { if (window.RKSkeleton) RKSkeleton.uncover(settingsShell); });
-  setInterval(refreshExternalSettings, 2000);
+  setInterval(() => {
+    if (window.RKEvents && window.RKEvents.connected()) return;
+    refreshExternalSettings();
+  }, 2000);
+  if (window.RKEvents) {
+    window.RKEvents.on("settings", () => { if (RKWindow.up()) refreshExternalSettings(); });
+  }
 
   // hidden-not-destroyed window: a reopen just re-shows this page, so the waiting save goes out, settings are fetched again and what still waits for Restart OBS is dropped, to behave like a fresh open. mirrors clips.htmls re-show reset (visibilitychange, plus a focus fallback for CEF hosts that dont deliver visibilitychange on their own hide()/show()).
   let settingsWasHidden = false;
   function reinitSettingsOnShow() {
     settleSettings().catch(() => {}).then(loadSettings).then(() => {
-      if (window.RKOverlayPreview) { RKOverlayPreview.resetPosition(); RKOverlayPreview.refresh(); }
+      if (window.RKOverlayPreview) { RKOverlayPreview.resetPosition(true); RKOverlayPreview.refresh(); }
     });
   }
   // embedded in the obs window this page is one view among several, not a window that was closed: going to another view and coming back keeps its edits, so none of the reset-on-show paths apply there

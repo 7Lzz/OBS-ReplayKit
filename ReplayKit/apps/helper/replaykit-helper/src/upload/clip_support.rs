@@ -265,6 +265,7 @@ pub fn set_transcode(db_path: &Path, shortcode: &str, status: i32, percent: i32)
     Ok(found)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn mark_uploaded(
     root: &Path,
     name: &str,

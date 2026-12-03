@@ -220,9 +220,9 @@ window.RKDeleted = {
       bar.addEventListener("pointercancel", endScrub);
       picture.addEventListener("keydown", event => {
         if (event.target.closest("button, input") || event.repeat) return;
-        if (event.key === " " || event.key === "Enter") { event.preventDefault(); toggle(); }
-        else if (event.key.toLowerCase() === "f") { event.preventDefault(); fullscreen.click(); }
-        else if (event.key.toLowerCase() === "m") { event.preventDefault(); picture.querySelector(".volume-btn").click(); }
+        if (event.key === " " || event.key === "Enter") { event.preventDefault(); event.stopPropagation(); toggle(); }
+        else if (event.key.toLowerCase() === "f") { event.preventDefault(); event.stopPropagation(); fullscreen.click(); }
+        else if (event.key.toLowerCase() === "m") { event.preventDefault(); event.stopPropagation(); picture.querySelector(".volume-btn").click(); }
       });
     }
     async function act(kind, id) {

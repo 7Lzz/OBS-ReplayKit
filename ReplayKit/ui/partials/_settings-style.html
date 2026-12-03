@@ -1,0 +1,617 @@
+<style>
+  :root {
+    --window:#1D1F26;
+    --side:#272A33;
+    --panel:#272A33;
+    --field:#3C404D;
+    --field2:#323540;
+    --field-dark:#1D1F26;
+    --line:#3C404D;
+    --line2:#5B6273;
+    --selected:#284CB8;
+    --selected2:#476BD7;
+    --text:#ffffff;
+    --muted:#969696;
+    --disabled:#969696;
+    --danger:#e33b57;
+    --danger-deep:#7f2232;
+    --success:#37D247;
+    --warning:#E2A33B;
+    --link:#5c78df;
+    --button:#3C404D;
+    --button-hover:#464B59;
+    --on-accent:#ffffff;
+    --on-accent-rgb:255, 255, 255;
+    --text-rgb:255, 255, 255;
+    --bg-rgb:29, 31, 38;
+    --accent-rgb:40, 76, 184;
+    --danger-rgb:227, 59, 87;
+    --hairline:rgba(var(--text-rgb),.08);
+    --overlay-soft:rgba(var(--text-rgb),.06);
+    --overlay-strong:rgba(var(--text-rgb),.14);
+    --shadow:rgba(0,0,0,.45);
+    --shadow-weak:rgba(0,0,0,.28);
+    --font:"Segoe UI",system-ui,sans-serif;
+    /* shared motion language -- kept in step with clips.html / controls_app.html. */
+    --ease_pop:cubic-bezier(.2, .7, .3, 1);
+    --ease_smooth:cubic-bezier(.16, 1, .3, 1);
+    --anim_press:130ms;
+    --anim_menu:200ms;
+    --hover_grow:1.03;
+    --press_shrink:.96;
+  }
+  * { box-sizing:border-box; }
+  html,body {
+    width:100%; height:100%; margin:0; overflow:hidden;
+    background:var(--window); color:var(--text); font:13px var(--font);
+    user-select:none; -webkit-user-select:none;
+  }
+  button,input { font:inherit; }
+  button { user-select:none; }
+  .shell {
+    width:100vw;
+    height:100vh;
+    display:grid;
+    grid-template-columns:190px 1fr;
+    grid-template-rows:1fr 58px;
+    gap:0;
+    background:var(--window);
+    padding:10px 8px 0 10px;
+    position:relative;
+  }
+  .sidebar {
+    grid-row:1 / span 2;
+    background:var(--side);
+    border-radius:4px;
+    padding:10px 6px;
+    margin:0 8px 50px 0;
+    display:flex;
+    flex-direction:column;
+  }
+  .sidebar-footer {
+    margin-top:auto;
+    padding:8px 8px 2px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+  }
+  /* each version says which program it is, split by the dot of the clip cards */
+  .sidebar-version {
+    display:flex;
+    align-items:center;
+    gap:5px;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-size:11px;
+    color:var(--muted);
+  }
+  .sidebar-version .dot {
+    flex:none;
+    width:3px;
+    height:3px;
+    border-radius:50%;
+    background:var(--muted);
+  }
+  .sidebar-github {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:24px;
+    height:24px;
+    border-radius:4px;
+    color:var(--muted);
+    flex:0 0 auto;
+  }
+  .sidebar-github:hover { background:var(--button-hover); color:var(--text); }
+  .sidebar-github svg { display:block; width:15px; height:15px; fill:currentColor; }
+  .search-wrap {
+    padding:0 3px 8px;
+  }
+  .search-wrap .search-input {
+    height:30px;
+    background:var(--window);
+  }
+  .nav-btn {
+    width:100%;
+    height:34px;
+    border:1px solid transparent;
+    border-radius:4px;
+    background:transparent;
+    color:var(--text);
+    display:flex;
+    align-items:center;
+    gap:9px;
+    padding:0 10px;
+    cursor:pointer;
+    text-align:left;
+  }
+  .nav-btn:hover { background:var(--button-hover); }
+  .nav-btn.is-active {
+    background:var(--selected);
+    border-color:var(--selected2);
+    color:var(--on-accent);
+  }
+  .nav-btn svg { width:17px; height:17px; fill:currentColor; flex:0 0 auto; }
+  .nav-btn > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .main {
+    overflow:auto;
+    padding:0 10px 10px 0;
+  }
+  /* inside the obs window the resize grip sits over the last 18px of the right edge, so the track of this scrollbar stops above it; the page reaches the edge of the window there, and the 8px the shell keeps on the right is the whole gap, the same as the one between the tabs and the page */
+  html.rk-embedded .main { --sb-end:26px; padding-right:0; }
+  /* the buttons of the footer keep clear of the resize corner, which sits over the last 18px of the bottom right of the window */
+  html.rk-embedded .footer { padding-right:14px; }
+  .page { display:none; }
+  .page.is-active { display:block; }
+  body.is-searching .page { display:block; }
+  body.is-searching .page.search-hidden { display:none; }
+  .search-empty {
+    display:none;
+    color:var(--muted);
+    padding:12px 8px;
+  }
+  body.is-searching .search-empty.is-visible { display:block; }
+  .search-hidden-row { display:none !important; }
+  .nav-btn { transition:opacity 120ms linear; }
+  /* inside the obs window the list is drawn flat with section labels, and the obs settings draw the same list natively in the same column, so going from one to the other reads as one settings window. the classic popup keeps its own look */
+  .nav-group, .nav-switch, .nav-foot, .nav-rule { display:none; }
+  /* the column is the 214px list of the obs settings plus the 8px margin of the panel, so the panel keeps its size when going over to them */
+  html.rk-embedded .shell { grid-template-columns:222px 1fr; }
+  html.rk-embedded .sidebar { border-radius:8px; margin:0 8px 8px 0; padding-bottom:4px; overflow-y:auto; }
+  html.rk-embedded .nav-group { display:block; padding:16px 12px 6px; font-size:11px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); flex:0 0 auto; }
+  html.rk-embedded .nav-group.is-first { padding-top:6px; }
+  html.rk-embedded .nav-btn, html.rk-embedded .nav-switch { display:flex; width:100%; height:36px; margin-bottom:2px; border:0; border-radius:8px; background:transparent; color:rgba(var(--text-rgb),.86); align-items:center; gap:10px; padding:0 12px; cursor:pointer; text-align:left; font-size:14px; font-weight:500; flex:0 0 auto; }
+  html.rk-embedded .nav-btn:hover, html.rk-embedded .nav-switch:hover { background:rgba(var(--text-rgb),.07); }
+  html.rk-embedded .nav-btn.is-active { background:rgba(var(--text-rgb),.13); color:var(--text); font-weight:600; }
+  html.rk-embedded .nav-btn svg { display:block; width:17px; height:17px; fill:currentColor; flex:0 0 auto; opacity:.72; }
+  html.rk-embedded .nav-btn:hover svg, html.rk-embedded .nav-btn.is-active svg { opacity:1; }
+  html.rk-embedded .nav-btn span, html.rk-embedded .nav-switch span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  /* the version and the link sit on a rule at the bottom of the list, and under the rule is the way over to the obs settings, at the same place the way back sits on the obs side; the footer is what pushes itself and the foot down */
+  html.rk-embedded .nav-foot { display:block; flex:0 0 auto; }
+  html.rk-embedded .nav-rule { display:block; height:1px; margin:0 10px; background:rgba(var(--text-rgb),.10); flex:0 0 auto; }
+  html.rk-embedded .nav-foot .nav-group { height:22px; margin:5px 0 8px; padding:0 12px; line-height:22px; }
+  html.rk-embedded .nav-switch span { flex:1 1 auto; }
+  html.rk-embedded .nav-switch { padding-right:11px; }
+  html.rk-embedded .nav-logo { display:block; width:17px; height:17px; object-fit:contain; flex:0 0 auto; }
+  /* the chevron is stroked like the one on the way back of the obs settings: thin, round ends, pointing on */
+  html.rk-embedded .nav-chev { display:block; width:10px; height:12px; flex:0 0 auto; fill:none; stroke:rgba(var(--text-rgb),.62); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  html.rk-embedded .sidebar-footer { padding:0 10px 6px; }
+  /* the shared hover nudge of a tab button is 1.5px sideways; here it is 1px, and the press shrinks less, so it reads as a hint rather than a slide */
+  html.rk-embedded .rk-hover-nav:hover { transform:translateX(1px); }
+  html.rk-embedded .rk-hover-nav:active { transform:translateX(1px) scale(.985); }
+  .box {
+    background:var(--panel);
+    border-radius:4px;
+    padding:0 0 11px;
+    margin:0 8px 10px 0;
+  }
+  .box-title {
+    height:30px;
+    display:flex;
+    align-items:center;
+    padding:0 8px;
+    font-weight:700;
+  }
+  .form-row {
+    display:grid;
+    grid-template-columns:180px minmax(260px,1fr);
+    align-items:center;
+    column-gap:8px;
+    min-height:42px;
+    padding:3px 8px;
+  }
+  /* the [hidden] attribute otherwise loses to .form-row's display:grid (same specificity, author sheet wins). */
+  .form-row[hidden] { display:none; }
+  .form-row.tight { min-height:30px; }
+  .box-title + #setupFileRow[hidden] + #setupFileStatusRow[hidden] + .form-row > .action-row { border-top:0; }
+  .label {
+    justify-self:end;
+    text-align:right;
+    color:var(--text);
+    line-height:1.25;
+  }
+  .field-wrap { min-width:0; display:flex; align-items:center; gap:6px; }
+  .field-wrap.obs-menu-buttons { flex-wrap:wrap; }
+  .field-wrap.is-stacked {
+    flex-direction:column;
+    align-items:stretch;
+  }
+  /* a stacked field-wrap (input + hint under it) grows the row -- pin the label to the input's row, not the cell's center, so it stays aligned when the hint appears. inputs are 32px tall. */
+  .form-row:has(> .field-wrap.is-stacked) { align-items:start; }
+  .form-row:has(> .field-wrap.is-stacked) > .label { line-height:32px; }
+  .hint { color:var(--muted); font-size:12px; margin-left:4px; }
+  #storageCompressionType .combo-option[data-value="smaller"],
+  #storageCompressionType.is-smaller .combo-label,
+  .storage-compression-warning { color:var(--danger); }
+  #storageCompressionType .combo-option[data-value="smaller"].is-selected { background:var(--danger); color:var(--on-accent); }
+  #compressionMode .combo-option[data-value="tiniest"],
+  #compressionMode[data-value="tiniest"] .combo-label { color:var(--danger); }
+  #compressionMode .combo-option[data-value="tiniest"].is-selected { background:var(--danger); color:var(--on-accent); }
+  .storage-compression-warning { line-height:1.5; }
+  .form-row.is-disabled .label,
+  .form-row.is-disabled .hint {
+    color:var(--disabled);
+  }
+  .text-input:disabled { color:var(--disabled); background:var(--field2); cursor:default; }
+  .form-row.is-disabled .check-row {
+    color:var(--disabled);
+    cursor:default;
+  }
+  .text-input,.spin-input,.hotkey-input {
+    width:100%;
+    height:32px;
+    border:1px solid var(--field-solid,var(--field));
+    border-radius:4px;
+    background:var(--field);
+    color:var(--text);
+    outline:none;
+  }
+  .game-rule-actions {
+    width:100%;
+    display:grid;
+    grid-template-columns:minmax(180px,1fr) 28px;
+    align-items:center;
+    gap:4px;
+  }
+  /* the auto game list is drawn like the recording audio list: one row per game with its icon, the name, what it was matched on, and a remove button that comes up on hover */
+  .game-rule-table {
+    width:100%;
+    min-height:30px;
+    border:1px solid var(--line);
+    border-radius:4px;
+    overflow:hidden;
+    background:rgba(var(--text-rgb),.035);
+  }
+  .game-rule-empty { padding:14px 14px; color:var(--muted); font-size:12px; line-height:1.5; }
+  .game-rule-row {
+    display:grid;
+    grid-template-columns:24px minmax(0,1fr) 28px;
+    align-items:center;
+    column-gap:12px;
+    min-height:50px;
+    padding:0 8px 0 14px;
+    transition:background 120ms linear;
+  }
+  .game-rule-row + .game-rule-row { border-top:1px solid var(--line); }
+  .game-rule-row:hover { background:rgba(var(--text-rgb),.06); }
+  .game-rule-ic { width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:var(--text); }
+  .game-rule-ic svg, .game-rule-ic img { width:22px; height:22px; object-fit:contain; }
+  .game-rule-text { min-width:0; }
+  .game-rule-main,
+  .game-rule-sub {
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .game-rule-main { font-weight:600; }
+  .game-rule-sub {
+    color:var(--muted);
+    font-size:12px;
+    margin-top:1px;
+  }
+  .form-row.is-disabled .game-rule-table {
+    border-color:var(--field2);
+    opacity:.6;
+  }
+  .projector-action-row {
+    width:100%;
+    max-width:380px;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:6px;
+  }
+  .projector-action-row .btn { width:100%; }
+  .account-line { min-height:20px; display:flex; align-items:center; color:var(--text); }
+  .account-line.is-off { color:var(--muted); }
+  .account-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .text-input { padding:0 9px; }
+  .volume-control {
+    width:100%;
+    display:grid;
+    grid-template-columns:72px minmax(180px,1fr);
+    align-items:center;
+    gap:8px;
+  }
+  .volume-value {
+    background:transparent;
+    border-color:var(--field-solid,var(--field));
+    text-align:center;
+    padding:0 8px;
+  }
+  .volume-slider-wrap {
+    position:relative;
+    height:32px;
+    min-width:0;
+  }
+  /* the look of the slider is the shared one of the slider partial */
+  .volume-slider { position:relative; z-index:1; width:100%; height:32px; }
+  /* recording audio in the audio tab: the mode of the list on a row of its own, then one row per source, and under the game audio section one row per program */
+  /* the list stands in the column of the fields, under the dropdown that decides what it shows: 8px of the row, the 180px label column and the 8px gap */
+  .ra-list { margin:6px 8px 0 196px; border:1px solid var(--line); border-radius:4px; overflow:hidden; background:rgba(var(--text-rgb),.035); }
+  .ra-row { display:grid; grid-template-columns:42px 26px minmax(110px,1fr) minmax(170px,300px) 46px; align-items:center; column-gap:12px; min-height:54px; padding:0 14px; --sw-w:34px; --sw-h:20px; }
+  .ra-row + .ra-row { border-top:1px solid var(--line); }
+  /* the whole row is the button, so it shows a pointer and a hover fill; the slider keeps its own cursor */
+  .ra-row { cursor:pointer; user-select:none; transition:background 120ms linear; }
+  .ra-row:hover, .ra-row.is-app:hover { background:rgba(var(--text-rgb),.06); }
+  .ra-row .volume-slider-wrap { cursor:default; }
+  .ra-row .check-row { min-height:0; width:auto; justify-content:center; }
+  .ra-row .check-row input[type=checkbox] { margin:0; }
+  .ra-row.is-section .ra-name { font-weight:700; }
+  .ra-row.is-app { min-height:46px; padding-left:36px; background:rgba(var(--text-rgb),.02); }
+  .ra-empty { padding:14px 14px 14px 36px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; line-height:1.5; }
+  .ra-ic { width:24px; height:24px; display:flex; align-items:center; justify-content:center; color:var(--text); transition:opacity 120ms linear; }
+  .ra-ic svg, .ra-ic img { width:22px; height:22px; object-fit:contain; }
+  .ra-name { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:opacity 120ms linear; }
+  .ra-pct { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; transition:opacity 120ms linear; }
+  .ra-slider-note { color:var(--muted); font-size:12px; transition:opacity 120ms linear; }
+  .ra-row .volume-slider-wrap { transition:opacity 120ms linear; }
+  .ra-row.is-off .ra-ic, .ra-row.is-off .ra-name, .ra-row.is-off .ra-pct, .ra-row.is-off .ra-slider-note { opacity:.5; }
+  .ra-row.is-off .volume-slider-wrap { opacity:.4; }
+  /* the microphone volume is the slider of the recording audio list in this tab, so the row of the shared microphone controls is not drawn a second time; its control stays on the page and follows the list */
+  #page-audio .form-row:has(#micVolume) { display:none; }
+  .color-control {
+    width:100%;
+    display:grid;
+    grid-template-columns:42px minmax(120px, 180px);
+    align-items:center;
+    gap:8px;
+  }
+  .color-picker {
+    width:42px;
+    height:32px;
+    border:1px solid var(--field-solid,var(--field));
+    border-radius:4px;
+    background:var(--color, var(--field));
+    padding:3px;
+    cursor:pointer;
+    box-shadow:inset 0 0 0 3px var(--field-dark);
+  }
+  .color-picker:hover { border-color:var(--line2); }
+  .color-value {
+    width:100%;
+    text-transform:lowercase;
+  }
+  .spin {
+    position:relative;
+    width:100%;
+    max-width:none;
+  }
+  .spin-input {
+    padding:0 37px 0 9px;
+  }
+  .spin-buttons {
+    position:absolute;
+    right:0;
+    top:0;
+    width:28px;
+    height:32px;
+    border-left:1px solid var(--panel-solid,var(--panel));
+    display:grid;
+    grid-template-rows:1fr 1fr;
+    background:var(--field);
+  }
+  .spin-btn {
+    border:0;
+    background:transparent;
+    color:var(--text);
+    cursor:pointer;
+    line-height:1;
+    padding:0;
+  }
+  .spin-btn:hover { background:var(--button-hover); }
+  .spin-btn + .spin-btn { border-top:1px solid var(--panel-solid,var(--panel)); }
+  .spin-btn svg { width:9px; height:9px; fill:currentColor; }
+  /* the switch and the rows it sits in come from the shared _switch partial; the base of a row of text and a switch is here */
+  .check-row {
+    min-height:32px;
+    width:100%;
+    max-width:440px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    color:var(--text);
+  }
+  .form-row.is-disabled .check-row input { opacity:.45; cursor:default; }
+  .hotkey-grid {
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:12px 0;
+    margin-right:8px;
+    min-height:380px;
+  }
+  .hotkey-section {
+    font-weight:700;
+    padding:9px 8px 5px;
+  }
+  .hotkey-row {
+    display:grid;
+    grid-template-columns:280px minmax(240px,1fr) auto;
+    gap:6px;
+    align-items:center;
+    min-height:36px;
+    padding:0 8px;
+  }
+  .hotkey-row .label { justify-self:end; }
+  .hotkey-input {
+    display:flex;
+    align-items:center;
+    padding:0 9px;
+    overflow:hidden;
+    white-space:nowrap;
+  }
+  .hotkey-input:focus {
+    border-color:var(--selected2);
+    background:var(--field-dark);
+  }
+  .hotkey-input.is-empty { color:var(--muted); }
+  /* the keys of a bongo cat mode: a hotkey field each that takes the next key pressed, quieter while it keeps the key of the mode */
+  .bongo-keys { flex:1; display:grid; grid-template-columns:repeat(auto-fill, 66px); justify-content:end; gap:6px; min-width:0; }
+  .bongo-keys .hotkey-input { justify-content:center; cursor:pointer; }
+  .bongo-keys .hotkey-input.is-default { color:var(--muted); }
+  .bongo-keys .hotkey-input.is-listening { border-color:var(--selected2); background:var(--field-dark); color:var(--text); }
+  #bongoKeysRow > .label { align-self:start; }
+  /* the keys of the custom wasd keyboard where they sit on a keyboard; a picked key is filled with the accent the way a picked option is */
+  /* the keys row is a wide row: its label in the top left and the keyboard under it across the page, the reset beside the keyboard */
+  .page .box .form-row.ovk-row { grid-template-columns:minmax(0,1fr); }
+  .page .form-row.ovk-row > .field-wrap { align-items:flex-start; justify-content:space-between; }
+  .ovk-board { position:relative; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; }
+  .ovk-key { position:absolute; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:0; overflow:hidden; white-space:nowrap; border:1px solid var(--line2); border-radius:4px; background:var(--button); color:var(--text); font:inherit; cursor:pointer; transition:background-color 90ms linear, border-color 90ms linear, color 90ms linear; }
+  .ovk-key:hover { background:var(--button-hover); }
+  .ovk-key.is-on { background:var(--selected, var(--primary)); border-color:transparent; color:var(--on-accent); }
+  .ovk-key:focus-visible { outline:2px solid var(--selected2); outline-offset:1px; }
+  .hotkey-actions { display:flex; gap:3px; }
+  .hotkey-row[hidden] { display:none; }
+  /* as wide as the three buttons of the row above, so both fields line up */
+  .hotkey-extra-row .hotkey-actions { width:90px; }
+  .icon-btn {
+    width:28px;
+    height:28px;
+    border:1px solid var(--line2);
+    border-radius:4px;
+    background:var(--button);
+    color:var(--text);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    cursor:pointer;
+    padding:0;
+  }
+  .icon-btn:hover { background:var(--button-hover); }
+  .icon-btn:disabled {
+    color:var(--disabled);
+    opacity:.65;
+    cursor:default;
+  }
+  .icon-btn svg { width:16px; height:16px; fill:currentColor; }
+  /* per-field "reset to default" button -- let the control give up room for it. dimmed while the value is already default. */
+  .field-wrap:has(> .field-reset) > .volume-control,
+  .field-wrap:has(> .field-reset) > .color-control { width:auto; flex:1; }
+  .field-reset { flex:none; }
+  .field-reset.is-default { opacity:.4; }
+  .field-reset.is-default:hover { opacity:1; }
+  /* "browseâ€¦" button next to a path text field -- opens a native file/folder picker */
+  .field-wrap:has(> .field-browse) > .text-input { width:auto; flex:1 1 0; min-width:0; }
+  .field-browse { flex:none; }
+  /* the floating colour picker lives in the shared _color-picker partial now */
+
+  .inline-status {
+    color:var(--muted);
+    font-size:12px;
+    line-height:1.35;
+    min-height:18px;
+  }
+  .inline-status.good { color:var(--success); }
+  .inline-status.bad { color:var(--danger); }
+  .update-label { display:flex; align-items:baseline; gap:12px; }
+  .update-label .inline-status { min-height:0; font-weight:400; overflow-wrap:anywhere; }
+  .release-link { color:var(--link); font-size:12px; text-decoration:none; }
+  .release-link:hover { text-decoration:underline; }
+  .release-link[hidden] { display:none; }
+  .footer {
+    grid-column:2;
+    display:flex;
+    justify-content:flex-end;
+    align-items:center;
+    gap:8px;
+    padding:9px 8px 13px 0;
+  }
+  .settings-history { display:flex; gap:4px; margin-right:auto; }
+  .settings-history .btn { display:grid; place-items:center; min-width:32px; width:32px; padding:0; }
+  .settings-history svg { width:17px; height:17px; fill:currentColor; }
+  .footer-note { flex:1 1 0; min-width:0; color:var(--muted); font-size:12px; line-height:1.35; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .footer-note.good { color:var(--success); }
+  .footer-note.bad { color:var(--danger); }
+  .btn {
+    flex:none;
+    white-space:nowrap;
+    min-width:52px;
+    height:30px;
+    border:1px solid var(--field-solid,var(--field));
+    border-radius:4px;
+    background:var(--field);
+    color:var(--text);
+    padding:0 13px;
+    cursor:pointer;
+  }
+  .btn:hover { background:var(--button-hover); }
+  .btn.is-primary {
+    background:var(--selected);
+    border-color:var(--selected2);
+    color:var(--on-accent);
+  }
+  .btn.is-primary:hover { background:var(--selected2); }
+  .btn.is-danger {
+    background:var(--danger-deep);
+    border-color:var(--danger);
+    color:#fff;
+  }
+  .btn.is-danger:hover { background:var(--danger); }
+  .btn:disabled {
+    color:var(--muted);
+    opacity:1;
+    cursor:default;
+    background:var(--panel);
+    border-color:var(--field-solid,var(--field));
+  }
+  .modal-backdrop {
+    position:absolute;
+    inset:0;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    padding:24px;
+    background:rgba(0,0,0,0.42);
+    z-index:20;
+  }
+  .modal-backdrop.is-visible { display:flex; }
+  .modal {
+    width:min(430px, calc(100vw - 48px));
+    background:var(--panel);
+    border:1px solid var(--line2);
+    border-radius:4px;
+    box-shadow:0 16px 42px var(--shadow);
+    overflow:hidden;
+  }
+  .modal-title {
+    min-height:34px;
+    display:flex;
+    align-items:center;
+    padding:0 10px;
+    font-weight:700;
+    border-bottom:1px solid var(--line);
+    background:var(--field-dark);
+  }
+  .modal-body {
+    padding:13px 12px 12px;
+  }
+  .modal-text {
+    line-height:1.45;
+    margin-bottom:12px;
+  }
+  .modal-actions {
+    display:flex;
+    justify-content:flex-end;
+    gap:8px;
+    padding:0 12px 12px;
+  }
+  @media (max-width:760px) {
+    .shell { grid-template-columns:154px 1fr; }
+    html.rk-embedded .shell { grid-template-columns:176px 1fr; }
+    .form-row { grid-template-columns:130px minmax(180px,1fr); }
+    .ra-list { margin-left:146px; }
+    .hotkey-row { grid-template-columns:180px minmax(180px,1fr) auto; }
+  }
+
+  .spin-btn { transition:background-color 90ms linear; }
+
+  /* modal + section-switch settle in rather than snapping. */
+  @keyframes rk-veil-in { from { opacity:0; } to { opacity:1; } }
+  @keyframes rk-modal-in { from { opacity:0; transform:translateY(10px) scale(.965); } to { opacity:1; transform:none; } }
+  @keyframes rk-page-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+  .modal-backdrop.is-visible { animation:rk-veil-in 130ms ease both; }
+  .modal-backdrop.is-visible .modal { animation:rk-modal-in 190ms var(--ease_smooth) both; }
+  .page.is-active { animation:rk-page-in 190ms var(--ease_smooth) both; }
+</style>

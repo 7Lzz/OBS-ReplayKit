@@ -75,15 +75,12 @@ pub fn read_trusted_message_text(
     }
     // the page posts JSON.stringify(obj), i.e. a string -- read it as a string (WebMessageAsJson would hand back the value re-quoted and JSON parsing would fail).
     let mut msg_pw = PWSTR::null();
-    let text = if unsafe { args.TryGetWebMessageAsString(&mut msg_pw) }.is_ok()
-        && !msg_pw.is_null()
-    {
-        take_pwstr(msg_pw)
-    } else if unsafe { args.WebMessageAsJson(&mut msg_pw) }.is_ok() && !msg_pw.is_null() {
-        take_pwstr(msg_pw)
-    } else {
+    let got = (unsafe { args.TryGetWebMessageAsString(&mut msg_pw) }.is_ok() && !msg_pw.is_null())
+        || (unsafe { args.WebMessageAsJson(&mut msg_pw) }.is_ok() && !msg_pw.is_null());
+    if !got {
         return None;
-    };
+    }
+    let text = take_pwstr(msg_pw);
     if text.is_empty() { None } else { Some(text) }
 }
 

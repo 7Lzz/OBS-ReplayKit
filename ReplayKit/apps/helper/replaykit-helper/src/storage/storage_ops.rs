@@ -175,7 +175,7 @@ pub fn get_summary_payload(fresh: bool) -> Value {
     } else {
         0
     };
-    let low = free_bytes >= 0 && free_bytes < LOW_SPACE_BYTES;
+    let low = (0..LOW_SPACE_BYTES).contains(&free_bytes);
     let fraction = if limit_bytes > 0 {
         clip_bytes as f64 / limit_bytes as f64
     } else if total_bytes > 0 {

@@ -58,7 +58,7 @@ pub fn plural_form(locale: &str, n: i64) -> &'static str {
         "fr" | "pt" => {
             if n <= 1 {
                 "one"
-            } else if n % 1_000_000 == 0 {
+            } else if n.is_multiple_of(1_000_000) {
                 "many"
             } else {
                 "other"
@@ -67,7 +67,7 @@ pub fn plural_form(locale: &str, n: i64) -> &'static str {
         "es" => {
             if n == 1 {
                 "one"
-            } else if n != 0 && n % 1_000_000 == 0 {
+            } else if n != 0 && n.is_multiple_of(1_000_000) {
                 "many"
             } else {
                 "other"

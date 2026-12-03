@@ -30,7 +30,12 @@ impl SpeechTimings {
         processed_start: f64,
         processed_end: f64,
     ) -> Result<(), String> {
-        let invalid_bounds = !(source_end > source_start) || !(processed_end > processed_start);
+        let invalid_bounds = !source_end.is_finite()
+            || !source_start.is_finite()
+            || source_end <= source_start
+            || !processed_end.is_finite()
+            || !processed_start.is_finite()
+            || processed_end <= processed_start;
         let non_monotonic = self
             .ranges
             .last()

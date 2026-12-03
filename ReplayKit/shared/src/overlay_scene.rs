@@ -287,6 +287,7 @@ pub fn rotation_rectangle(transform: &Map<String, Value>, source_w: f64, source_
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn place_transform(
     transform: &Map<String, Value>,
     x: f64,

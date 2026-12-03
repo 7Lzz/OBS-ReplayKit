@@ -53,11 +53,10 @@ fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
     let cancelling = target.cancel_requested && patch.cancel_requested != Some(false);
     let finishing = patch.active == Some(false)
         || matches!(patch.state, Some("error" | "idle" | "done"));
-    if let Some(v) = patch.state {
-        if !cancelling || finishing || v == "cancelling" {
+    if let Some(v) = patch.state
+        && (!cancelling || finishing || v == "cancelling") {
             target.state = v.to_string();
         }
-    }
     if let Some(v) = patch.active {
         target.active = v;
     }
@@ -76,16 +75,14 @@ fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
     if let Some(v) = patch.message {
         target.message = v.to_string();
     }
-    if let Some(v) = patch.phase {
-        if !cancelling || finishing || v == "cancelling" || v == "cancelled" {
+    if let Some(v) = patch.phase
+        && (!cancelling || finishing || v == "cancelling" || v == "cancelled") {
             target.phase = v.to_string();
         }
-    }
-    if let Some(v) = patch.percent {
-        if !cancelling || finishing {
+    if let Some(v) = patch.percent
+        && (!cancelling || finishing) {
             target.percent = v;
         }
-    }
     if let Some(v) = patch.kind {
         target.kind = v.to_string();
     }
@@ -134,12 +131,14 @@ pub fn set_upload_state(patch: UploadStatePatch<'_>) {
         Some(active_job) => active_job,
         None => updated_record,
     };
+    drop(data);
+    crate::http::events::emit("jobs");
 }
 
 pub fn get_upload_status_snapshot() -> Value {
     let data = state().upload_state.lock().unwrap();
     let mut jobs_list: Vec<&UploadJobRecord> = data.jobs.values().collect();
-    jobs_list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    jobs_list.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
     let active_count = jobs_list.iter().filter(|j| j.active).count();
     let jobs_json: Vec<Value> = jobs_list.into_iter().map(copy_upload_job_for_json).collect();
 

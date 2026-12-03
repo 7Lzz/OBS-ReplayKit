@@ -480,7 +480,7 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
         return Err(format!("the dll holds an address: {}", m.as_str()));
     }
     let u16s: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     let wide = String::from_utf16_lossy(&u16s);

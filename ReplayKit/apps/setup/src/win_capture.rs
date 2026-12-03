@@ -188,7 +188,7 @@ pub fn install_win_capture_audio(log: &mut dyn FnMut(&str)) -> bool {
     ));
 
     // a virus scanner or the indexer can hold a freshly closed dll for a moment, so the extraction is tried again for a while before it counts as failed
-    match installer::write_with_retry(|| extract_zip_overwrite(&zip_path, &obs_dir)) {
+    match installer::write_with_retry(|| extract_zip_overwrite(&zip_path, obs_dir)) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
             log(&format!(

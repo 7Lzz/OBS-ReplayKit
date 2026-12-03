@@ -264,6 +264,7 @@ fn active_menu_colors() -> (String, String, String) {
 }
 
 // builds the SHARECARD json payload sent to the native plugin
+#[allow(clippy::too_many_arguments)]
 pub fn build_render_request(
     settings: &Value,
     width: i32,

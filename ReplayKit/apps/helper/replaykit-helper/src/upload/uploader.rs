@@ -53,9 +53,7 @@ pub fn check_streamable_duration(path: &Path, limited: Option<bool>) -> Option<V
     if !is_limited {
         return None;
     }
-    let Some((dur, _)) = clip_support::probe_video_duration(path) else {
-        return None;
-    };
+    let (dur, _) = clip_support::probe_video_duration(path)?;
     if dur <= constants::STREAMABLE_FREE_MAX_DURATION_SEC as f64 {
         return None;
     }
@@ -232,6 +230,7 @@ pub fn start_streamable_upload(
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn handle_upload_completion(
     guard: &AsyncJobGuard,
     outcome: UploadOutcome,
@@ -301,16 +300,13 @@ pub fn resolve_toast_icon_path() -> Option<PathBuf> {
     if from_settings.is_file() {
         return Some(from_settings);
     }
-    for cand in [
+    [
         constants::obs_icon_path(),
         constants::app_icons_dir().join("replaykit.ico"),
         constants::helper_root().join("obs-replaykit.ico"),
-    ] {
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|cand| cand.is_file())
 }
 
 pub fn show_upload_toast(_url: &str, clip_name: &str, copied: bool) {
@@ -552,8 +548,8 @@ pub fn delete_streamable_upload(clip: &SafeClipPath, expected_url: &str) -> (u16
             let body = resp.stdout[..sep].trim();
             deleted = resp.exit_code == 0 && (200..300).contains(&status) && body == "true";
         }
-        if !deleted && (400..500).contains(&status) {
-            if let Ok(lookup) = curl::run(&[
+        if !deleted && (400..500).contains(&status)
+            && let Ok(lookup) = curl::run(&[
                 "-q",
                 "-sS",
                 "--max-time",
@@ -571,7 +567,6 @@ pub fn delete_streamable_upload(clip: &SafeClipPath, expected_url: &str) -> (u16
                 deleted = true;
                 log::write("Delete Streamable upload: the video was already gone, removing its link");
             }
-        }
         if !deleted {
             return (502, Some(locales::message("clips.streamableDeleteFailed", &[])));
         }

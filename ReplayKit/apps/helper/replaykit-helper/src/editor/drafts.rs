@@ -153,7 +153,7 @@ pub fn list() -> Value {
     })
     .map_err(|e| log::write(&format!("EditDrafts.List: {e}")));
 
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     let drafts: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
     json!({ "ok": true, "drafts": drafts })
 }

@@ -113,9 +113,9 @@ fn visits(until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
             }
         }
     }
-    logs.sort_by(|a, b| b.0.cmp(&a.0));
+    logs.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     logs.truncate(4);
-    logs.sort_by(|a, b| a.0.cmp(&b.0));
+    logs.sort_by_key(|a| a.0);
     for (started, file) in logs {
         let Ok(f) = std::fs::File::open(&file) else { continue };
         visits.push(Visit { at: started, universe: None, place: None });
@@ -146,7 +146,7 @@ fn visits(until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
             }
         }
     }
-    visits.sort_by(|a, b| a.at.cmp(&b.at));
+    visits.sort_by_key(|a| a.at);
     visits
 }
 
@@ -211,7 +211,7 @@ pub fn attach(capture: &mut Map<String, Value>, end_tick: i64) {
         return;
     }
     let duration = capture.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-    let dur_ms = if duration.is_finite() { (duration.max(0.0).min(604_800.0) * 1000.0) as i64 } else { 0 };
+    let dur_ms = if duration.is_finite() { (duration.clamp(0.0, 604_800.0) * 1000.0) as i64 } else { 0 };
     let ago = (clip_games::tick_now() - end_tick).max(0);
     let end = Utc::now() - TimeDelta::milliseconds(ago);
     let start = end - TimeDelta::milliseconds(dur_ms);
@@ -260,7 +260,7 @@ pub fn library() -> Vec<Value> {
     load();
     let s = lock();
     let mut rows: Vec<(&String, &Entry)> = s.cache.iter().filter(|(_, e)| e.name.as_deref().is_some_and(|n| !n.trim().is_empty())).collect();
-    rows.sort_by(|a, b| a.1.name.as_deref().unwrap_or("").to_lowercase().cmp(&b.1.name.as_deref().unwrap_or("").to_lowercase()));
+    rows.sort_by_key(|a| a.1.name.as_deref().unwrap_or("").to_lowercase());
     rows.into_iter()
         .map(|(u, e)| json!({ "universe": u, "name": e.name, "id": e.icon.as_deref().map(|i| icon_id(u, i)).unwrap_or_default() }))
         .collect()

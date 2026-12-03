@@ -751,11 +751,11 @@
       if (changed) applyMode();
       else layout();
     },
-    // selecting an overlay clears its saved drag override. Keep the preview on the hard-coded transform until the save updates OBS; otherwise the first poll can briefly replace it with the old live scene-item rectangle.
-    resetPosition: function () {
+    // selecting an overlay clears its saved drag override. Keep the preview on the hard-coded transform until the save updates OBS; otherwise the first poll can briefly replace it with the old live scene-item rectangle. pass keepPolling=true when reverting or reopening so live OBS position polling is not left paused waiting for a save.
+    resetPosition: function (keepPolling) {
       liveRect = null;
       posOverride = null;
-      posDirty = true;
+      posDirty = !keepPolling;
       clearMoveHistory();
       var s = getStyle() || {};
       if (setMode(s.overlayStyle || "input_overlay")) applyMode();

@@ -30,7 +30,7 @@
   }
   button { font:inherit; }
 
-  /* the host window (UpdatePromptWindow.cs) is borderless; dwm rounds + borders + shadows it and clips this surface
+  /* the host window (apps/helper/replaykit-helper/src/update/update_window.rs) is borderless; dwm rounds + borders + shadows it and clips this surface
      to the win11 ~8px radius, so the page just matches that so no square corner shows behind the clip */
   .shell {
     width:100%; height:100%; display:grid; grid-template-rows:1fr 70px;
@@ -38,7 +38,7 @@
   }
 
   /* hero: artwork fills the left, copy sits on the right -- the medal updater shape */
-  .hero { position:relative; overflow:hidden; display:flex; align-items:center; }
+  .hero { position:relative; overflow:hidden; }
   .hero-art {
     position:absolute; inset:0; width:100%; height:100%;
     object-fit:cover; object-position:left center; pointer-events:none;
@@ -46,7 +46,10 @@
     -webkit-mask-image:linear-gradient(to right, #000 0%, #000 34%, transparent 60%);
             mask-image:linear-gradient(to right, #000 0%, #000 34%, transparent 60%);
   }
-  .hero-copy { position:relative; margin-left:240px; padding:0 26px 0 0; max-width:100%; }
+  .hero-copy {
+    position:absolute; left:240px; right:0; top:0; bottom:0; padding-right:26px;
+    display:flex; flex-direction:column; justify-content:center; min-width:0; overflow-wrap:break-word;
+  }
   .hero-title {
     font-size:20px; font-weight:700; letter-spacing:-.2px; line-height:1.4; margin:0 0 8px;
     animation:rk-rise 420ms var(--ease_smooth) both;
@@ -58,8 +61,8 @@
 
   /* brand left, live status right; the thin fill along the top edge is the progress bar. same surface + hairline as a clip card footer, so it reads as one of ours. */
   .foot {
-    position:relative; display:flex; align-items:center; justify-content:space-between;
-    padding:0 18px; background:var(--card); border-top:1px solid var(--line);
+    position:relative; display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:0 18px; background:var(--card); border-top:1px solid var(--line); overflow:hidden;
   }
   .foot-fill {
     position:absolute; left:0; top:-1px; height:2px; width:0%;
@@ -67,18 +70,17 @@
   }
   .foot-fill.is-done { background:var(--success); }
   .foot-fill.is-bad { background:var(--danger); }
-  .brand { display:flex; align-items:center; gap:9px; min-width:0; }
+  .brand { display:flex; align-items:center; gap:9px; flex:none; white-space:nowrap; }
   .brand img { width:24px; height:24px; flex:none; }
   .brand span { font-size:17px; font-weight:600; letter-spacing:-.2px; }
-  .stat { display:flex; align-items:center; gap:16px; min-width:0; }
-  .stat-text { text-align:right; min-width:0; }
+  .stat { display:flex; align-items:center; justify-content:flex-end; gap:12px; flex:1 1 0; min-width:0; overflow:hidden; }
+  .stat-text { flex:0 1 auto; min-width:0; max-width:100%; text-align:right; overflow:hidden; }
   .stat-line { font-size:13px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .stat-detail {
-    font-size:12px; color:var(--muted); margin-top:2px; overflow:hidden;
-    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+    font-size:12px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .stat-detail:empty { display:none; }
-  .stat-pct { min-width:42px; text-align:right; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stat-pct { flex:none; min-width:40px; text-align:right; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
   .stat-pct:empty { display:none; }
   .spinner {
     width:20px; height:20px; flex:none; border-radius:50%;
@@ -90,7 +92,7 @@
 
   /* only ever shown when the update could not be applied -- the normal path has no buttons at all */
   .retry {
-    height:32px; padding:0 15px; border:1px solid var(--line2); border-radius:4px;
+    flex:none; white-space:nowrap; height:32px; padding:0 15px; border:1px solid var(--line2); border-radius:4px;
     background:var(--field); color:var(--text); cursor:pointer;
     transition:background 90ms linear, transform 130ms var(--ease_smooth);
   }
@@ -162,7 +164,7 @@
   };
   let latest = null;
 
-  // the host (UpdatePromptWindow.cs) is a borderless webview2 form, so there is no title bar to grab and -webkit-app-region does nothing here -- post a message on mousedown and the host starts the window move.
+  // the host (update_window.rs) is a borderless webview2 window, so there is no title bar to grab and -webkit-app-region does nothing here -- post a message on mousedown and the host starts the window move.
   if (window.chrome && window.chrome.webview) {
     document.addEventListener("mousedown", (e) => {
       if (e.button === 0 && !e.target.closest("button, a, input")) window.chrome.webview.postMessage("drag");
@@ -214,6 +216,13 @@
     notifyReady();
   }
 
+  // shrink a nowrap status line until it fits the bounded right-hand box so long step text never pushes into the brand
+  function fitText(el, max, min) {
+    el.style.fontSize = max + "px";
+    let s = max;
+    while (s > min && el.scrollWidth > el.clientWidth + 1) { s -= 0.5; el.style.fontSize = s + "px"; }
+  }
+
   // percent < 0 leaves the bar where it is -- used by the stages that have no measurable total
   function setStatus(line, detail, percent, kind) {
     els.statLine.textContent = line || "";
@@ -225,6 +234,8 @@
     els.fill.classList.toggle("is-done", kind === "done");
     els.fill.classList.toggle("is-bad", kind === "bad");
     els.spinner.hidden = kind === "done" || kind === "bad";
+    fitText(els.statLine, 13, 10);
+    fitText(els.statDetail, 12, 9.5);
   }
 
   function formatBytes(n) {
@@ -335,9 +346,9 @@
   function failUpdate(message) {
     stopProgressPolling();
     setHero(RK_M("update.updateFailed"), message || RK_M("update.theUpdateCouldNotBeApplied"), RK_M("update.retryOrRunTheReplaykitInstaller"), true);
-    setStatus(RK_M("update.updateFailed"), "", -1, "bad");
     els.retryBtn.hidden = false;
     els.closeBtn.hidden = false;
+    setStatus(RK_M("update.updateFailed"), "", -1, "bad");
   }
 
   async function installUpdate() {

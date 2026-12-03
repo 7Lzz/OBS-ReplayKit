@@ -3,7 +3,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::windows::fs::MetadataExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
@@ -67,24 +67,7 @@ impl BuildLayout {
 }
 
 /// lexical full-path normalization without resolving symlinks so reparse points can still be detected
-pub fn normalize_path(path: &Path) -> PathBuf {
-    let abs = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(path)
-    };
-    let mut out = PathBuf::new();
-    for comp in abs.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
+pub use replaykit_shared::win32_common::normalize_full_path as normalize_path;
 
 /// refuses any junction or symlink along a build path
 pub fn assert_build_path(path: &Path) -> Result<(), String> {
@@ -298,9 +281,7 @@ pub fn find_cargo() -> Result<PathBuf, String> {
         .to_string())
 }
 
-pub fn to_wide_null(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+pub use replaykit_shared::win32_common::to_wide_null;
 
 pub fn has_ext(path: &Path, exts: &[&str]) -> bool {
     path.extension()

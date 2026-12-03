@@ -283,6 +283,7 @@ pub fn restore_resize_title_and_chrome(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restore_resize_title_and_chrome_core(
     hwnd_val: i64,
     title: &str,
@@ -386,6 +387,7 @@ pub fn restore_resize_title_chrome_ghosted(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restore_resize_title_chrome_ghosted_core(
     hwnd_val: i64,
     title: &str,

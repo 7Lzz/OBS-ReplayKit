@@ -317,7 +317,8 @@ fn video_game_labels(capture: Option<&Map<String, Value>>, duration: f64) -> Vec
         return labels;
     }
     // groups keep the order their first span appeared in
-    let mut groups: Vec<(String, String, Vec<(f64, f64)>)> = Vec::new();
+    type GameSpanGroup = (String, String, Vec<(f64, f64)>);
+    let mut groups: Vec<GameSpanGroup> = Vec::new();
     for row in rows.iter().filter(|r| r.is_object() && read_text(r.get("kind")) == "game") {
         let (start, end) = (read_number(row.get("s")), read_number(row.get("e")));
         let (id, name) = (read_text(row.get("id")), read_text(row.get("name")));

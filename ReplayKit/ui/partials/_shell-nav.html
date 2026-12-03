@@ -11,15 +11,21 @@
   window.addEventListener("keydown", function (e) {
     if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    // let hotkey and Bongo Cat keybind capture fields bind Alt+Left/Alt+Right instead of navigating the shell
+    var active = document.activeElement;
+    if ((active && active.classList && active.classList.contains("hotkey-field")) ||
+        document.querySelector(".hotkey-field.listening, .bongo-key.is-listening")) return;
     e.preventDefault();
     if (!e.repeat) go(e.key === "ArrowLeft" ? "back" : "forward");
   }, true);
-  // a browser walks its own history on these buttons, which for a page inside the window leads nowhere
+  // a browser walks its own history on these buttons, which for a page inside the window leads nowhere; while fullscreen is active, side button 3 belongs to the player to exit fullscreen instead of leaving the view
   function side(e) { return e.button === 3 || e.button === 4; }
-  window.addEventListener("mousedown", function (e) { if (side(e)) e.preventDefault(); }, true);
+  function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  window.addEventListener("mousedown", function (e) { if (side(e) && !(e.button === 3 && inFullscreen())) e.preventDefault(); }, true);
   window.addEventListener("auxclick", function (e) { if (side(e)) e.preventDefault(); }, true);
   window.addEventListener("mouseup", function (e) {
     if (!side(e)) return;
+    if (e.button === 3 && inFullscreen()) return;
     e.preventDefault();
     go(e.button === 3 ? "back" : "forward");
   }, true);

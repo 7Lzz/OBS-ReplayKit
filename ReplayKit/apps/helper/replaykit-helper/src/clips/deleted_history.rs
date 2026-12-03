@@ -289,7 +289,7 @@ pub fn list() -> io::Result<Value> {
             Some((del_at, k, o))
         })
         .collect();
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
 
     let mut items = Vec::new();
     let mut total = 0u64;

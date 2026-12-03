@@ -52,13 +52,13 @@ pub fn handle_settings_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
         }
         "/settings" => {
             if r.method() == "GET" {
-                match settings_http::get_settings_payload() {
-                    Ok(payload) => response::send_json(r.stream, 200, &payload),
+                return match settings_http::get_settings_payload() {
+                    Ok(payload) => Some(response::send_json_ka(r.stream, r.req, 200, &payload)),
                     Err(msg) => {
-                        response::send_json(r.stream, 500, &json!({ "ok": false, "message": msg }))
+                        response::send_json(r.stream, 500, &json!({ "ok": false, "message": msg }));
+                        Some(false)
                     }
-                }
-                return Some(false);
+                };
             }
             if r.method() == "POST" {
                 match settings_http::save_settings_from_request(r.body()) {
@@ -82,6 +82,7 @@ pub fn handle_settings_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
                         }
                         response::send_json(r.stream, 200, &result);
                         pipe_client::send_settings_applied();
+                        crate::http::events::emit("settings");
                     }
                     Err(msg) => {
                         response::send_json(r.stream, 400, &json!({ "ok": false, "message": msg }));

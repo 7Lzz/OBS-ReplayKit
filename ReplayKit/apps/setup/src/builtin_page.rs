@@ -52,27 +52,6 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn base64_matches_rfc4648_vectors() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-    }
-
-    #[test]
-    fn trusts_only_about_blank() {
-        assert!(is_trusted("about:blank"));
-        assert!(!is_trusted("https://example.com"));
-        assert!(!is_trusted(""));
-    }
-}
-
 pub fn load(web: &ICoreWebView2, html: &str) {
     // NavigateToString can report its encoded HTML here even though the document source is about:blank.
     let initial_uri = format!("data:text/html;charset=utf-8;base64,{}", base64_encode(html.as_bytes()));
@@ -198,5 +177,26 @@ pub fn write_error_log(details: &str) {
     if let Some(dir) = win32::current_exe_path().parent() {
         let path = dir.join("OBSReplayKit-error.log");
         let _ = fs::write(path, details.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn trusts_only_about_blank() {
+        assert!(is_trusted("about:blank"));
+        assert!(!is_trusted("https://example.com"));
+        assert!(!is_trusted(""));
     }
 }

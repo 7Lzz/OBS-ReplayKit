@@ -178,10 +178,7 @@ pub fn remove_silent_discord(path: &Path, ffmpeg: &Path, discord_closed_at_save:
             return false;
         }
         let norm = mp4_tracks::normalize_audio(&temp);
-        if norm == mp4_tracks::Fix::Busy || norm == mp4_tracks::Fix::Failed {
-            return false;
-        }
-        true
+        !(norm == mp4_tracks::Fix::Busy || norm == mp4_tracks::Fix::Failed)
     })();
 
     let ok = if ready && let Some(ref temp) = temp_path {

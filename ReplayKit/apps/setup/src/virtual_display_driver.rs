@@ -130,7 +130,7 @@ fn device_text(set: HDEVINFO, device: &SP_DEVINFO_DATA, property: u32, buffer: &
     }
     let byte_len = (size as usize).min(buffer.len());
     let u16s: Vec<u16> = buffer[..byte_len]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     let end = u16s.iter().position(|&c| c == 0).unwrap_or(u16s.len());

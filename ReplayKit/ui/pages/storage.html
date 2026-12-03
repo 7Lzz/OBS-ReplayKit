@@ -46,7 +46,7 @@
   #cmpSec { flex:1; min-height:300px; display:flex; flex-direction:column; }
   #cmpPick { flex:1; min-height:0; display:flex; flex-direction:column; }
 
-  .top { position:relative; padding:16px 0 12px; text-align:center; }
+  .top { position:relative; padding:16px 26px 12px; text-align:center; }
   .top h1 { margin:0 0 4px; font-size:18px; font-weight:700; }
   .sub { margin:0; font-size:12px; color:var(--text_muted); }
   .sub b { color:var(--text); font-weight:600; }
@@ -272,7 +272,7 @@
             <div class="run-title" id="cmpTitle" data-i18n="storage.compressing"></div>
             <div class="run-sub" id="cmpCurrent" translate="no"></div>
             <div class="run-sub" id="cmpSaved"></div>
-            <div class="cmp-actions"><button class="btn" type="button" id="cmpStop" data-i18n="common.stop"></button></div>
+            <div class="cmp-actions"><button class="btn" type="button" id="cmpStop" data-i18n="common.stop"></button><span class="status" id="cmpRunStatus" role="status" aria-live="polite"></span></div>
           </div>
         </div>
         <div class="callout" style="margin-top:14px">
@@ -307,6 +307,7 @@
 
   </div>
 </div>
+<!--#include window-state-->
 <script>
   (function lockdown() {
     document.addEventListener("contextmenu", (e) => e.preventDefault(), true);
@@ -332,13 +333,19 @@
     skipFav:$("cmpSkipFav"), pick:$("cmpPick"), empty:$("cmpEmpty"), list:$("cmpList"), foot:$("cmpFoot"), picked:$("cmpPicked"), go:$("cmpGo"),
     tools:$("cmpTools"), all:$("cmpAll"), none:$("cmpNone"), more:$("cmpMore"), estInfo:$("cmpEstInfo"), estimateValue:$("cmpEstimateValue"), confirmSum:$("cmpConfirmSum"),
     confirm:$("cmpConfirm"), start:$("cmpStart"), back:$("cmpBack"), mode:$("cmpMode"), warning:$("cmpWarning"), warningText:$("cmpWarningText"),
-    run:$("cmpRun"), ring:$("cmpRing"), arc:$("cmpArc"), pct:$("cmpPct"), runTitle:$("cmpTitle"), runCurrent:$("cmpCurrent"), runSaved:$("cmpSaved"), stop:$("cmpStop"),
+    run:$("cmpRun"), ring:$("cmpRing"), arc:$("cmpArc"), pct:$("cmpPct"), runTitle:$("cmpTitle"), runCurrent:$("cmpCurrent"), runSaved:$("cmpSaved"), stop:$("cmpStop"), runStatus:$("cmpRunStatus"),
     done:$("cmpDone"), doneText:$("cmpDoneText"), ok:$("cmpOk"), cmpStatus:$("cmpStatus"),
   };
   let summary = null;
   let shown = true;
   let busy = false;
+  let clearingTemp = false;
+  let lastLegendHtml = "";
   let pollTimer = 0;
+
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
 
   async function helperJson(path, options) {
     let res;
@@ -369,8 +376,8 @@
   }
 
   function renderSub(s) {
-    const parts = [RK_MH("storage.usedUsedLimit", { used: s.usedText, limit: s.limitGb ? limitName(s.limitGb) : RK_M("storage.noLimit2") })];
-    if (s.freeBytes >= 0) parts.push(s.drive ? RK_MH("storage.freeFreeDrive", { free: s.freeText, drive: s.drive }) : RK_MH("storage.freeFree", { free: s.freeText }));
+    const parts = [RK_MH("storage.usedUsedLimit", { used: escHtml(s.usedText), limit: escHtml(s.limitGb ? limitName(s.limitGb) : RK_M("storage.noLimit2")) })];
+    if (s.freeBytes >= 0) parts.push(s.drive ? RK_MH("storage.freeFreeDrive", { free: escHtml(s.freeText), drive: escHtml(s.drive) }) : RK_MH("storage.freeFree", { free: escHtml(s.freeText) }));
     els.sub.innerHTML = parts.join('<span class="sep"></span>');
   }
 
@@ -384,15 +391,21 @@
       segs[i].style.width = item[1] > 0 ? "max(" + pct.toFixed(3) + "%, 4px)" : "0";
     });
     // the temporary files include what is kept to open clips quickly in the editor, which is made again from the clips whenever one is opened, so they can be emptied from here
-    els.legend.innerHTML = items.map((i) => '<li><i class="' + i[0] + '"></i><span>' + i[2] + "</span> " + i[3] + (i[0] === "temp" && i[1] > 0 ? ' <button class="clear-temp" type="button" data-clear-temp data-i18n-title="storage.deleteTheTemporaryFilesTheOnes" data-i18n="common.clear"></button>' : "") + "</li>").join("");
+    const legendHtml = items.map((i) => '<li><i class="' + i[0] + '"></i><span>' + escHtml(i[2]) + "</span> " + escHtml(i[3]) + (i[0] === "temp" && i[1] > 0 ? ' <button class="clear-temp" type="button" data-clear-temp data-i18n-title="storage.deleteTheTemporaryFilesTheOnes" data-i18n="common.clear"' + (clearingTemp ? " disabled" : "") + "></button>" : "") + "</li>").join("");
+    if (legendHtml !== lastLegendHtml) {
+      lastLegendHtml = legendHtml;
+      els.legend.innerHTML = legendHtml;
+    }
   }
 
   els.legend.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-clear-temp]");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || clearingTemp) return;
+    clearingTemp = true;
     button.disabled = true;
     try { await helperJson("/storage/clear-temp", { method:"POST" }); }
     catch (err) { setStatus(els.limitStatus, err.message, true); }
+    finally { clearingTemp = false; }
     refresh(true);
   });
 
@@ -400,9 +413,11 @@
     showLimit(s.limitGb);
     if (s.state === "over" && !plan) {
       els.over.classList.add("is-shown");
-      els.overText.innerHTML = RK_MH("storage.yourLibraryIsSizeOverThe", { size: s.overText });
-      els.overActions.innerHTML = '<button class="btn" type="button" id="review" data-i18n="storage.reviewTheOldestClips"></button>';
-      $("review").addEventListener("click", reviewPlan);
+      els.overText.innerHTML = RK_MH("storage.yourLibraryIsSizeOverThe", { size: escHtml(s.overText) });
+      if (!$("review")) {
+        els.overActions.innerHTML = '<button class="btn" type="button" id="review" data-i18n="storage.reviewTheOldestClips"></button>';
+        $("review").addEventListener("click", reviewPlan);
+      }
     } else if (s.state !== "over") {
       els.over.classList.remove("is-shown");
       plan = null;
@@ -414,6 +429,7 @@
     renderSub(s);
     renderBar(s);
     renderLimit(s);
+    renderPickedFoot();
   }
 
   async function refresh(fresh) {
@@ -440,6 +456,7 @@
     setStatus(els.limitStatus, "");
     try {
       await helperJson("/settings", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ storageLimitGb: gb }) });
+      planGen++;
       plan = null;
       els.custom.classList.remove("is-shown");
       await refresh(false);
@@ -474,23 +491,34 @@
 
   // the review of the oldest clips: what would go, shown before anything does
   let plan = null;
+  let planGen = 0;
+  let reviewingPlan = false;
   async function reviewPlan() {
+    if (reviewingPlan) return;
+    reviewingPlan = true;
+    const gen = ++planGen;
     setStatus(els.limitStatus, "");
+    let nextPlan;
     try {
-      plan = await helperJson("/storage/trim-plan?t=" + Date.now());
+      nextPlan = await helperJson("/storage/trim-plan?t=" + Date.now());
     } catch (err) {
-      setStatus(els.limitStatus, RK_M("storage.couldNotReadYourLibrary"), true);
+      if (gen === planGen) setStatus(els.limitStatus, RK_M("storage.couldNotReadYourLibrary"), true);
       return;
+    } finally {
+      reviewingPlan = false;
     }
+    if (gen !== planGen || !summary || summary.state !== "over") return;
+    plan = nextPlan;
     if (!plan.count) {
       els.overText.innerHTML = RK_MH("storage.everyClipThatCouldGoIs");
-      els.overActions.innerHTML = "";
+      els.overActions.innerHTML = '<button class="btn" type="button" id="cancelTrim" data-i18n="storage.reviewTheOldestClips"></button>';
+      $("cancelTrim").addEventListener("click", () => { plan = null; reviewPlan(); });
       return;
     }
     const oldest = plan.count === 1 ? RK_M("storage.n1OldestClip") : RK_M("storage.countOldestClips", { count: plan.count });
-    els.overText.innerHTML = RK_MH("storage.replaykitWillDeleteYourClipsSize", { clips: oldest, size: plan.bytesText }) +
-      (plan.insufficient ? " " + RK_M("storage.thatIsStillNotEnoughTo") : "");
-    els.overActions.innerHTML = '<button class="btn is-solid" type="button" id="confirmTrim">' + RK_M("storage.deleteClips", { clips: clipsText(plan.count) }) + '</button><button class="btn" type="button" id="cancelTrim" data-i18n="storage.keepThem"></button>';
+    els.overText.innerHTML = RK_MH("storage.replaykitWillDeleteYourClipsSize", { clips: escHtml(oldest), size: escHtml(plan.bytesText) }) +
+      (plan.insufficient ? " " + escHtml(RK_M("storage.thatIsStillNotEnoughTo")) : "");
+    els.overActions.innerHTML = '<button class="btn is-solid" type="button" id="confirmTrim">' + escHtml(RK_M("storage.deleteClips", { clips: clipsText(plan.count) })) + '</button><button class="btn" type="button" id="cancelTrim" data-i18n="storage.keepThem"></button>';
     $("confirmTrim").addEventListener("click", applyPlan);
     $("cancelTrim").addEventListener("click", () => { plan = null; if (summary) render(summary); });
   }
@@ -606,20 +634,20 @@
   function renderPickedFoot() {
     const count = cmp.picked.size;
     const estimate = pickedEstimate();
-    els.picked.innerHTML = count ? RK_MH("storage.countSelectedSize", { count: count, size: formatBytes(pickedBytes()) }) : RK_M("storage.pickTheClipsToCompress");
+    els.picked.innerHTML = count ? RK_MH("storage.countSelectedSize", { count: count, size: escHtml(formatBytes(pickedBytes())) }) : escHtml(RK_M("storage.pickTheClipsToCompress"));
     els.estInfo.hidden = !count || !estimate;
     els.estimateValue.textContent = count && estimate ? formatBytes(estimate) : "";
     els.go.disabled = cmp.loading || count === 0 || !!(summary && summary.busy);
     els.go.textContent = count ? RK_M("storage.compressClips", { clips: clipsText(count) }) : RK_M("common.compress");
   }
 
-  async function loadCandidates() {
+  async function loadCandidates(preserveStatus) {
     if (cmp.phase !== "pick" || !shown) return;
     const generation = ++cmp.loadGeneration;
     cmp.loading = true;
     els.go.disabled = true;
     els.more.disabled = true;
-    setStatus(els.cmpStatus, RK_M("storage.checkingClipEligibility"));
+    if (!preserveStatus) setStatus(els.cmpStatus, RK_M("storage.checkingClipEligibility"));
     try {
       const data = await helperJson("/storage/compress-candidates?favorites=" + (els.skipFav.checked ? "0" : "1") + "&limit=" + cmp.limit + "&t=" + Date.now());
       if (generation !== cmp.loadGeneration) return;
@@ -633,7 +661,7 @@
       const kept = new Set();
       cmp.clips.forEach(c => { if (firstPage || !previous.has(c.name) || (previous.get(c.name) === c.version && cmp.picked.has(c.name))) kept.add(c.name); });
       cmp.picked = kept;
-      setStatus(els.cmpStatus, data.unchecked ? RK_M("storage.countClipsCouldNotBeChecked", { count: data.unchecked }) : "");
+      if (!preserveStatus) setStatus(els.cmpStatus, data.unchecked ? RK_M("storage.countClipsCouldNotBeChecked", { count: data.unchecked }) : "");
       renderPick();
     } catch (err) {
       if (generation !== cmp.loadGeneration) return;
@@ -661,8 +689,8 @@
     const estimate = pickedEstimate();
     const picked = cmp.picked.size === 1 ? RK_MH("common.n1Clip") : RK_MH("common.countClips", { count: cmp.picked.size });
     els.confirmSum.innerHTML = estimate
-      ? RK_MH("storage.compressingClipsSizeShouldFreeAbout", { clips: picked, size: formatBytes(pickedBytes()), estimate: formatBytes(estimate) })
-      : RK_M("storage.compressingClipsSize", { clips: picked, size: formatBytes(pickedBytes()) });
+      ? RK_MH("storage.compressingClipsSizeShouldFreeAbout", { clips: picked, size: escHtml(formatBytes(pickedBytes())), estimate: escHtml(formatBytes(estimate)) })
+      : RK_MH("storage.compressingClipsSize", { clips: picked, size: escHtml(formatBytes(pickedBytes())) });
     showPhase("confirm");
   });
   els.back.addEventListener("click", () => showPhase("pick"));
@@ -671,8 +699,11 @@
     if (cmp.starting || !cmp.picked.size) return;
     cmp.starting = true;
     cmp.stopping = false;
+    clearTimeout(cmp.timer);
+    cmp.timer = 0;
     els.start.disabled = true;
     setStatus(els.cmpStatus, "");
+    setStatus(els.runStatus, "");
     const clips = cmp.clips.filter(clip => cmp.picked.has(clip.name)).map(({name, version}) => ({name, version}));
     // transition into the running view immediately so the user sees feedback before ffprobe/start finishes
     showPhase("run");
@@ -685,12 +716,14 @@
       } else {
         paintRun({ running:true, percent:0, done:0, failed:0, total:started.count, mode:started.mode, current:clips[0] ? clips[0].name : "", savedText:"0 B" });
       }
+      cmp.starting = false;
       pollCompress();
     } catch (err) {
+      cmp.starting = false;
       cmp.stopping = false;
       showPhase("pick");
       setStatus(els.cmpStatus, err.message || RK_M("storage.couldNotStartCompressing"), true);
-      if (err.body && err.body.changed) await loadCandidates();
+      if (err.body && err.body.changed) await loadCandidates(true);
     } finally {
       cmp.starting = false;
       els.start.disabled = false;
@@ -702,6 +735,7 @@
     cmp.stopping = true;
     els.stop.disabled = true;
     els.stop.textContent = RK_M("common.stopping");
+    setStatus(els.runStatus, "");
     // if /storage/compress-start is still probing, let the start handler issue /storage/compress-cancel once the batch registers instead of hitting 409 and resetting cmp.stopping
     if (cmp.starting) return;
     try { await helperJson("/storage/compress-cancel", { method:"POST" }); }
@@ -709,7 +743,7 @@
       cmp.stopping = false;
       els.stop.disabled = false;
       els.stop.textContent = RK_M("common.stop");
-      setStatus(els.cmpStatus, err.message, true);
+      setStatus(els.runStatus, err.message || RK_M("storage.couldNotStartCompressing"), true);
     }
     pollCompress();
   });
@@ -760,7 +794,7 @@
   // one read of the run: the ring follows it while it goes, and the result shows once when it ends
   let pollingCompress = false;
   async function pollCompress() {
-    if (pollingCompress) return;
+    if (pollingCompress || cmp.starting) return;
     pollingCompress = true;
     clearTimeout(cmp.timer);
     cmp.timer = 0;
@@ -818,7 +852,11 @@
     cmp.picked = new Set();
     if (cmp.phase === "confirm") showPhase("pick");
     // favorites start out of the list the way the storage settings say, and the switch only changes it for this visit
-    refresh(true).then(() => { els.skipFav.checked = !summary || summary.skipFavorites !== false; pollCompress(); loadCandidates(); });
+    refresh(true).then(async () => {
+      els.skipFav.checked = !summary || summary.skipFavorites !== false;
+      await pollCompress();
+      if (cmp.phase === "pick") loadCandidates();
+    });
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (shown && !busy) refresh(false); }, 5000);
   };
@@ -838,6 +876,20 @@
     if (!cmp.timer) pollCompress();
   });
 
+  if (window.RKEvents) {
+    let sseKick = 0;
+    const kickStorage = () => {
+      if (!shown || sseKick) return;
+      sseKick = setTimeout(() => {
+        sseKick = 0;
+        if (!shown) return;
+        if (!busy) refresh(false);
+        pollCompress();
+      }, 120);
+    };
+    window.RKEvents.on("storage", kickStorage);
+    window.RKEvents.on("jobs", kickStorage);
+  }
   if (window.RKHover) RKHover.apply(document, { control:".btn" });
   if (window.RKTooltip) RKTooltip.watch(document.body);
   showPhase("pick");

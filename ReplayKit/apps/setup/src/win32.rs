@@ -1,8 +1,7 @@
 // win32 filesystem, process, registry, and string helpers shared across setup modules
-use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Storage::FileSystem::{
@@ -26,17 +25,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
-pub fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-pub fn wide_os(s: &OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
-}
-
-pub fn wide_path(p: &Path) -> Vec<u16> {
-    wide_os(p.as_os_str())
-}
+pub use replaykit_shared::win32_common::{
+    normalize_full_path as full_path, to_wide_null as wide,
+    to_wide_path as wide_path,
+};
 
 // every dll this exe imports is a windows one, and the setup runs as admin from the folder it was downloaded to, so a dll of the same name dropped next to it must never be the one loaded
 pub fn harden_dll_search() {
@@ -47,28 +39,6 @@ pub fn harden_dll_search() {
 
 pub fn current_exe_path() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
-}
-
-pub fn full_path(p: &Path) -> PathBuf {
-    // lexical normalization matching .NET Path.GetFullPath (works for non-existent paths without \\?\ prefix)
-    let abs = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_default().join(p)
-    };
-    let mut out = PathBuf::new();
-    for comp in abs.components() {
-        match comp {
-            std::path::Component::Prefix(pre) => out.push(pre.as_os_str()),
-            std::path::Component::RootDir => out.push(comp.as_os_str()),
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::Normal(seg) => out.push(seg),
-        }
-    }
-    out
 }
 
 pub fn full_path_str(p: &Path) -> String {

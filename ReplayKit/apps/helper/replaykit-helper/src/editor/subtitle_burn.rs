@@ -570,6 +570,7 @@ impl SubtitleBurn {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_slice(&self, sb: &mut String, a: f64, b: f64, width: i32, height: i32, k: f64, offset: f64) {
         let margin_x = width as f64 * 0.05;
         let margin_v = height as f64 * 0.07;

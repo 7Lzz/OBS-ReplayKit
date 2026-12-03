@@ -1,3 +1,4 @@
+#![allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
 // pure rust port of rnnoise (xiph, bsd-3-clause)
 use std::sync::OnceLock;
 

@@ -452,7 +452,7 @@ pub fn library() -> Result<Value, String> {
         .map(|(id, e)| Game::simple(id, e.get("name").and_then(Value::as_str).unwrap_or("")))
         .collect();
     let mut played = game_catalog::played(&seen, false)?;
-    played.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    played.sort_by_key(|a| a.name.to_lowercase());
     let mut listed: Vec<Map<String, Value>> = games.into_iter().map(|(_, e)| e).collect();
     listed.sort_by(|a, b| a.get("name").and_then(Value::as_str).unwrap_or("").cmp(b.get("name").and_then(Value::as_str).unwrap_or("")));
     let hidden: Vec<String> = game_catalog::hidden()?.into_iter().collect();

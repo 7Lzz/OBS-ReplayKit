@@ -57,7 +57,7 @@
     position:relative;
   }
   .wiz-head { padding:0 8px 10px 0; }
-  .wiz-tabs { display:flex; align-items:center; gap:2px; }
+  .wiz-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:4px 2px; }
   .tab {
     position:relative; flex:0 0 auto; display:inline-flex; align-items:center; gap:6px;
     height:30px; padding:0 11px 0 9px; border:0; border-radius:6px; background:transparent;
@@ -167,11 +167,12 @@
 
   .icon-grid { padding:4px 12px 0; }
 
-  .footer { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding:9px 8px 13px 0; }
-  .footer .status { margin-right:auto; font-size:12px; color:var(--muted); padding-left:4px; }
+  .footer { display:flex; justify-content:flex-end; align-items:center; gap:8px; padding:9px 8px 13px 0; min-width:0; }
+  .footer .status { flex:1 1 0; min-width:0; margin-right:auto; font-size:12px; color:var(--muted); padding-left:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .footer .status.bad { color:var(--danger); }
   .footer .status.good { color:var(--success); }
   .btn {
+    flex:none; white-space:nowrap;
     min-width:52px; height:30px; border:1px solid var(--field); border-radius:4px;
     background:var(--field); color:var(--text); padding:0 13px; cursor:pointer;
   }
@@ -513,9 +514,33 @@
   }
   function fillCombo(combo, options) { combo.dataset.options = JSON.stringify(options || []); setComboValue(combo, comboValue(combo), false); }
   function closeCombos(except) {
-    document.querySelectorAll(".combo.is-open").forEach((c) => { if (c !== except) { c.classList.remove("is-open"); c.setAttribute("aria-expanded", "false"); } });
+    document.querySelectorAll(".combo.is-open").forEach((c) => {
+      if (c === except) return;
+      c.classList.remove("is-open", "is-up");
+      c.setAttribute("aria-expanded", "false");
+      const m = c.querySelector(".combo-menu");
+      if (m) { m.style.removeProperty("max-height"); m.style.removeProperty("top"); m.style.removeProperty("bottom"); }
+    });
   }
-  function openCombo(combo) { closeCombos(combo); combo.classList.add("is-open"); combo.setAttribute("aria-expanded", "true"); }
+  function openCombo(combo) {
+    closeCombos(combo);
+    const menu = combo.querySelector(".combo-menu");
+    const box = combo.closest(".box");
+    const rect = combo.getBoundingClientRect();
+    const bounds = box ? box.getBoundingClientRect() : { top: 8, bottom: window.innerHeight - 8 };
+    const below = Math.max(0, bounds.bottom - rect.bottom - 10);
+    const above = Math.max(0, rect.top - bounds.top - 10);
+    const up = below < 160 && above > below;
+    combo.classList.toggle("is-up", up);
+    if (menu) {
+      menu.style.maxHeight = Math.max(96, Math.min(260, up ? above : below)) + "px";
+      menu.style.top = up ? "auto" : "calc(100% + 4px)";
+      menu.style.bottom = up ? "calc(100% + 4px)" : "auto";
+    }
+    combo.classList.add("is-open");
+    combo.setAttribute("aria-expanded", "true");
+  }
+  document.querySelector(".box").addEventListener("scroll", () => closeCombos(), { passive: true });
   // the shared partials bring their own combos and wire them themselves -- claiming those here put two toggle handlers on one button, which opened then immediately closed the menu
   document.querySelectorAll(".combo:not([data-self-wired])").forEach((combo) => {
     combo.querySelector(".combo-button").addEventListener("click", (e) => {
@@ -660,6 +685,7 @@
     field.el.addEventListener("focus", () => beginHotkeyCapture(name));
     field.el.addEventListener("blur", () => { releaseHotkeyCapture(true); syncHotkeyField(name); });
     field.el.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) return;
       e.preventDefault();
       e.stopPropagation();
       if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
@@ -713,7 +739,7 @@
     if (window.RKOverlayPreview) { if (n === 6) { RKOverlayPreview.refresh(); RKOverlayPreview.start(); } else RKOverlayPreview.stop(); }
     // the mic level monitor and any running test only live while this step is on screen, so leaving it ends both
     if (window.RKMic) RKMic.setVisible(n === 4);
-    setStatus("");
+    if (settingsRead) setStatus("");
   }
   els.backBtn.addEventListener("click", () => { if (typeof step === "number" && step > 1) showStep(step - 1); });
   els.nextBtn.addEventListener("click", async () => {
@@ -813,9 +839,9 @@
       if (typeof g.captureDisplay === "string" && g.captureDisplay) state.captureDisplay = g.captureDisplay;
       if (typeof g.recordingBuffer === "string" && g.recordingBuffer) state.recordingBuffer = g.recordingBuffer;
       if (Number.isFinite(g.replaySeconds)) state.replaySeconds = g.replaySeconds;
-      if (g.clipKeybind && g.clipKeybind.key) state.clipKeybind = g.clipKeybind;
-      if (g.recordingKeybind && g.recordingKeybind.key) state.recordingKeybind = g.recordingKeybind;
-      if (g.openClipsKeybind && g.openClipsKeybind.key) state.openClipsKeybind = g.openClipsKeybind;
+      if (g.clipKeybind && typeof g.clipKeybind === "object") state.clipKeybind = g.clipKeybind;
+      if (g.recordingKeybind && typeof g.recordingKeybind === "object") state.recordingKeybind = g.recordingKeybind;
+      if (g.openClipsKeybind && typeof g.openClipsKeybind === "object") state.openClipsKeybind = g.openClipsKeybind;
       [
         "micDeviceId","micVolume","micInputSensitivity",
         "overlayStyle","bongoMode","overlayFlipH","overlayOpacity","overlayScale","overlayRotation","overlayHueShift","overlayColorMultiply","overlayColorAdd","overlayPosition",
@@ -856,14 +882,20 @@
     if (window.RKMic) RKMic.init({ get:hostGet, set:hostSet, onChange:() => {} });
     if (window.RKOverlay) RKOverlay.init({ get:hostGet, set:hostSet, styles:opts.overlays || [], modes:opts.bongoModes || [], onChange:() => { if (window.RKOverlayPreview) RKOverlayPreview.refresh(); } });
     // stored per style, becuase the two overlays are nothing alike in size and one shared corner would put the other one off the canvas
-    if (window.RKOverlayPreview) RKOverlayPreview.init(() => state, (x, y) => {
-      const style = state.overlayStyle;
-      if (style !== "input_overlay" && style !== "bongo_cat") return;
-      state.overlayPosition = Object.assign({}, state.overlayPosition);
-      state.overlayPosition[style] = { x, y };
-    }, (pct) => { setOverlayTransform(pct, state.overlayRotation); }, (degrees) => { setOverlayTransform(state.overlayScale, degrees); }, false,
-    () => { setOverlayTransform(window.RK_SETTING_DEFAULTS.overlayScale, window.RK_SETTING_DEFAULTS.overlayRotation); });
-    if (window.RKAppearance) RKAppearance.init({ state, onChange:() => {}, setStatus, clipsPreview:true });
+    if (window.RKOverlayPreview) {
+      if (opts.inputOverlay && RKOverlayPreview.setLayouts) RKOverlayPreview.setLayouts(opts.inputOverlay);
+      RKOverlayPreview.init(() => state, (x, y) => {
+        const style = state.overlayStyle;
+        if (style !== "input_overlay" && style !== "bongo_cat") return;
+        state.overlayPosition = Object.assign({}, state.overlayPosition);
+        state.overlayPosition[style] = { x, y };
+      }, (pct) => { setOverlayTransform(pct, state.overlayRotation); }, (degrees) => { setOverlayTransform(state.overlayScale, degrees); }, false,
+      () => { setOverlayTransform(window.RK_SETTING_DEFAULTS.overlayScale, window.RK_SETTING_DEFAULTS.overlayRotation); });
+    }
+    if (window.RKAppearance) {
+      RKAppearance.init({ state, onChange:() => {}, setStatus, clipsPreview:true });
+      RKAppearance.sync();
+    }
 
     showStep(1);
   }

@@ -46,7 +46,7 @@ fn run() -> i32 {
         eprintln!("OBSReplayKit: could not load {}.", dll.display());
         return 1;
     }
-    let sym = unsafe { GetProcAddress(module, b"RunHelper\0".as_ptr()) };
+    let sym = unsafe { GetProcAddress(module, c"RunHelper".as_ptr().cast()) };
     let Some(proc) = sym else {
         eprintln!("OBSReplayKit: RunHelper entry point missing in replaykit_helper.dll.");
         return 1;

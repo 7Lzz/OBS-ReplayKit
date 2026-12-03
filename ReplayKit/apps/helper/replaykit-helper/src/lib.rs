@@ -301,7 +301,7 @@ fn run_server(args: &[String]) -> i32 {
     config::load_config();
     config::clear_logs_at_startup();
 
-    state_layout::run(&config::get_replaykit_root(), |msg| log::write(msg));
+    state_layout::run(&config::get_replaykit_root(), log::write);
     settings::keep_legacy_default_clip_dir();
     upload::clear_stale_compressed_temp_files();
     editor::voiceover_remove_abandoned_takes();

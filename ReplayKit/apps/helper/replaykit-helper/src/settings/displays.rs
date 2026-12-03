@@ -81,6 +81,7 @@ struct DisplayConfigSourceMode {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[derive(Default)]
 struct DisplayConfigModeInfo {
     info_type: i32,
     id: u32,
@@ -89,17 +90,6 @@ struct DisplayConfigModeInfo {
     _union_pad: [u8; 28],
 }
 
-impl Default for DisplayConfigModeInfo {
-    fn default() -> Self {
-        Self {
-            info_type: 0,
-            id: 0,
-            adapter_id: Luid::default(),
-            source_mode: DisplayConfigSourceMode::default(),
-            _union_pad: [0u8; 28],
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]

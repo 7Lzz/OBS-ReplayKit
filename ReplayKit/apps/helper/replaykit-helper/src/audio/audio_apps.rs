@@ -224,7 +224,7 @@ fn save_seen_locked(seen: &HashMap<String, SeenApp>) {
         let _ = fs::create_dir_all(parent);
     }
     let mut values: Vec<&SeenApp> = seen.values().collect();
-    values.sort_by(|a, b| b.last_seen_utc.cmp(&a.last_seen_utc));
+    values.sort_by_key(|a| std::cmp::Reverse(a.last_seen_utc));
     let apps: Vec<Value> = values
         .into_iter()
         .take(MAX_SEEN)

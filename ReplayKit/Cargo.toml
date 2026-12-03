@@ -6,6 +6,7 @@ members = [
     "apps/helper/obs-replaykit",
     "apps/setup",
     "apps/share-window",
+    "apps/process-host",
     "xtask",
 ]
 

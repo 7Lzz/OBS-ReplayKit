@@ -135,8 +135,7 @@ impl AudioPlan {
                 let io = t.as_object().ok_or_else(bad)?;
                 let import_src = io.get("src").and_then(Value::as_i64).unwrap_or(-1) as i32;
                 let import_id = io.get("id").and_then(Value::as_str).unwrap_or("");
-                if import_src < IMPORT_BASE
-                    || import_src >= IMPORT_BASE + 100_000
+                if !(IMPORT_BASE..IMPORT_BASE + 100_000).contains(&import_src)
                     || !audio_imports::is_id(import_id)
                     || plan.imports.iter().any(|i| i.src == import_src)
                 {

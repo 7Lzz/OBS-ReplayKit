@@ -50,6 +50,7 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+#[derive(Default)]
 struct ObsUpdateState {
     started: bool,
     enabled: bool,
@@ -58,17 +59,6 @@ struct ObsUpdateState {
     ready_version: String,
 }
 
-impl Default for ObsUpdateState {
-    fn default() -> Self {
-        Self {
-            started: false,
-            enabled: false,
-            latest: String::new(),
-            checked_at: None,
-            ready_version: String::new(),
-        }
-    }
-}
 
 fn st() -> &'static Mutex<ObsUpdateState> {
     static S: OnceLock<Mutex<ObsUpdateState>> = OnceLock::new();

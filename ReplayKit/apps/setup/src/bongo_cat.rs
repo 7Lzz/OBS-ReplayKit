@@ -260,7 +260,7 @@ pub fn install_bongo_cat(log: &mut dyn FnMut(&str)) -> bool {
         return finish_install(log);
     }
     let obs_dir = config::programfiles_obs_dir();
-    if !obs::core_installed_at(&obs_dir) {
+    if !obs::core_installed_at(obs_dir) {
         log(&format!(
             "OBS is not installed at {} (no bin\\64bit\\obs64.exe); skipping Bongo Cat",
             obs_dir.display()
