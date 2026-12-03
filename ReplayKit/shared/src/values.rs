@@ -395,6 +395,8 @@ pub const BUNDLE_WIN_CAPTURE_AUDIO_DATA_DIR: &str = "data/obs-plugins/win-captur
 pub const BUNDLE_INSTALLERS_ZIP: &str = "installers.zip";
 pub const BUNDLE_VB_CABLE_PACK: &str = "VBCABLE_Driver_Pack45.zip";
 pub const BUNDLE_SHADERFILTER_ZIP: &str = "obs-shaderfilter.zip";
+// minimum valid single-file installer exe size (a build missing its embedded bundle is ~3 MB)
+pub const MIN_INSTALLER_EXE_BYTES: u64 = 5 * 1024 * 1024;
 
 // pin the archive so later changes to the repository layout cannot break released installers.
 pub const VIDEO_TOOLS_ARCHIVE_URL: &str = "https://raw.githubusercontent.com/7Lzz/OBS-ReplayKit/cba0a30cb3112f649dbb51dcef987ca3189654f5/ReplayKit/downloads/ffmpeg-tools.zip";

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-const MIN_BYTES: u64 = 10 * 1024 * 1024;
+const MIN_BYTES: u64 = crate::shared_values::MIN_INSTALLER_EXE_BYTES;
 const NOTICE_KEY: &str = "setup-file-missing";
 
 #[derive(Clone, Debug)]

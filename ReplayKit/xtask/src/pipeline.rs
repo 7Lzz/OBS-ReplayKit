@@ -283,7 +283,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
         let size = fs::metadata(&exe)
             .map_err(|e| format!("Could not stat {}: {e}", exe.display()))?
             .len();
-        if size < 10 * 1024 * 1024 {
+        if size < replaykit_shared::values::MIN_INSTALLER_EXE_BYTES {
             return Err("Installer is smaller than the required payload.".to_string());
         }
         for entry in fs::read_dir(&publish_dir)

@@ -44,7 +44,7 @@ use windows::core::PCWSTR;
 
 pub const INSTALLER_ASSET: &str = "OBSReplayKit.exe";
 pub const CHECKSUMS_ASSET: &str = "OBSReplayKit.exe.sha256";
-pub const MIN_INSTALLER_BYTES: u64 = 10 * 1024 * 1024;
+pub const MIN_INSTALLER_BYTES: u64 = crate::shared_values::MIN_INSTALLER_EXE_BYTES;
 const UPDATE_WINDOW_FOLDER_PREFIX: &str = "update-window-";
 const FAILURE_QUIET_SECS: i64 = 3600;
 const RELEASE_CACHE_TTL_SECS: u64 = 30 * 60;

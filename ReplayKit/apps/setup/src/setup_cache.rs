@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 // the floor the updater also puts on a download: a build without its payload falls far under it
-pub const MIN_EXE_BYTES: u64 = 10 * 1024 * 1024;
+pub const MIN_EXE_BYTES: u64 = replaykit_shared::values::MIN_INSTALLER_EXE_BYTES;
 
 pub fn meta_path(exe_path: &Path) -> PathBuf {
     PathBuf::from(format!("{}.json", exe_path.display()))
