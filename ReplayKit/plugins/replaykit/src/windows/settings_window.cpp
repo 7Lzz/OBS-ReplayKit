@@ -37,6 +37,11 @@ void CreateSettingsWindow()
 	QVBoxLayout *layout = new QVBoxLayout(win);
 	layout->setContentsMargins(0, 0, 0, 0);
 	QCefWidget *browser = g_cef->create_widget(win, HelperUrl("/settings-view"), nullptr);
+	if (!browser) {
+		blog(LOG_WARNING, "[replaykit] obs-browser returned null creating the settings window");
+		delete win;
+		return;
+	}
 	layout->addWidget(browser);
 	win->browser = browser;
 

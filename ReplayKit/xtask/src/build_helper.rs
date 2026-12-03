@@ -1,46 +1,16 @@
 // build the native rust helper (OBSReplayKit.exe stub + replaykit_helper.dll, static CRT + static WebView2Loader); the cargo profile is release for a development build and dist for a release build
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
-use serde::{Deserialize, Serialize};
-
 use crate::layout::{
-    BuildLayout, assert_build_path, collect_files_recursive, copy_file_to_dir, find_cargo,
-    sha256_file_upper,
+    BuildLayout, BuildStamp, RUST_TARGET_TRIPLE, assert_build_path, collect_files_recursive,
+    copy_file_to_dir, find_cargo, fingerprint_files, has_ext, rustflags_with_static_crt,
 };
 use crate::vs::run_streaming;
 
-const TARGET_TRIPLE: &str = "x86_64-pc-windows-msvc";
 const REQUIRED_FILES: &[&str] = &["OBSReplayKit.exe", "replaykit_helper.dll"];
-
-#[derive(Serialize, Deserialize)]
-struct HelperStamp {
-    inputs: String,
-    outputs: String,
-}
-
-fn fingerprint(paths: &[PathBuf]) -> Result<String, String> {
-    let mut sorted = paths.to_vec();
-    sorted.sort();
-    let mut lines = Vec::with_capacity(sorted.len());
-    for p in sorted {
-        if !p.is_file() {
-            lines.push(format!("missing:{}", p.display()));
-        } else {
-            let hash = sha256_file_upper(&p)?;
-            lines.push(format!("{}\t{hash}", p.display()));
-        }
-    }
-    Ok(lines.join("\n"))
-}
-
-fn has_ext(path: &Path, exts: &[&str]) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| exts.iter().any(|want| e.eq_ignore_ascii_case(want)))
-}
 
 pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
     if cargo_profile != "release" && cargo_profile != "dist" {
@@ -57,7 +27,7 @@ pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
         .cache
         .join("rust")
         .join("target")
-        .join(TARGET_TRIPLE)
+        .join(RUST_TARGET_TRIPLE)
         .join(cargo_profile);
     let stamp_path = layout.cache.join("helper").join("helper-build.json");
     assert_build_path(&out_dir)?;
@@ -84,12 +54,12 @@ pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
     let outputs: Vec<PathBuf> = REQUIRED_FILES.iter().map(|f| out_dir.join(f)).collect();
 
     // the profile is part of the input, so switching between a development and a release build always builds again
-    let input_hash = format!("profile:{cargo_profile}\n{}", fingerprint(&inputs)?);
-    let output_hash = fingerprint(&outputs)?;
+    let input_hash = format!("profile:{cargo_profile}\n{}", fingerprint_files(&inputs)?);
+    let output_hash = fingerprint_files(&outputs)?;
 
     if stamp_path.is_file()
         && let Ok(raw) = fs::read_to_string(&stamp_path)
-        && let Ok(stamp) = serde_json::from_str::<HelperStamp>(&raw)
+        && let Ok(stamp) = serde_json::from_str::<BuildStamp>(&raw)
         && stamp.inputs == input_hash
         && stamp.outputs == output_hash
     {
@@ -99,10 +69,7 @@ pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
 
     let cargo = find_cargo()?;
     // link the CRT statically so the helper stub and dll have zero VCRUNTIME140.dll dependency and share the same target cache as setup
-    let rustflags = match std::env::var("RUSTFLAGS") {
-        Ok(prev) if !prev.trim().is_empty() => format!("{prev} -C target-feature=+crt-static"),
-        _ => "-C target-feature=+crt-static".to_string(),
-    };
+    let rustflags = rustflags_with_static_crt(None);
     let mut cmd = Command::new(&cargo);
     cmd.current_dir(&layout.kit_root)
         .env("RUSTFLAGS", rustflags)
@@ -111,7 +78,7 @@ pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
             "--profile",
             cargo_profile,
             "--target",
-            TARGET_TRIPLE,
+            RUST_TARGET_TRIPLE,
             "-p",
             "replaykit-helper",
             "-p",
@@ -137,9 +104,9 @@ pub fn run(layout: &BuildLayout, cargo_profile: &str) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     }
-    let stamp = HelperStamp {
+    let stamp = BuildStamp {
         inputs: input_hash,
-        outputs: fingerprint(&outputs)?,
+        outputs: fingerprint_files(&outputs)?,
     };
     let json = serde_json::to_string_pretty(&stamp)
         .map_err(|e| format!("Could not serialize helper stamp: {e}"))?;

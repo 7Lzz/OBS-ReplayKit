@@ -1,4 +1,4 @@
-// the shaders of the share window, compiled by fxc at build time with warnings as errors: the picture shader draws a texture, the ground shader a plain ground or the moving theme ground of share_motion.hlsl, which cmake makes from ui/partials/_share-motion.html
+// the shaders of the share window, compiled by fxc at build time with warnings as errors: the picture shader draws a texture, the ground shader a plain ground or the moving theme ground of share_motion.hlsl, which build.rs makes from ui/partials/_share-motion.html
 Texture2D image : register(t0);
 Texture2D swirlMask : register(t1);
 SamplerState linearSampler : register(s0);

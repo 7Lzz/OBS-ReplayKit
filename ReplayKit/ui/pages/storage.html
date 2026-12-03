@@ -702,6 +702,8 @@
     cmp.stopping = true;
     els.stop.disabled = true;
     els.stop.textContent = RK_M("common.stopping");
+    // if /storage/compress-start is still probing, let the start handler issue /storage/compress-cancel once the batch registers instead of hitting 409 and resetting cmp.stopping
+    if (cmp.starting) return;
     try { await helperJson("/storage/compress-cancel", { method:"POST" }); }
     catch (err) {
       cmp.stopping = false;

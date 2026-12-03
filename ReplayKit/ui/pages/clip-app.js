@@ -2321,7 +2321,7 @@ const CLIP_HOVER_PROFILES = {
       return;
     }
     // embedded in the obs window the page stays laid out while another view is showing, and drawing its first cards then is what lets it appear already filled when it is revealed
-    if ((document.hidden && !window.RKEmbedded) || !allClips.length) return;
+    if ((document.hidden && !window.RKEmbedded) || (!allClips.length && !saveGhostSlots())) return;
     if (theaterPreview) {
       pendingRenderOnTheaterExit = true;
       return;
@@ -2737,7 +2737,8 @@ const CLIP_HOVER_PROFILES = {
 
   async function cancelActiveUpload(filename, requestId, suppressToast) {
     // cancellation always wins, including while Create Link is still waiting for /upload to return its request ID.
-    if (filename) { linkTransitionBusy.add(filename); bulkUploadInFlight.delete(filename); }
+    // do not remove filename from linkTransitionBusy here because onCreateLink owns that lock; inFlightCancels tracks the cancel request itself.
+    if (filename) bulkUploadInFlight.delete(filename);
     try {
       // repaint the card before the helper round-trip. drop every local trace of the job and null out the last status snapshot so renderActions cant re-derive "uploading" from stale data; the grace window in syncUploadJobState covers the poll or two before the helper catches up.
       if (filename) {
@@ -2779,7 +2780,7 @@ const CLIP_HOVER_PROFILES = {
       }
       scheduleNextPoll(POLL_FAST_MS);
     } finally {
-      if (filename) linkTransitionBusy.delete(filename);
+      // no-op: linkTransitionBusy belongs to onCreateLink
     }
   }
 
@@ -3707,7 +3708,7 @@ const CLIP_HOVER_PROFILES = {
       }
       // a card of the drafts tab opens its draft in the editor instead, unless it is the big player of theater or full screen
       if (card.classList.contains("is-draft-card") && !card.classList.contains("is-theater-card") && !card.closest(".rk-fs") && !document.fullscreenElement) {
-        requestOpenEditor(loadedClips.find((c) => c.name === card.dataset.name));
+        requestOpenEditor(currentClipForCard(card));
         return;
       }
       toggleVideoPlayback();
@@ -5286,7 +5287,7 @@ const CLIP_HOVER_PROFILES = {
     const restKey = (grouped ? "games|" : "") + allClips.map(c => c.name).join("\n");
     const restChanged = restKey !== lastRestKey;
     lastRestKey = restKey;
-    if (!restClips.length) {
+    if (!restClips.length && !saveGhostSlots()) {
       resetVirtualWindow();
       gridEl.style.display = "none";
       topSpacerEl.style.display = "none";
@@ -5575,6 +5576,9 @@ const CLIP_HOVER_PROFILES = {
       uploadCompleted = jobSync.completed.length > 0;
       if (jobSync.completed.some(job => isFavorite(job.clipName))) refreshFavoriteClips();
       const byName = new Map();
+      // preserve out-of-page resolved favorites and drafts so older favorite/draft cards keep their clip metadata across 1s polls
+      for (const c of resolvedFavoriteClips) if (c && c.name) byName.set(c.name, c);
+      for (const [k, c] of resolvedDraftClips) if (c && k) byName.set(k, c);
       for (const c of clips) byName.set(c.name, c);
       lastClipsByName = byName;
       const uploadError = jobSync.newErrors.length ? jobSync.newErrors[0].error : "";
@@ -6555,6 +6559,10 @@ const CLIP_HOVER_PROFILES = {
         try {
           const upload = await triggerUpload(name, true);
           pending.requestId = String((upload && upload.requestId) || "");
+          if (bulkUploadAbort || cancelledUploads.has(name) || !bulkUploadQueued.has(name)) {
+            await cancelActiveUpload(name, pending.requestId, true);
+            break;
+          }
           started++;
           handedOff = true;
           bulkUploadInFlight.add(name);

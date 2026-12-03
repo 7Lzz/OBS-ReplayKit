@@ -42,7 +42,7 @@ Commands:
                                            Build vendored win-capture-audio plugin
   build-input-overlay [--work-dir DIR] [--out-dir DIR]
                                            Build pinned input-overlay plugin
-  build-share-window [--work-dir DIR] [--out-dir DIR]
+  build-share-window [--profile release|dist] [--out-dir DIR]
                                            Build ReplayKitShare.exe
   verify-obs                               Check bundled plugins against every OBS line
   build-process-host [--version VER] [--work-dir DIR] [--out-dir DIR]
@@ -216,18 +216,18 @@ fn dispatch(args: &[String]) -> Result<(), (i32, String)> {
                 .map_err(|e| (1, e))
         }
         "build-share-window" => {
-            let mut work_dir: Option<PathBuf> = None;
+            let mut profile = "release".to_string();
             let mut out_dir: Option<PathBuf> = None;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--work-dir" => work_dir = Some(PathBuf::from(next_arg(rest, &mut i, "--work-dir").map_err(|e| (2, e))?)),
+                    "--profile" => profile = next_arg(rest, &mut i, "--profile").map_err(|e| (2, e))?,
                     "--out-dir" => out_dir = Some(PathBuf::from(next_arg(rest, &mut i, "--out-dir").map_err(|e| (2, e))?)),
                     other => return Err((2, format!("Unknown build-share-window option: {other}"))),
                 }
                 i += 1;
             }
-            share_window::run(&layout, work_dir.as_deref(), out_dir.as_deref()).map_err(|e| (1, e))
+            share_window::run(&layout, &profile, out_dir.as_deref()).map_err(|e| (1, e))
         }
         "verify-obs" => verify_obs::run(&layout).map_err(|e| (1, e)),
         "build-process-host" => {

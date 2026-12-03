@@ -37,6 +37,7 @@ static_assert(sizeof(Header) == kProgramPreviewHeaderBytes, "the header must mat
 // start, stop and the keep alive run on the pipe thread and the ui thread, so they take this lock
 std::mutex g_control;
 bool g_running = false;
+bool g_shuttingDown = false;
 std::thread g_worker;
 HANDLE g_mapping = nullptr;
 uint8_t *g_view = nullptr;
@@ -204,7 +205,6 @@ bool StoppedWhenIdle()
 	std::unique_lock<std::mutex> control(g_control, std::try_to_lock);
 	if (!control.owns_lock() || AskedLately())
 		return false;
-	g_worker.detach();
 	Teardown();
 	return true;
 }
@@ -269,11 +269,29 @@ bool Start()
 		g_hasFrame = false;
 	}
 	g_busy.store(false);
+	if (g_worker.joinable())
+		g_worker.join();
 	g_worker = std::thread(RunWorker);
 
 	obs_add_main_rendered_callback(OnRendered, nullptr);
 	blog(LOG_INFO, "[replaykit] program preview on at %ux%u", width, height);
 	return true;
+}
+
+void StopLocked()
+{
+	if (g_running) {
+		obs_remove_main_rendered_callback(OnRendered, nullptr);
+		{
+			std::lock_guard<std::mutex> frameLock(g_frameLock);
+			g_quit = true;
+		}
+		g_frameReady.notify_one();
+	}
+	if (g_worker.joinable())
+		g_worker.join();
+	if (g_running)
+		Teardown();
 }
 
 }
@@ -282,6 +300,8 @@ void ProgramPreviewKeepAlive()
 {
 	g_askedAt.store(Now());
 	std::lock_guard<std::mutex> lock(g_control);
+	if (g_shuttingDown)
+		return;
 	if (!g_running)
 		g_running = Start();
 }
@@ -290,17 +310,15 @@ void ProgramPreviewStop()
 {
 	g_askedAt.store(0);
 	std::lock_guard<std::mutex> lock(g_control);
-	if (!g_running)
-		return;
-	obs_remove_main_rendered_callback(OnRendered, nullptr);
-	{
-		std::lock_guard<std::mutex> frameLock(g_frameLock);
-		g_quit = true;
-	}
-	g_frameReady.notify_one();
-	if (g_worker.joinable())
-		g_worker.join();
-	Teardown();
+	StopLocked();
+}
+
+void ProgramPreviewShutdown()
+{
+	g_askedAt.store(0);
+	std::lock_guard<std::mutex> lock(g_control);
+	g_shuttingDown = true;
+	StopLocked();
 }
 
 }

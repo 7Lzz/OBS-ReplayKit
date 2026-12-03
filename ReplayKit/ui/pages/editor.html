@@ -1522,6 +1522,7 @@ window.__rkEditorApi = (function () {
         trimVideo.currentTime = start;
       }
       trimPreviewActive = true;
+      trimLastProgressAt = Date.now();
       trimVideo.play().catch(() => {});
     } else {
       trimPreviewActive = false;
@@ -1529,7 +1530,7 @@ window.__rkEditorApi = (function () {
     }
   }
   trimPlayPauseBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePlayback(); });
-  trimVideo.addEventListener("play",  syncTrimPlayIcon);
+  trimVideo.addEventListener("play",  () => { trimLastProgressAt = Date.now(); syncTrimPlayIcon(); });
   trimVideo.addEventListener("pause", syncTrimPlayIcon);
   // the video reports its time only about four times a second, so the playhead and the time of the toolbar step by tenths of a second unevenly; while it plays they follow it every frame instead
   let trimClockRaf = 0;
@@ -1594,8 +1595,9 @@ window.__rkEditorApi = (function () {
     const onRecovered = () => {
       cleanup();
       trimVideo.currentTime = resumeTime;
-      trimPreviewActive = wasPreviewing;
-      trimVideo.play().catch(() => {});
+      if (wasPreviewing && trimPreviewActive && !trimSaving) {
+        trimVideo.play().catch(() => {});
+      }
       trimLastProgressAt = Date.now();
       trimStallRecovering = false;
     };

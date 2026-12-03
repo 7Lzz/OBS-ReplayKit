@@ -11,10 +11,12 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::core::PCWSTR;
 
-use crate::layout::{BuildLayout, assert_build_path, copy_file_creating_parents, find_cargo, to_wide_null};
+use crate::layout::{
+    BuildLayout, RUST_TARGET_TRIPLE, assert_build_path, copy_file_creating_parents, find_cargo,
+    rustflags_with_static_crt, to_wide_null,
+};
 use crate::vs::run_streaming;
 
-const TARGET_TRIPLE: &str = "x86_64-pc-windows-msvc";
 const RT_RCDATA: PCWSTR = PCWSTR(10usize as *const u16);
 
 fn embed_and_verify_rcdata(exe_path: &Path, bundle_path: &Path, resource_name: &str) -> Result<(), String> {
@@ -91,10 +93,7 @@ pub fn run(
     let cargo = find_cargo()?;
     let manifest = layout.kit_root.join("Cargo.toml");
     // link the CRT statically so the installer runs on a fresh Windows PC before the VC++ redistributable is installed
-    let rustflags = match std::env::var("RUSTFLAGS") {
-        Ok(prev) if !prev.trim().is_empty() => format!("{prev} -C target-feature=+crt-static"),
-        _ => "-C target-feature=+crt-static".to_string(),
-    };
+    let rustflags = rustflags_with_static_crt(None);
     let mut cmd = Command::new(&cargo);
     cmd.current_dir(&layout.kit_root)
         .env("RUSTFLAGS", rustflags)
@@ -103,7 +102,7 @@ pub fn run(
             "--profile",
             cargo_profile,
             "--target",
-            TARGET_TRIPLE,
+            RUST_TARGET_TRIPLE,
             "-p",
             "replaykit-setup",
             "--manifest-path",
@@ -115,7 +114,7 @@ pub fn run(
         .cache
         .join("rust")
         .join("target")
-        .join(TARGET_TRIPLE)
+        .join(RUST_TARGET_TRIPLE)
         .join(cargo_profile)
         .join("OBSReplayKit.exe");
     if !exe_src.is_file() {

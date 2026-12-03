@@ -201,7 +201,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
     plugins::input_overlay::run(layout, None, None)?;
 
     println!("[3e/4] Building the share window...");
-    share_window::run(layout, None, None)?;
+    share_window::run(layout, cargo_profile, None)?;
 
     println!("[3d/4] Checking the plugins against every OBS version...");
     verify_obs::run(layout)?;

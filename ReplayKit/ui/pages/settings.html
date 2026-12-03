@@ -2479,10 +2479,11 @@
   }
 
   function setStatus(text, kind) {
-    if (!els.statusLine) return;
-    els.statusLine.textContent = text || "";
-    els.statusLine.classList.toggle("good", kind === "good");
-    els.statusLine.classList.toggle("bad", kind === "bad");
+    const target = els.statusLine || els.saveNote;
+    if (!target) return;
+    target.textContent = text || "";
+    target.classList.toggle("good", kind === "good");
+    target.classList.toggle("bad", kind === "bad");
   }
 
   // the up to date note goes away on its own, like the card shown note of Share Preview
@@ -3553,7 +3554,13 @@
       field.setAttribute("aria-label", RK_M("settings.keyNumberOfModeKey", { number: slot + 1, mode, key: code ? BONGO_KEY_LABELS[code] || code : bongoNameLabel(name) }));
       field.textContent = field.classList.contains("is-listening") ? RK_M("settings.pressAKey") : code ? BONGO_KEY_LABELS[code] || code : bongoNameLabel(name);
       field.addEventListener("click", () => { bongoListening = { mode, slot }; paintBongoKeys(); els.bongoKeys.children[slot]?.focus(); });
-      field.addEventListener("blur", () => { if (!bongoRepainting && bongoListening && bongoListening.slot === slot) { bongoListening = null; paintBongoKeys(); } });
+      field.addEventListener("blur", (e) => {
+        if (bongoRepainting || !bongoListening || bongoListening.slot !== slot) return;
+        // clicking directly onto another bongo slot fires blur before that slot's click; let its click switch slots instead of tearing down its DOM node mid-click
+        if (e.relatedTarget && els.bongoKeys.contains(e.relatedTarget)) return;
+        bongoListening = null;
+        paintBongoKeys();
+      });
       els.bongoKeys.appendChild(field);
     });
     document.getElementById("resetBongoKeys").classList.toggle("is-default", !given.some(Boolean));
@@ -4911,6 +4918,7 @@
     leaving = true;
     closeLeaveModal();
     try {
+      while (saveInFlight) await saveRun.catch(() => false);
       if (save) {
         await saveSettings(needsObsRestart());
         if (dirty) return;

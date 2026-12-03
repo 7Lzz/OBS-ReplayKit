@@ -424,6 +424,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "replaykit-share-window"
+version = "1.5.1"
+dependencies = [
+ "replaykit-shared",
+ "windows",
+ "windows-core 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "replaykit-shared"
 version = "1.5.1"
 dependencies = [

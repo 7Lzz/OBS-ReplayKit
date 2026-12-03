@@ -6,9 +6,17 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub const RUST_TARGET_TRIPLE: &str = "x86_64-pc-windows-msvc";
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+#[derive(Serialize, Deserialize)]
+pub struct BuildStamp {
+    pub inputs: String,
+    pub outputs: String,
+}
 
 pub struct BuildLayout {
     pub kit_root: PathBuf,
@@ -292,6 +300,38 @@ pub fn find_cargo() -> Result<PathBuf, String> {
 
 pub fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn has_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.iter().any(|want| e.eq_ignore_ascii_case(want)))
+}
+
+pub fn fingerprint_files(paths: &[PathBuf]) -> Result<String, String> {
+    let mut sorted = paths.to_vec();
+    sorted.sort();
+    let mut lines = Vec::with_capacity(sorted.len());
+    for p in sorted {
+        if !p.is_file() {
+            lines.push(format!("missing:{}", p.display()));
+        } else {
+            let hash = sha256_file_upper(&p)?;
+            lines.push(format!("{}\t{hash}", p.display()));
+        }
+    }
+    Ok(lines.join("\n"))
+}
+
+pub fn rustflags_with_static_crt(extra: Option<&str>) -> String {
+    let flags = match extra {
+        Some(e) if !e.trim().is_empty() => format!("-C target-feature=+crt-static {e}"),
+        _ => "-C target-feature=+crt-static".to_string(),
+    };
+    match std::env::var("RUSTFLAGS") {
+        Ok(prev) if !prev.trim().is_empty() => format!("{prev} {flags}"),
+        _ => flags,
+    }
 }
 
 pub fn path_is_inside(root: &Path, candidate: &Path) -> bool {

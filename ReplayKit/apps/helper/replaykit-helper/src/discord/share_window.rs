@@ -153,6 +153,7 @@ fn overlapped_write_all(pipe: HANDLE, event: HANDLE, data: &[u8], timeout_ms: u3
                     let w = WaitForSingleObject(event, rem);
                     if w != WAIT_OBJECT_0 {
                         let _ = CancelIo(pipe);
+                        let _ = GetOverlappedResult(pipe, &ov, &mut n, true);
                         return Err("timeout".into());
                     }
                     GetOverlappedResult(pipe, &ov, &mut n, false).map_err(|e| e.to_string())?;
@@ -195,6 +196,7 @@ fn overlapped_read_line(pipe: HANDLE, event: HANDLE, timeout_ms: u32) -> Result<
                     let w = WaitForSingleObject(event, rem);
                     if w != WAIT_OBJECT_0 {
                         let _ = CancelIo(pipe);
+                        let _ = GetOverlappedResult(pipe, &ov, &mut read, true);
                         return Ok(None);
                     }
                     match GetOverlappedResult(pipe, &ov, &mut read, false) {

@@ -2,6 +2,7 @@
 #include "prelude.hpp"
 #include "core/json_lite.hpp"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 
 namespace rk {
@@ -31,15 +32,35 @@ std::string ExtractJsonObjectField(const std::string &body, const char *field)
 
 std::string ExtractJsonStringField(const std::string &obj, const char *field)
 {
-	std::string marker = std::string("\"") + field + "\":\"";
-	size_t start = obj.find(marker);
-	if (start == std::string::npos)
+	const std::string needle = std::string("\"") + field + "\":";
+	size_t at = obj.find(needle);
+	if (at == std::string::npos)
 		return std::string();
-	start += marker.size();
-	size_t end = obj.find('"', start);
-	if (end == std::string::npos)
+	at += needle.size();
+	while (at < obj.size() && (obj[at] == ' ' || obj[at] == '\t'))
+		at++;
+	if (at >= obj.size() || obj[at] != '"')
 		return std::string();
-	return obj.substr(start, end - start);
+	const size_t open = at++;
+	while (at < obj.size()) {
+		if (obj[at] == '\\') {
+			at += 2;
+			continue;
+		}
+		if (obj[at] == '"') {
+			QByteArray wrapped;
+			wrapped.reserve(int(at - open + 3));
+			wrapped.append('[');
+			wrapped.append(obj.data() + open, qsizetype(at - open + 1));
+			wrapped.append(']');
+			const QJsonDocument doc = QJsonDocument::fromJson(wrapped);
+			if (doc.isArray() && !doc.array().isEmpty())
+				return doc.array().at(0).toString().toStdString();
+			return obj.substr(open + 1, at - open - 1);
+		}
+		at++;
+	}
+	return std::string();
 }
 
 // pulls an integer field out of the small known-shape helper responses, same reasoning as JsonBoolField

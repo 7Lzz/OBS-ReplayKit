@@ -5,6 +5,7 @@ members = [
     "apps/helper/replaykit-helper",
     "apps/helper/obs-replaykit",
     "apps/setup",
+    "apps/share-window",
     "xtask",
 ]
 

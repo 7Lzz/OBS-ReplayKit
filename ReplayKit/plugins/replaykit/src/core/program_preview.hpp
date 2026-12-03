@@ -6,5 +6,6 @@ namespace rk {
 // the helper asks for frames while a page shows them and repeats the ask every second or two; frames stop by themselves once the asks stop, so a helper that dies cannot leave obs encoding
 void ProgramPreviewKeepAlive();
 void ProgramPreviewStop();
+void ProgramPreviewShutdown();
 
 }

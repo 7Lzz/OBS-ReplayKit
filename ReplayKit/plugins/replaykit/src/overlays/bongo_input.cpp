@@ -17,6 +17,7 @@ std::condition_variable g_started;
 std::vector<BongoInput *> g_sources;
 std::thread g_thread;
 DWORD g_threadId = 0;
+bool g_stopping = false;
 // MOUSE_MOVE_ABSOLUTE devices (tablets, remote desktop) report positions, so motion is the step between two of them; input thread only
 bool g_absolute = false;
 int g_lastX = 0, g_lastY = 0;
@@ -137,6 +138,7 @@ void Refresh()
 BongoInput::BongoInput()
 {
 	std::unique_lock<std::mutex> guard(g_lock);
+	g_started.wait(guard, [] { return !g_stopping; });
 	g_sources.push_back(this);
 	if (g_sources.size() == 1) {
 		g_threadId = 0;
@@ -148,10 +150,13 @@ BongoInput::BongoInput()
 BongoInput::~BongoInput()
 {
 	std::thread finished;
+	bool stopping = false;
 	{
 		std::lock_guard<std::mutex> guard(g_lock);
 		g_sources.erase(std::remove(g_sources.begin(), g_sources.end(), this), g_sources.end());
 		if (g_sources.empty()) {
+			g_stopping = true;
+			stopping = true;
 			PostThreadMessageW(g_threadId, WM_QUIT, 0, 0);
 			g_threadId = 0;
 			finished = std::move(g_thread);
@@ -161,6 +166,11 @@ BongoInput::~BongoInput()
 	}
 	if (finished.joinable())
 		finished.join();
+	if (stopping) {
+		std::lock_guard<std::mutex> guard(g_lock);
+		g_stopping = false;
+		g_started.notify_all();
+	}
 }
 
 void BongoInput::SetActive(bool value)

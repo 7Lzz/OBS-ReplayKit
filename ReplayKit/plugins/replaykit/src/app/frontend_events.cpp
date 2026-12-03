@@ -29,6 +29,7 @@
 #include "core/json_lite.hpp"
 #include "core/main_window.hpp"
 #include "core/open_clips_hotkey.hpp"
+#include "core/program_preview.hpp"
 #include "core/state.hpp"
 #include "core/window_state.hpp"
 #include "layout/controls_dock.hpp"
@@ -150,6 +151,7 @@ void OnFrontendEvent(enum obs_frontend_event event, void *)
 {
 	if (event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN) {
 		g_exiting = true;
+		ProgramPreviewShutdown();
 		CaptureSwitchStop();
 		StopSingleInstanceWatch();
 		StopGraphicsWatch();
@@ -160,6 +162,7 @@ void OnFrontendEvent(enum obs_frontend_event event, void *)
 	}
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
 		g_exiting = true;
+		ProgramPreviewShutdown();
 		ObsRequestsStop();
 		StopSingleInstanceWatch();
 		CaptureContextStop();

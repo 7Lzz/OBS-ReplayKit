@@ -110,6 +110,11 @@ void CreateClipsWindow()
 	layout->setContentsMargins(0, 0, 0, 0);
 	// nullptr cookie manager shares the same cef storage as every other obs-browser dock, keeping streamable sign-in and favorites consistent with the docked clips ui
 	QCefWidget *browser = g_cef->create_widget(win, HelperUrl("/clips-view"), nullptr);
+	if (!browser) {
+		blog(LOG_WARNING, "[replaykit] obs-browser returned null creating the clips window");
+		delete win;
+		return;
+	}
 	layout->addWidget(browser);
 	g_clipsBrowser = browser;
 	g_clipsWindow = win;

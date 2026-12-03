@@ -330,6 +330,11 @@ void ShellCreateHost(QMainWindow *mw)
 	layout->setContentsMargins(0, 0, 0, 0);
 	// nullptr cookie manager shares the same cef storage as every other obs-browser page, so the streamable session and favorites are the same ones the popup windows used
 	QCefWidget *browser = g_cef->create_widget(page, ShellPageUrl(), nullptr);
+	if (!browser) {
+		blog(LOG_WARNING, "[replaykit] obs-browser returned null creating the shell browser");
+		delete page;
+		return;
+	}
 	layout->addWidget(browser);
 	page->browser = browser;
 	ShellSleepWatch(page, browser);

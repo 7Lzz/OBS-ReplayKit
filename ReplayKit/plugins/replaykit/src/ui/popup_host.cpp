@@ -116,6 +116,11 @@ QWidget *PopupHost::Prepare(QWidget *owner)
 	auto *layout = new QVBoxLayout(g_window);
 	layout->setContentsMargins(0, 0, 0, 0);
 	g_browser = g_cef->create_widget(g_window, HelperUrl(kPopupPagePath), nullptr);
+	if (!g_browser) {
+		blog(LOG_WARNING, "[replaykit] obs-browser returned null creating the popup host");
+		Destroy();
+		return nullptr;
+	}
 	layout->addWidget(g_browser);
 	auto *probe = new QLineEdit(g_window);
 	probe->hide();

@@ -4,6 +4,9 @@
 #include <QString>
 #include <QWidget>
 
+#include <atomic>
+#include <memory>
+
 namespace rk {
 
 class AnchoredPanel;
@@ -32,6 +35,7 @@ private:
 	AnchoredPanel *m_panel = nullptr;
 	int m_opens = 0;
 	bool m_asking = false;
+	std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace rk

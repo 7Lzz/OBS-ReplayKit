@@ -112,6 +112,7 @@ ShellQuickMenu::ShellQuickMenu(QWidget *owner) : m_owner(owner) {}
 
 ShellQuickMenu::~ShellQuickMenu()
 {
+	m_alive->store(false);
 	delete m_panel;
 }
 
@@ -142,11 +143,14 @@ void ShellQuickMenu::Toggle(ShellTitleButton *button)
 	}
 	// the list of the page lives in the helper, which answers in a few milliseconds; the open waits for it so the menu is right on its first frame
 	m_asking = true;
+	const auto alive = m_alive;
 	const QPointer<ShellTitleButton> target(button);
 	const std::string path = "/quick-actions/state?view=" + view.toStdString();
-	RunAsync([this, target, path]() {
+	RunAsync([this, alive, target, path]() {
 		const std::string body = HttpRequest("GET", path.c_str(), nullptr, 2000);
-		QMetaObject::invokeMethod(g_callbacks, [this, target, body]() {
+		QMetaObject::invokeMethod(g_callbacks, [this, alive, target, body]() {
+			if (!alive->load())
+				return;
 			m_asking = false;
 			if (target)
 				Open(target, body);
