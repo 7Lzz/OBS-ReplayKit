@@ -333,7 +333,12 @@ pub fn install_input_overlay_plugin(log: &mut dyn FnMut(&str)) -> bool {
 // the copy older setups put into the obs install folder, and the dlls of the other layout from before obs changed line: an older build next to a newer obs fails to load and shows as an error in its plugin manager, and two copies load as duplicates
 fn remove_stale_copies(modern: bool, log: &mut dyn FnMut(&str)) -> bool {
     let pdir = plugin_dir();
-    let mut stale = vec![legacy_dll(), legacy_sdl2(), legacy_data()];
+    let mut stale = vec![
+        legacy_dll(),
+        legacy_sdl2(),
+        legacy_data(),
+        pdir.join("data").join("overlay_render"),
+    ];
     if modern {
         stale.push(pdir.join("bin"));
     } else {

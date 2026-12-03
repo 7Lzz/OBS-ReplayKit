@@ -6,7 +6,7 @@ use std::path::Path;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::http::{self, ConditionalResponse};
 use crate::layout::{BuildLayout, sha256_file_lower};
@@ -59,20 +59,162 @@ fn is_digits_1_to_24(s: &str) -> bool {
     (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-// mirrors tools/refresh_game_catalog.py 1:1: preserves existing entries/rules/steamIconHash and emits the exact format game_catalog.rs expects
+#[derive(Clone, Debug)]
+struct CatalogEntry {
+    id: String,
+    name: String,
+    executables: Vec<String>,
+    icon_hash: Option<String>,
+    steam_app_id: Option<u32>,
+    steam_icon_hash: Option<String>,
+}
+
+impl CatalogEntry {
+    fn from_value(game: &Value) -> Result<Self, String> {
+        match game {
+            Value::Array(arr) => {
+                let id = arr
+                    .first()
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Existing games.json entry is missing string id".to_string())?
+                    .to_string();
+                let name = arr
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let executables = arr
+                    .get(2)
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let icon_hash = arr
+                    .get(3)
+                    .and_then(Value::as_str)
+                    .filter(|s| is_hex_lower(s, 32))
+                    .map(str::to_string);
+                let steam_app_id = arr
+                    .get(4)
+                    .and_then(|v| {
+                        v.as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<u32>().ok()))
+                    })
+                    .filter(|&n| n != 0);
+                let steam_icon_hash = if steam_app_id.is_some() {
+                    arr.get(5)
+                        .and_then(Value::as_str)
+                        .filter(|s| is_hex_lower(s, 40))
+                        .map(str::to_string)
+                } else {
+                    None
+                };
+                Ok(Self {
+                    id,
+                    name,
+                    executables,
+                    icon_hash,
+                    steam_app_id,
+                    steam_icon_hash,
+                })
+            }
+            Value::Object(_) => {
+                let id = game
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "Existing games.json entry is missing string id".to_string())?
+                    .to_string();
+                let name = game
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let executables = game
+                    .get("executables")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let icon_hash = game
+                    .get("iconHash")
+                    .and_then(Value::as_str)
+                    .filter(|s| is_hex_lower(s, 32))
+                    .map(str::to_string);
+                let steam_app_id = game
+                    .get("steamAppId")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<u32>().ok()))
+                    })
+                    .filter(|&n| n != 0);
+                let steam_icon_hash = if steam_app_id.is_some() {
+                    game.get("steamIconHash")
+                        .and_then(Value::as_str)
+                        .filter(|s| is_hex_lower(s, 40))
+                        .map(str::to_string)
+                } else {
+                    None
+                };
+                Ok(Self {
+                    id,
+                    name,
+                    executables,
+                    icon_hash,
+                    steam_app_id,
+                    steam_icon_hash,
+                })
+            }
+            _ => Err("Existing games.json entry is neither an object nor an array".to_string()),
+        }
+    }
+
+    // compact v3 tuple [id, name, executables, iconHash?, steamAppId?, steamIconHash?] with trailing nulls omitted
+    fn to_v3_value(&self) -> Value {
+        let mut tuple = vec![
+            Value::String(self.id.clone()),
+            Value::String(self.name.clone()),
+            Value::Array(
+                self.executables
+                    .iter()
+                    .cloned()
+                    .map(Value::String)
+                    .collect(),
+            ),
+        ];
+        if self.steam_app_id.is_some() || self.icon_hash.is_some() {
+            tuple.push(match &self.icon_hash {
+                Some(h) => Value::String(h.clone()),
+                None => Value::Null,
+            });
+        }
+        if let Some(app_id) = self.steam_app_id {
+            tuple.push(json!(app_id));
+            if let Some(ref si) = self.steam_icon_hash {
+                tuple.push(Value::String(si.clone()));
+            }
+        }
+        Value::Array(tuple)
+    }
+}
+
+// preserves existing entries/rules/steamIconHash (reading either v2 objects or v3 tuples) and emits compact v3 tuples
 pub fn refresh_games(previous: &[Value], upstream: &[Value]) -> Result<Vec<Value>, String> {
     let mut order: Vec<String> = Vec::with_capacity(previous.len());
-    let mut games: HashMap<String, Value> = HashMap::with_capacity(previous.len());
+    let mut games: HashMap<String, CatalogEntry> = HashMap::with_capacity(previous.len());
     for game in previous {
-        let id = game
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "Existing games.json entry is missing string id".to_string())?
-            .to_string();
-        if !games.contains_key(&id) {
-            order.push(id.clone());
+        let parsed = CatalogEntry::from_value(game)?;
+        if !games.contains_key(&parsed.id) {
+            order.push(parsed.id.clone());
         }
-        games.insert(id, game.clone());
+        games.insert(parsed.id.clone(), parsed);
     }
 
     let steam_id_re = Regex::new(r"^[1-9][0-9]{0,9}$").unwrap();
@@ -96,15 +238,7 @@ pub fn refresh_games(previous: &[Value], upstream: &[Value]) -> Result<Vec<Value
         }
 
         let prior = games.get(game_id);
-        let mut rules: Vec<String> = prior
-            .and_then(|g| g.get("executables"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut rules: Vec<String> = prior.map(|g| g.executables.clone()).unwrap_or_default();
 
         if let Some(exes) = entry.get("executables").and_then(Value::as_array) {
             for exe in exes {
@@ -128,18 +262,8 @@ pub fn refresh_games(previous: &[Value], upstream: &[Value]) -> Result<Vec<Value
             }
         }
 
-        let mut obj = Map::new();
-        obj.insert("id".into(), Value::String(game_id.to_string()));
-        obj.insert("name".into(), Value::String(name.to_string()));
-        obj.insert(
-            "executables".into(),
-            Value::Array(rules.into_iter().map(Value::String).collect()),
-        );
-
         let icon = entry.get("icon_hash").and_then(Value::as_str).unwrap_or("");
-        if is_hex_lower(icon, 32) {
-            obj.insert("iconHash".into(), Value::String(icon.to_string()));
-        }
+        let icon_hash = is_hex_lower(icon, 32).then(|| icon.to_string());
 
         let mut steam_ids: HashSet<u32> = HashSet::new();
         if let Some(skus) = entry.get("third_party_skus").and_then(Value::as_array) {
@@ -155,33 +279,48 @@ pub fn refresh_games(previous: &[Value], upstream: &[Value]) -> Result<Vec<Value
                 }
             }
         }
+        let mut steam_app_id = None;
+        let mut steam_icon_hash = None;
         if steam_ids.len() == 1 {
             let app_id = *steam_ids.iter().next().unwrap();
-            obj.insert("steamAppId".into(), json!(app_id));
-            if let Some(p) = prior {
-                let prior_app = p.get("steamAppId").and_then(Value::as_u64);
-                let steam_icon = p.get("steamIconHash").and_then(Value::as_str).unwrap_or("");
-                if prior_app == Some(app_id as u64) && is_hex_lower(steam_icon, 40) {
-                    obj.insert("steamIconHash".into(), Value::String(steam_icon.to_string()));
-                }
+            steam_app_id = Some(app_id);
+            if let Some(p) = prior
+                && p.steam_app_id == Some(app_id)
+                && let Some(ref si) = p.steam_icon_hash
+                && is_hex_lower(si, 40)
+            {
+                steam_icon_hash = Some(si.clone());
             }
         }
 
         if !games.contains_key(game_id) {
             order.push(game_id.to_string());
         }
-        games.insert(game_id.to_string(), Value::Object(obj));
+        games.insert(
+            game_id.to_string(),
+            CatalogEntry {
+                id: game_id.to_string(),
+                name: name.to_string(),
+                executables: rules,
+                icon_hash,
+                steam_app_id,
+                steam_icon_hash,
+            },
+        );
     }
 
-    Ok(order.into_iter().filter_map(|id| games.remove(&id)).collect())
+    Ok(order
+        .into_iter()
+        .filter_map(|id| games.remove(&id).map(|e| e.to_v3_value()))
+        .collect())
 }
 
 pub fn format_catalog(games: &[Value]) -> Result<Vec<u8>, String> {
     if games.len() > MAX_GAMES {
         return Err(format!("Catalog has {} games (limit {MAX_GAMES})", games.len()));
     }
-    let mut out = String::with_capacity(games.len() * 110);
-    out.push_str(r#"{"version":2,"source":"#);
+    let mut out = String::with_capacity(games.len() * 80);
+    out.push_str(r#"{"version":3,"source":"#);
     out.push_str(&serde_json::to_string(SOURCE).map_err(|e| e.to_string())?);
     out.push_str(r#","games":["#);
     out.push('\n');
@@ -229,10 +368,12 @@ pub fn update(layout: &BuildLayout, force: bool) -> Result<bool, String> {
         .and_then(Value::as_array)
         .ok_or_else(|| "Existing games.json is missing games array".to_string())?;
 
+    let existing_version = existing_doc.get("version").and_then(Value::as_u64);
     let cache_path = layout.cache.join("games-catalog.json");
     let current_sha = sha256_file_lower(&catalog_path).ok();
     let cache = load_cache(&cache_path);
     let cache_valid = !force
+        && existing_version == Some(3)
         && current_sha.is_some()
         && cache.catalog_sha256.as_deref() == current_sha.as_deref();
 
@@ -281,8 +422,14 @@ pub fn update(layout: &BuildLayout, force: bool) -> Result<bool, String> {
             let _ = fs::remove_file(&tmp);
             format!("Could not replace {}: {e}", catalog_path.display())
         })?;
-        let icons = merged.iter().filter(|g| g.get("iconHash").is_some()).count();
-        let steam = merged.iter().filter(|g| g.get("steamAppId").is_some()).count();
+        let icons = merged
+            .iter()
+            .filter(|g| g.get(3).is_some_and(|v| !v.is_null()))
+            .count();
+        let steam = merged
+            .iter()
+            .filter(|g| g.get(4).is_some_and(|v| !v.is_null()))
+            .count();
         println!(
             "Updated resources\\data\\games.json ({} -> {} games, {icons} Discord icons, {steam} Steam App IDs).",
             previous.len(),
@@ -361,28 +508,28 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(
             merged[0],
-            json!({
-                "id": "1001",
-                "name": "Counter-Strike 2",
-                "executables": ["legacy/old.exe", "game.exe", "game/bin/cs2.exe"],
-                "iconHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                "steamAppId": 730,
-                "steamIconHash": "0123456789abcdef0123456789abcdef01234567"
-            })
+            json!([
+                "1001",
+                "Counter-Strike 2",
+                ["legacy/old.exe", "game.exe", "game/bin/cs2.exe"],
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                730,
+                "0123456789abcdef0123456789abcdef01234567"
+            ])
         );
-        // ambiguous steam IDs and invalid icon hash omitted
+        // ambiguous steam IDs and invalid icon hash omitted with trailing nulls trimmed
         assert_eq!(
             merged[1],
-            json!({
-                "id": "1002",
-                "name": "New Game",
-                "executables": ["newgame.exe"]
-            })
+            json!(["1002", "New Game", ["newgame.exe"]])
         );
+
+        // v3 input round-trips identically and preserves steamIconHash
+        let roundtrip = refresh_games(&merged, &upstream).unwrap();
+        assert_eq!(roundtrip, merged);
 
         let text = String::from_utf8(format_catalog(&merged).unwrap()).unwrap();
         assert!(text.starts_with(
-            "{\"version\":2,\"source\":\"https://cdn.discordapp.com/detectables/games.json\",\"games\":[\n"
+            "{\"version\":3,\"source\":\"https://cdn.discordapp.com/detectables/games.json\",\"games\":[\n"
         ));
         assert!(text.ends_with("\n]}\n"));
         assert_eq!(text.lines().count(), 4);

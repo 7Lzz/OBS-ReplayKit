@@ -284,10 +284,13 @@ pub fn handle_page(r: &mut RouteRequest<'_>) -> Option<bool> {
         "/sign-in-loader" => { response::serve_html(r.stream, "sign-in-loader.html", false, false); return Some(false); }
         "/update-art" => {
             let dock = config::get_dock_dir();
-            for candidate in ["update-art.png", "update-art.svg"] {
+            for (candidate, ctype) in [
+                ("update-art.webp", "image/webp"),
+                ("update-art.png", "image/png"),
+                ("update-art.svg", "image/svg+xml"),
+            ] {
                 let full = dock.join(candidate);
                 if let Ok(bytes) = std::fs::read(&full) {
-                    let ctype = if candidate.ends_with(".svg") { "image/svg+xml" } else { "image/png" };
                     let h = response::no_store_headers(&[("Content-Type", ctype)]);
                     response::send_bytes(r.stream, 200, "OK", &h, &bytes);
                     return Some(false);

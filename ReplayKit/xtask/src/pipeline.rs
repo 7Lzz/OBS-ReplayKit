@@ -274,7 +274,7 @@ pub fn run(layout: &BuildLayout, kind: BuildKind) -> Result<(), String> {
 
     remove_work_dir(&layout.cache, &publish_dir)?;
     let publish_res = (|| -> Result<(), String> {
-        pack_bundle::run(layout, Some(&bundle))?;
+        pack_bundle::run(layout, Some(&bundle), matches!(kind, BuildKind::Release))?;
         let exe = publish_dir.join("OBSReplayKit.exe");
         build_setup::run(layout, cargo_profile, &bundle, &exe)?;
         if !exe.is_file() {

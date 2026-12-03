@@ -1,7 +1,7 @@
 // zip helpers writing canonical forward-slash entries and hashing/extracting entries safely
 
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, BufWriter, Read};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -10,8 +10,47 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::layout::{collect_files_recursive, hex_lower, normalize_path, path_is_inside};
 
-/// packs every file under src_dir into dest_zip with sorted forward-slash entry paths and deflate compression
-pub fn create_zip_from_dir(src_dir: &Path, dest_zip: &Path) -> Result<(), String> {
+#[derive(Clone, Copy, Debug)]
+pub enum ZipPreset {
+    DeflateFast,
+    DeflateBest,
+    Zstd(i64),
+}
+
+fn is_precompressed(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    // PNGs are intentionally excluded: lightly-compressed asset PNGs (e.g. Bango Cat textures) still shrink significantly under Deflate/Zstd
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "zip" | "opus" | "mp3" | "webp" | "jpg" | "jpeg" | "woff2"
+    )
+}
+
+fn options_for(path: &Path, preset: ZipPreset) -> SimpleFileOptions {
+    if is_precompressed(path) {
+        return SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    }
+    match preset {
+        ZipPreset::DeflateFast => {
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
+        }
+        ZipPreset::DeflateBest => SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(9)),
+        ZipPreset::Zstd(level) => SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Zstd)
+            .compression_level(Some(level)),
+    }
+}
+
+/// packs every file under src_dir into dest_zip using preset compression, storing pre-compressed media/archives verbatim
+pub fn create_zip_with_preset(
+    src_dir: &Path,
+    dest_zip: &Path,
+    preset: ZipPreset,
+) -> Result<(), String> {
     if dest_zip.exists() {
         fs::remove_file(dest_zip)
             .map_err(|e| format!("Could not remove {}: {e}", dest_zip.display()))?;
@@ -24,14 +63,14 @@ pub fn create_zip_from_dir(src_dir: &Path, dest_zip: &Path) -> Result<(), String
     let base = normalize_path(src_dir);
     let file = File::create(dest_zip)
         .map_err(|e| format!("Could not create {}: {e}", dest_zip.display()))?;
-    let mut writer = ZipWriter::new(file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut writer = ZipWriter::new(BufWriter::new(file));
     for path in files {
         let rel = normalize_path(&path)
             .strip_prefix(&base)
             .map_err(|_| format!("File {} is outside {}", path.display(), base.display()))?
             .to_string_lossy()
             .replace('\\', "/");
+        let options = options_for(&path, preset);
         writer
             .start_file(&rel, options)
             .map_err(|e| format!("Could not start zip entry {rel}: {e}"))?;
@@ -133,4 +172,37 @@ pub fn hash_zip_entry_upper(zip_path: &Path, entry_name: &str) -> Result<String,
         }
     }
     Err(format!("The official OBS archive has no {entry_name}."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_pick_stored_for_precompressed_and_preset_otherwise() {
+        assert_eq!(
+            options_for(Path::new("a/b/art.WEBP"), ZipPreset::Zstd(19)),
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+        );
+        assert_eq!(
+            options_for(Path::new("a/b/sound.opus"), ZipPreset::DeflateBest),
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+        );
+        assert_eq!(
+            options_for(Path::new("a/b/plugin.zip"), ZipPreset::Zstd(3)),
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+        );
+        assert_eq!(
+            options_for(Path::new("a/b/games.json"), ZipPreset::Zstd(19)),
+            SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Zstd)
+                .compression_level(Some(19))
+        );
+        assert_eq!(
+            options_for(Path::new("a/b/plugin.dll"), ZipPreset::DeflateBest),
+            SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Deflated)
+                .compression_level(Some(9))
+        );
+    }
 }

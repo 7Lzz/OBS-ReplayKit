@@ -11,7 +11,7 @@ use crate::layout::{
     copy_file_to_dir, normalize_path, remove_work_dir,
 };
 use crate::process_host;
-use crate::zip_util::create_zip_from_dir;
+use crate::zip_util::{ZipPreset, create_zip_with_preset};
 
 // per-user runtime files that can turn up in the working tree and must never ship, whichever folder they land in
 const PRIVATE_NAMES: &[&str] = &[
@@ -105,7 +105,7 @@ fn join_rel(base: &Path, rel: &str) -> PathBuf {
     base.join(rel.replace('/', "\\"))
 }
 
-pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>) -> Result<(), String> {
+pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>, release_mode: bool) -> Result<(), String> {
     let rk_folder = v::REPLAYKIT_FOLDER_NAME;
     let stage_dir = layout.cache.join("setup").join("assets-bundle");
     let zip_stage_dir = layout.cache.join("setup").join("assets-zips");
@@ -194,7 +194,6 @@ pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>) -> Result<(), String
         let helper_dst = rk_stage.join("scripts/helper");
         copy_file_to_dir(&layout.payload.join("helper/OBSReplayKit.exe"), &helper_dst)?;
         copy_file_to_dir(&layout.payload.join("helper/replaykit_helper.dll"), &helper_dst)?;
-        copy_file_to_dir(&layout.kit_root.join("apps/helper/obs-replaykit.ico"), &helper_dst)?;
 
         copy_file_to_dir(
             &layout.payload.join("share-window/ReplayKitShare.exe"),
@@ -280,11 +279,24 @@ pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>) -> Result<(), String
             },
         )?;
 
+        // overlay_render is a browser-source web app ReplayKit never uses; keep input-overlay.dll, SDL3.dll, uiohook.dll, locale and LICENSE
+        let overlay_render_prefix = format!(
+            "{}\\",
+            normalize_path(&layout.plugins.join("input-overlay/data/overlay_render"))
+                .to_string_lossy()
+                .trim_end_matches('\\')
+                .to_ascii_lowercase()
+        );
         let overlay_count = copy_tree_filtered(
             &layout.plugins.join("input-overlay"),
             &join_rel(&zip_stage_dir.join("overlay"), v::BUNDLE_INPUT_OVERLAY_ZIP_ROOT),
             &layout.kit_root,
-            |_| false,
+            |p| {
+                normalize_path(p)
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .starts_with(&overlay_render_prefix)
+            },
         )?;
 
         copy_file_to_dir(&vb_cable_path, &zip_stage_dir.join("installers"))?;
@@ -296,28 +308,44 @@ pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>) -> Result<(), String
             );
         }
 
-        create_zip_from_dir(
+        let inner_preset = if release_mode {
+            ZipPreset::DeflateBest
+        } else {
+            ZipPreset::DeflateFast
+        };
+        let outer_preset = if release_mode {
+            ZipPreset::Zstd(19)
+        } else {
+            ZipPreset::Zstd(3)
+        };
+
+        create_zip_with_preset(
             &zip_stage_dir.join("bango-cat"),
             &stage_dir.join(v::BUNDLE_BANGO_CAT_ZIP),
+            inner_preset,
         )?;
-        create_zip_from_dir(
+        create_zip_with_preset(
             &zip_stage_dir.join("presets"),
             &stage_dir.join(v::BUNDLE_PRESETS_ZIP),
+            inner_preset,
         )?;
-        create_zip_from_dir(
+        create_zip_with_preset(
             &zip_stage_dir.join("wca"),
             &stage_dir.join(v::BUNDLE_WIN_CAPTURE_AUDIO_ZIP),
+            inner_preset,
         )?;
-        create_zip_from_dir(
+        create_zip_with_preset(
             &zip_stage_dir.join("overlay"),
             &stage_dir.join(v::BUNDLE_INPUT_OVERLAY_ZIP),
+            inner_preset,
         )?;
-        create_zip_from_dir(
+        create_zip_with_preset(
             &zip_stage_dir.join("installers"),
             &stage_dir.join(v::BUNDLE_INSTALLERS_ZIP),
+            inner_preset,
         )?;
 
-        create_zip_from_dir(&stage_dir, bundle_path)?;
+        create_zip_with_preset(&stage_dir, bundle_path, outer_preset)?;
         let bundle_size = fs::metadata(bundle_path).map(|m| m.len()).unwrap_or(0);
         if !bundle_path.is_file() || bundle_size < 4 * 1024 * 1024 {
             return Err("Embedded asset bundle is missing or smaller than expected.".to_string());

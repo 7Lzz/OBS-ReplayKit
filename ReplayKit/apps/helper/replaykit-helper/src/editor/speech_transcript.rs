@@ -47,14 +47,27 @@ fn sound_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^(\[.*\]|\(.*\)|<\|.*\|>)$").unwrap())
 }
 
-fn terms_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[\p{L}\p{N}]+").unwrap())
-}
-
 fn han_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"[\u{4E00}-\u{9FFF}\u{3400}-\u{4DBF}\u{F900}-\u{FAFF}]").unwrap())
+}
+
+fn collect_alnum_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut start = None;
+    for (idx, ch) in text.char_indices() {
+        if ch.is_alphanumeric() {
+            if start.is_none() {
+                start = Some(idx);
+            }
+        } else if let Some(s) = start.take() {
+            terms.push(text[s..idx].to_lowercase());
+        }
+    }
+    if let Some(s) = start {
+        terms.push(text[s..].to_lowercase());
+    }
+    terms
 }
 
 fn number(value: Option<&Value>) -> f64 {
@@ -68,10 +81,7 @@ fn number(value: Option<&Value>) -> f64 {
 }
 
 fn repeated(text: &str) -> bool {
-    let terms: Vec<String> = terms_re()
-        .find_iter(text)
-        .map(|m| m.as_str().to_lowercase())
-        .collect();
+    let terms = collect_alnum_terms(text);
     if terms.len() < 32 || text.encode_utf16().count() < 120 {
         return false;
     }
@@ -115,7 +125,7 @@ fn timed_words(tokens: Option<&[Value]>, text: &str, from: f64, to: f64) -> Opti
             return None;
         }
         // punctuation makes no sound so it joins the word before it and takes no part in its timing
-        let silent = !terms_re().is_match(piece);
+        let silent = !piece.chars().any(char::is_alphanumeric);
         let mut heard = number(token.get("t_dtw")) / 100.0;
         if !silent && (heard.is_nan() || heard < 0.0) {
             return None;

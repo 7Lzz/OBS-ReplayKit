@@ -9,7 +9,7 @@ name = "replaykit_shared"
 path = "src/lib.rs"
 
 [dependencies]
-regex = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 windows-core = "0.61"

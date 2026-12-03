@@ -273,15 +273,17 @@ fn dispatch(args: &[String]) -> Result<(), (i32, String)> {
         }
         "pack-bundle" => {
             let mut bundle: Option<PathBuf> = None;
+            let mut release_mode = false;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
                     "--bundle" => bundle = Some(PathBuf::from(next_arg(rest, &mut i, "--bundle").map_err(|e| (2, e))?)),
+                    "--release" => release_mode = true,
                     other => return Err((2, format!("Unknown pack-bundle option: {other}"))),
                 }
                 i += 1;
             }
-            pack_bundle::run(&layout, bundle.as_deref()).map_err(|e| (1, e))
+            pack_bundle::run(&layout, bundle.as_deref(), release_mode).map_err(|e| (1, e))
         }
         "build-setup" => {
             let mut profile = "release".to_string();

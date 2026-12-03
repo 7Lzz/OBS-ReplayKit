@@ -114,22 +114,40 @@ fn load_from_value(doc: &Value) -> Result<Index, String> {
     let steam_re = re(r"\A[a-f0-9]{40}\z", &STEAM_HASH);
     let mut index = Index { games: HashMap::new(), exes: HashMap::new(), names: HashMap::new(), steam: HashMap::new(), order: Vec::new() };
     for raw in games {
-        let id = raw.get("id").map(text_of).unwrap_or_default();
-        let name = raw.get("name").map(text_of).unwrap_or_default();
+        // v3 ships compact tuples [id, name, executables, iconHash?, steamAppId?, steamIconHash?]; v2 uses objects
+        let (id, name, icon_val, steam_app_val, steam_icon_val, exes_val) = match raw {
+            Value::Array(arr) => (
+                arr.first().map(text_of).unwrap_or_default(),
+                arr.get(1).map(text_of).unwrap_or_default(),
+                arr.get(3).filter(|v| !v.is_null()),
+                arr.get(4).filter(|v| !v.is_null()),
+                arr.get(5).filter(|v| !v.is_null()),
+                arr.get(2).and_then(Value::as_array),
+            ),
+            Value::Object(_) => (
+                raw.get("id").map(text_of).unwrap_or_default(),
+                raw.get("name").map(text_of).unwrap_or_default(),
+                raw.get("iconHash").filter(|v| !v.is_null()),
+                raw.get("steamAppId").filter(|v| !v.is_null()),
+                raw.get("steamIconHash").filter(|v| !v.is_null()),
+                raw.get("executables").and_then(Value::as_array),
+            ),
+            _ => continue,
+        };
         if !valid_id(&id) || name.trim().is_empty() || name.chars().count() > 160 || name.chars().any(char::is_control) {
             continue;
         }
         let mut game = Game::simple(&id, if name == "ROBLOX" { "Roblox" } else { &name });
-        if let Some(icon) = raw.get("iconHash").map(text_of).filter(|i| icon_re.is_match(i)) {
+        if let Some(icon) = icon_val.map(text_of).filter(|i| icon_re.is_match(i)) {
             game.icon_hash = Some(icon);
         }
-        game.steam_app_id = raw.get("steamAppId").map(text_of).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+        game.steam_app_id = steam_app_val.map(text_of).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
         if game.steam_app_id != 0
-            && let Some(si) = raw.get("steamIconHash").map(text_of).filter(|i| steam_re.is_match(i))
+            && let Some(si) = steam_icon_val.map(text_of).filter(|i| steam_re.is_match(i))
         {
             game.steam_icon_hash = Some(si);
         }
-        for rule in raw.get("executables").and_then(Value::as_array).into_iter().flatten() {
+        for rule in exes_val.into_iter().flatten() {
             let clean = text_of(rule).replace('\\', "/").to_lowercase();
             if clean.chars().count() > 400 || clean.contains("..") || clean.chars().any(|c| c.is_control() || "*?:\"<>|".contains(c)) || !clean.ends_with(".exe") {
                 continue;
@@ -782,5 +800,42 @@ mod tests {
 
         // ambiguous exe across two games is rejected
         assert!(match_in_index(&index, "c:/games/game.exe", "game.exe").is_none());
+    }
+
+    #[test]
+    fn catalog_v3_tuples_match_v2_semantics_and_optional_fields() {
+        let doc = json!({
+            "version": 3,
+            "games": [
+                ["363445589247131668", "ROBLOX", ["RobloxPlayerBeta.exe"]],
+                [
+                    "1001",
+                    "Counter-Strike 2",
+                    ["game/bin/win64/cs2.exe"],
+                    "0123456789abcdef0123456789abcdef",
+                    730,
+                    "0123456789abcdef0123456789abcdef01234567"
+                ],
+                ["1002", "Steam Only", ["steamonly.exe"], null, 440],
+                ["1003", "Icon Only", ["icononly.exe"], "fedcba9876543210fedcba9876543210"]
+            ]
+        });
+        let index = load_from_value(&doc).expect("valid v3 catalog");
+        assert_eq!(index.games["363445589247131668"].name, "Roblox");
+        assert_eq!(index.games["1001"].icon_hash.as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        assert_eq!(index.games["1001"].steam_app_id, 730);
+        assert_eq!(index.games["1001"].steam_icon_hash.as_deref(), Some("0123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(index.steam[&730].id, "1001");
+
+        assert_eq!(index.games["1002"].icon_hash, None);
+        assert_eq!(index.games["1002"].steam_app_id, 440);
+        assert_eq!(index.games["1002"].steam_icon_hash, None);
+        assert_eq!(index.steam[&440].id, "1002");
+
+        assert_eq!(index.games["1003"].icon_hash.as_deref(), Some("fedcba9876543210fedcba9876543210"));
+        assert_eq!(index.games["1003"].steam_app_id, 0);
+
+        let cs2 = match_in_index(&index, "c:/steam/csgo/game/bin/win64/cs2.exe", "cs2.exe").expect("cs2 must match");
+        assert_eq!(cs2.id, "1001");
     }
 }

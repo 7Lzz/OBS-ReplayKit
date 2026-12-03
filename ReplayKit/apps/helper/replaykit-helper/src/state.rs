@@ -55,6 +55,10 @@ pub mod constants {
     }
 
     pub fn obs_icon_path() -> PathBuf {
+        let primary = app_icons_dir().join("replaykit.ico");
+        if primary.is_file() {
+            return primary;
+        }
         helper_root().join("obs-replaykit.ico")
     }
 

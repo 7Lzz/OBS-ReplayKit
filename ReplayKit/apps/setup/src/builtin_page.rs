@@ -116,8 +116,14 @@ pub fn read(template: &str) -> String {
         .parent()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
         .unwrap_or_default();
-    let hero = bundled_data_uri(&format!("{folder}obs-custom-dock/update-art.png"), "image/png");
-    let icon = bundled_data_uri(&format!("{folder}{helper_dir}/obs-replaykit.ico"), "image/x-icon");
+    let mut hero = bundled_data_uri(&format!("{folder}obs-custom-dock/update-art.webp"), "image/webp");
+    if hero.is_empty() {
+        hero = bundled_data_uri(&format!("{folder}obs-custom-dock/update-art.png"), "image/png");
+    }
+    let mut icon = bundled_data_uri(&format!("{folder}icons/replaykit.ico"), "image/x-icon");
+    if icon.is_empty() {
+        icon = bundled_data_uri(&format!("{folder}{helper_dir}/obs-replaykit.ico"), "image/x-icon");
+    }
     template
         .replace("{{HERO_ART}}", &hero)
         .replace("{{BRAND_ICON}}", &icon)

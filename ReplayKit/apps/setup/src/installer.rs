@@ -385,6 +385,9 @@ fn runtime_delete_rels() -> Vec<String> {
         r"scripts\virtual_camera\auto_start_virtual_camera.lua",
         // WebView2LoaderStatic.lib is statically linked into replaykit_helper.dll now
         r"scripts\helper\WebView2Loader.dll",
+        // update-art now ships as lossless webp and the helper shares icons\replaykit.ico
+        r"obs-custom-dock\update-art.png",
+        r"scripts\helper\obs-replaykit.ico",
     ]
     .iter()
     .map(|sub| format!("{REPLAYKIT_FOLDER_NAME}\\{sub}"))
