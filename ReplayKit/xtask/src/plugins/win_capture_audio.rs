@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use regex::Regex;
 use serde_json::json;
@@ -122,6 +122,41 @@ fn copy_headers(src_dir: &Path, dst_dir: &Path) -> Result<(), String> {
         {
             copy_file_creating_parents(&path, &dst_dir.join(entry.file_name()))?;
         }
+    }
+    Ok(())
+}
+
+// the work dir sits inside the replaykit repo, where git apply reads the paths of a git-style patch from the repo root and skips them with exit 0 -- the ceiling keeps git from finding that repo, and a skip that still happens fails the build
+fn git_apply(src_dir: &Path, ceiling: &Path, patch: &Path, check: bool) -> Result<(), String> {
+    let name = patch.file_name().unwrap().to_string_lossy();
+    let what = if check {
+        "patch does not apply"
+    } else {
+        "patch failed"
+    };
+    let mut cmd = Command::new("git");
+    cmd.current_dir(src_dir)
+        .env("GIT_CEILING_DIRECTORIES", ceiling)
+        .arg("apply");
+    if check {
+        cmd.arg("--check");
+    }
+    let out = cmd
+        .args(["--verbose", "--whitespace=nowarn"])
+        .arg(patch)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("{what}: {name} ({e})"))?;
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if !out.status.success() {
+        return Err(format!("{what}: {name}: {}", report.trim()));
+    }
+    if let Some(line) = report.lines().find(|l| l.starts_with("Skipped patch")) {
+        return Err(format!("{what}: {name}: {line}"));
     }
     Ok(())
 }
@@ -402,22 +437,9 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
             .collect();
         patches.sort();
         for patch in patches {
-            let name = patch.file_name().unwrap().to_string_lossy().into_owned();
-            run_streaming(
-                Command::new("git")
-                    .current_dir(&src_dir)
-                    .args(["apply", "--check", "--whitespace=nowarn"])
-                    .arg(&patch),
-                &format!("patch does not apply: {name}"),
-            )?;
-            run_streaming(
-                Command::new("git")
-                    .current_dir(&src_dir)
-                    .args(["apply", "--whitespace=nowarn"])
-                    .arg(&patch),
-                &format!("patch failed: {name}"),
-            )?;
-            println!("applied {name}");
+            git_apply(&src_dir, &variant_root, &patch, true)?;
+            git_apply(&src_dir, &variant_root, &patch, false)?;
+            println!("applied {}", patch.file_name().unwrap().to_string_lossy());
         }
     }
 
