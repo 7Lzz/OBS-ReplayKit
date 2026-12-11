@@ -8,7 +8,7 @@ use crate::shared_values::{
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime};
 
@@ -21,7 +21,6 @@ pub mod constants {
     pub const MAX_CLIPS: usize = 0; // 0 = unlimited
     pub const MAX_CONCURRENT_VIDEO_JOBS: usize = 2;
     pub const PREVIEW_CHUNK: u64 = 4 * 1024 * 1024;
-    pub const MAX_PREVIEW_STREAM: usize = 2;
     pub const ANON_RETENTION_DAYS: i32 = 1;
     pub const SIGNED_IN_DEFAULT_RETENTION: i32 = 90;
     // Streamable free / anon tier caps a video at 10 minutes -- longer uploads fine then fails transcode with "Video too long"
@@ -417,8 +416,6 @@ pub struct ServerState {
     pub log_lock: Mutex<()>,
     pub log_enabled: AtomicBool,
     pub clips_meta: Mutex<ClipsMetaState>,
-    pub active_previews: AtomicUsize,
-    pub preview_lock: Mutex<()>,
     pub upload_state: Mutex<UploadStateData>,
     pub thumb_queue_lock: Mutex<()>,
     pub shutdown: AtomicBool,
@@ -444,8 +441,6 @@ impl ServerState {
             log_lock: Mutex::new(()),
             log_enabled: AtomicBool::new(constants::DEFAULT_LOG_ENABLED),
             clips_meta: Mutex::new(ClipsMetaState::default()),
-            active_previews: AtomicUsize::new(0),
-            preview_lock: Mutex::new(()),
             upload_state: Mutex::new(UploadStateData::default()),
             thumb_queue_lock: Mutex::new(()),
             shutdown: AtomicBool::new(false),

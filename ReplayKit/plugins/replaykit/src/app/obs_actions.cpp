@@ -17,6 +17,8 @@ namespace rk {
 
 namespace {
 
+constexpr int kGraphicsRestartDelayMs = 5000;
+
 // generic obs-lifecycle confirm (Exit / Restart). plain QMessageBox on purpose -- it should read like obss own dialogs, not the in-obs themed sheet. non-modal + single-instance: pressing the tray item again drops the box that is showing and pops a fresh one instead of stacking or being ignored.
 QPointer<QMessageBox> g_lifecycleBox;
 
@@ -130,6 +132,24 @@ void RestartObs()
 		TrMessage("common.restartObs"),
 		TrMessage("capture.thisWillCloseAndReopenObs"),
 		"/restart-obs");
+}
+
+// obs 33 rebuilds a lost d3d11 device only when a swap chain fails to present, and the clean layout keeps the native preview off, so the device never comes back and clipping stays off until obs starts again
+void RestartObsIfGraphicsStayLost()
+{
+	const GraphicsState lost = GraphicsStatus();
+	if (!lost.Lost())
+		return;
+	QTimer::singleShot(kGraphicsRestartDelayMs, g_callbacks, [lost]() {
+		if (GraphicsStatus().revision != lost.revision)
+			return;
+		blog(LOG_WARNING, "[replaykit] the graphics device did not come back, restarting obs");
+		RunAsync([]() {
+			const std::string response = HttpRequest("POST", "/restart-obs", nullptr, 5000);
+			if (!JsonBoolField(response, "ok", false))
+				blog(LOG_WARNING, "[replaykit] the helper did not start the restart after the graphics loss: %s", response.c_str());
+		});
+	});
 }
 
 // opens obss fixed crash-report folder directly in explorer rather than guessing "the latest one", mkpath first since a machine that never crashed wont have the folder yet

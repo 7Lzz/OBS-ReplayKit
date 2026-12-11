@@ -12,7 +12,6 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -642,37 +641,6 @@ pub fn serve_dock_script<W: Write>(stream: &mut W) {
     }
 }
 
-// scrubbing fires a burst of overlapping range requests that each abort the last, so a slot usually frees within milliseconds and a short wait clears almost all of them; the check and the claim happen under one lock so a burst can never pass the cap together
-fn try_take_preview_slot() -> Result<usize, (u64, usize)> {
-    let mut waited = 0u64;
-    loop {
-        {
-            let _g = state().preview_lock.lock().unwrap_or_else(|e| e.into_inner());
-            let active = state().active_previews.load(Ordering::Relaxed);
-            if active < constants::MAX_PREVIEW_STREAM {
-                let next = active + 1;
-                state().active_previews.store(next, Ordering::Relaxed);
-                return Ok(next);
-            }
-            if waited >= 300 {
-                return Err((waited, active));
-            }
-        }
-        std::thread::sleep(Duration::from_millis(15));
-        waited += 15;
-    }
-}
-
-struct PreviewSlotGuard;
-
-impl Drop for PreviewSlotGuard {
-    fn drop(&mut self) {
-        let _g = state().preview_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let cur = state().active_previews.load(Ordering::Relaxed);
-        state().active_previews.store(cur.saturating_sub(1), Ordering::Relaxed);
-    }
-}
-
 // serves one range chunk of a clip and reports whether the connection is worth keeping open -- playback at high speed multipliers needs a new chunk far more often than realtime, and a fresh TCP handshake per chunk couldn't keep up and showed up as buffering; returning true lets handle_connection reuse the socket for the next range request.
 pub fn serve_preview<W: Write>(stream: &mut W, req: &HttpRequest, raw_name: &str) -> bool {
     let selected = crate::hooks::resolve_editor_source(raw_name);
@@ -752,20 +720,9 @@ pub fn serve_preview_path<W: Write>(
         .trim()
         .eq_ignore_ascii_case("close");
 
-    let active = match try_take_preview_slot() {
-        Ok(a) => a,
-        Err((waited, a)) => {
-            log::write(&format!(
-                "Serve-Preview[{req_id}] BUSY name={name} active={a} cap={} waitedMs={waited}",
-                constants::MAX_PREVIEW_STREAM
-            ));
-            send_plain(stream, 503, "Preview busy");
-            return false;
-        }
-    };
-    let _slot_guard = PreviewSlotGuard;
+    // no cap on concurrent streams: chromium never retries an error status on a media range request, so a refused chunk froze the playing video for good, and cef already holds at most six connections to this host
     log::write(&format!(
-        "Serve-Preview[{req_id}] START name={name} range={range} start={start} end={end} length={length} keepAliveReq={} active={active}",
+        "Serve-Preview[{req_id}] START name={name} range={range} start={start} end={end} length={length} keepAliveReq={}",
         !client_wants_close
     ));
 
@@ -787,13 +744,11 @@ pub fn serve_preview_path<W: Write>(
     let mut f = match File::open(&full) {
         Ok(f) => f,
         Err(_) => {
-            drop(_slot_guard);
             send_plain(stream, 404, "Clip not found");
             return false;
         }
     };
     if f.seek(SeekFrom::Start(start)).is_err() {
-        drop(_slot_guard);
         send_plain(stream, 416, "");
         return false;
     }
@@ -817,7 +772,6 @@ pub fn serve_preview_path<W: Write>(
         stream.flush()
     })();
 
-    drop(_slot_guard);
     if let Err(e) = res {
         log::write(&format!(
             "Serve-Preview[{req_id}] EXCEPTION after {}ms name={name}: {e}",

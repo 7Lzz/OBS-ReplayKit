@@ -9,6 +9,8 @@ void HandleConfirmRequest(const std::string &kind);
 void PromptInstallSharePreview();
 void ToggleSharePreview(bool checked);
 void RestartObs();
+// called on every graphics loss and recovery; restarts obs through the helper when a loss is still there a few seconds later
+void RestartObsIfGraphicsStayLost();
 void OpenCrashLogsFolder();
 void ConfirmedExit();
 void ToggleRecording();

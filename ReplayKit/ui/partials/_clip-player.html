@@ -94,7 +94,7 @@
           source.preload = "metadata";
           source.addEventListener("loadedmetadata", (e) => { if (e.target === source) seek(); });
           source.addEventListener("seeked", draw);
-          // the helper answers busy while other videos stream, so the copy is let go and made again on the next hover instead of on every move
+          // a copy that fails is let go and made again on the next hover instead of on every move
           source.addEventListener("error", (e) => { if (e.target !== source) return; const url = source.getAttribute("src"); drop(); failed = url; });
           source.src = at.url;
         }

@@ -5,6 +5,7 @@
 #include "app/encoder_guard.hpp"
 #include "app/frontend_events.hpp"
 #include "app/main_window_filter.hpp"
+#include "app/obs_actions.hpp"
 #include "app/sdk_commands.hpp"
 #include "app/tools_actions.hpp"
 #include "core/async.hpp"
@@ -53,7 +54,10 @@ bool obs_module_load(void)
 	InstallOpenClipsHotkeyFilter();
 	obs_frontend_add_event_callback(OnFrontendEvent, nullptr);
 	StartPipeServer();
-	StartGraphicsWatch(*g_callbacks, ReleaseShareGraphics, ClipBufferGraphicsChanged);
+	StartGraphicsWatch(*g_callbacks, ReleaseShareGraphics, []() {
+		ClipBufferGraphicsChanged();
+		RestartObsIfGraphicsStayLost();
+	});
 	ShareLinkStart();
 	ToolsActionsRegister();
 	HelperLauncherStart();
