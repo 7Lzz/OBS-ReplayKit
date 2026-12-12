@@ -16,6 +16,8 @@ extern QPointer<QWidget> g_prewarmWindow;
 bool CefOpen();
 void CefCloseForShutdown();
 void RunBrowserScript(QCefWidget *browser, const std::string &script);
+// sends every page loaded from the helper at fromPort to the same address at toPort, except skip
+void MoveHelperPages(int fromPort, int toPort, QWidget *skip);
 bool EnsureCefReadyBlocking();
 void PrewarmCefBrowser();
 void AfterCefPrewarm(std::function<void()> ready);

@@ -1,6 +1,6 @@
 // detached Streamable transcode status poller (--transcode-poll)
 use crate::log;
-use crate::shared_values::HELPER_ORIGIN;
+use replaykit_shared::helper_endpoint;
 use crate::state::constants;
 use crate::upload::clip_support;
 use crate::upload::curl;
@@ -106,7 +106,8 @@ pub fn run(
             return;
         }
         let endpoint = format!(
-            "{HELPER_ORIGIN}/internal/clip-ready?url={}&name={}&copied={}",
+            "{}/internal/clip-ready?url={}&name={}&copied={}",
+            helper_endpoint::origin(helper_endpoint::current_port()),
             urlencoding::encode(&url),
             urlencoding::encode(clip_name),
             if copied { "1" } else { "0" }

@@ -4,6 +4,7 @@
 
 #include <QSaveFile>
 
+#include "core/helper_client.hpp"
 #include "core/shared_values.hpp"
 #include "core/state.hpp"
 #include "core/window_state.hpp"
@@ -63,6 +64,9 @@ void ApplyControlsDockTweaks()
 			nativeDock->setVisible(false);
 	}
 
+	// the dock can be built after the helper moved, so the slow tick checks it too
+	PointControlsDockAtHelper();
+
 	// force the plain title
 	const QString title = QString::fromLatin1(kControlsDockTitle);
 	if (ourDock && ourDock->windowTitle() != title) {
@@ -72,6 +76,29 @@ void ApplyControlsDockTweaks()
 				if (lbl->text().contains(QLatin1String(kControlsDockLegacyTitle)))
 					lbl->setText(title);
 		}
+	}
+}
+
+// the widget of an obs browser dock is its browser
+QCefWidget *ControlsDockBrowser()
+{
+	auto *main = qobject_cast<QMainWindow *>(g_mainWindow ? g_mainWindow.data() : (QWidget *)obs_frontend_get_main_window());
+	QDockWidget *dock = main ? FindSidebarDock(main) : nullptr;
+	QWidget *browser = dock ? dock->widget() : nullptr;
+	return browser && browser->inherits("QCefWidget") ? static_cast<QCefWidget *>(browser) : nullptr;
+}
+
+// obs loads the dock at the main port from its config, and setURL rather than a script in the page also brings back a dock that landed on an error page while the helper was at another port
+void PointControlsDockAtHelper()
+{
+	static int s_dockPort = kHelperPort;
+	const int port = PagePort();
+	if (port == s_dockPort)
+		return;
+	if (QCefWidget *browser = ControlsDockBrowser()) {
+		s_dockPort = port;
+		browser->setURL(HelperUrl(kControlsDockPagePath));
+		blog(LOG_INFO, "[replaykit] Controls dock moved to port %d", port);
 	}
 }
 

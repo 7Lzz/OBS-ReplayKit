@@ -9866,6 +9866,10 @@
     "source": "03e941324b66dbe9",
     "text": "Завершите прерванное обновление хоста процессов OBS тем установщиком ReplayKit, который его начал, и повторите попытку."
   },
+  "setup.givesThePortReplaykitReservedBack": {
+    "source": "92b7dde3fd1bfa1a",
+    "text": "Возвращает Windows порт, зарезервированный ReplayKit."
+  },
   "setup.hotkeyKeyMustBeAString": {
     "source": "e87973a990e24bc9",
     "text": "Ключ горячей клавиши должен быть строкой."
@@ -9941,6 +9945,10 @@
   "setup.keepsObsOnAVersionReplaykit": {
     "source": "e5138e9383b942b3",
     "text": "Держит OBS на версии, которую поддерживает ReplayKit."
+  },
+  "setup.keepsWindowsFromGivingTheHelperPort": {
+    "source": "f9049fc0e7e688bf",
+    "text": "Не даёт Windows отдать порт помощника ReplayKit функциям виртуальных машин."
   },
   "setup.launchObs": {
     "source": "c1e2a71de904c209",
@@ -10098,6 +10106,10 @@
     "source": "459e3790a2302e26",
     "text": "Регистрация уведомлений о клипах"
   },
+  "setup.releaseTheHelperPort": {
+    "source": "4f476fc2576dbd44",
+    "text": "Освободить порт помощника"
+  },
   "setup.removeClipNotifications": {
     "source": "f9891b05aea49a7c",
     "text": "Удалить уведомления о клипах"
@@ -10194,6 +10206,10 @@
   "setup.replaykitWasInstalledButObsCould": {
     "source": "5927c3abf26ee4e7",
     "text": "ReplayKit {version} установлен, но перезапустить OBS не удалось. Запустите OBS вручную."
+  },
+  "setup.reserveTheHelperPort": {
+    "source": "27cf60499e008eee",
+    "text": "Зарезервировать порт помощника"
   },
   "setup.restoreObsBrowser": {
     "source": "64096278c3d85acd",

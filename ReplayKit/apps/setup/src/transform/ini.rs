@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use super::*;
 
 pub(super) fn dock_url() -> String {
-    format!("{HELPER_ORIGIN}/controls_app.html")
+    format!("{HELPER_ORIGIN}{CONTROLS_DOCK_PAGE_PATH}")
 }
 
 pub(super) fn managed_dock_entry() -> Value {

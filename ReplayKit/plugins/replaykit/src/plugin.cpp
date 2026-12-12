@@ -9,6 +9,8 @@
 #include "app/sdk_commands.hpp"
 #include "app/tools_actions.hpp"
 #include "core/async.hpp"
+#include "core/cef_host.hpp"
+#include "core/helper_client.hpp"
 #include "core/crash_reporter.hpp"
 #include "core/elevation.hpp"
 #include "core/program_preview.hpp"
@@ -24,6 +26,7 @@
 #include "core/process_group.hpp"
 #include "core/state.hpp"
 #include "core/window_state.hpp"
+#include "layout/controls_dock.hpp"
 #include "layout/ui_layout.hpp"
 #include "notify/clip_sound.hpp"
 #include "notify/clip_toast.hpp"
@@ -60,6 +63,12 @@ bool obs_module_load(void)
 	});
 	ShareLinkStart();
 	ToolsActionsRegister();
+	// the dock first, since it may sit on an error page that no script in it can move
+	SetHelperPortMoved([](int fromPort, int toPort) {
+		QCefWidget *dock = ControlsDockBrowser();
+		PointControlsDockAtHelper();
+		MoveHelperPages(fromPort, toPort, dock);
+	});
 	HelperLauncherStart();
 	return true;
 }

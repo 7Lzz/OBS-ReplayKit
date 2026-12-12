@@ -74,27 +74,12 @@ Memory ReadMemory()
 
 DWORD HelperProcessId(DWORD &error)
 {
-	ULONG size = 0;
-	DWORD status = GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
-	if (status != ERROR_INSUFFICIENT_BUFFER) {
-		error = status;
+	const int port = HelperPort();
+	if (!port) {
+		error = ERROR_NOT_FOUND;
 		return 0;
 	}
-	std::vector<BYTE> buffer(size);
-	status = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
-	if (status != NO_ERROR) {
-		error = status;
-		return 0;
-	}
-	const auto *table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(buffer.data());
-	for (DWORD i = 0; i < table->dwNumEntries; ++i) {
-		if (ntohs(static_cast<u_short>(table->table[i].dwLocalPort)) == kHelperPort) {
-			error = 0;
-			return table->table[i].dwOwningPid;
-		}
-	}
-	error = ERROR_NOT_FOUND;
-	return 0;
+	return PortListenerPid(port, error);
 }
 
 void AddMemory(Memory &memory, const PROCESS_MEMORY_COUNTERS_EX &counters)

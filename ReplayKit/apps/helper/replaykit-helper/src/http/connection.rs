@@ -4,7 +4,6 @@ use crate::http::request::{HttpRequest, RouteRequest};
 use crate::http::response;
 use crate::http::routes_core;
 use crate::log;
-use crate::shared_values::HELPER_ENDPOINT_PORT;
 use crate::state::constants;
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Write};
@@ -230,7 +229,7 @@ pub fn trusted_origin_for_port(origin: &str, port: u16) -> bool {
 }
 
 pub fn trusted_origin(origin: &str) -> bool {
-    trusted_origin_for_port(origin, HELPER_ENDPOINT_PORT as u16)
+    trusted_origin_for_port(origin, crate::http::server::bound_port())
 }
 
 fn origin_from_referer(referer: &str) -> Option<String> {

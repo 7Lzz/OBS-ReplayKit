@@ -3,9 +3,15 @@
 
 #include <QTimer>
 
+class QCefWidget;
+
 namespace rk {
 
 void ApplyControlsDockTweaks();
+// the browser of our controls dock, nullptr until obs has built it
+QCefWidget *ControlsDockBrowser();
+// loads the dock from the port pages are loaded from when it shows another one
+void PointControlsDockAtHelper();
 void PatchBrowserDockTitleInUserIni();
 
 extern QTimer *g_dockTweakTimer;

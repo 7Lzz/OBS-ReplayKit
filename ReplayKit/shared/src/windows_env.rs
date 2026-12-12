@@ -449,6 +449,10 @@ pub fn system_powercfg() -> PathBuf {
     system_windows_dir().join("System32").join("powercfg.exe")
 }
 
+pub fn system_netsh() -> PathBuf {
+    system_windows_dir().join("System32").join("netsh.exe")
+}
+
 pub fn system_curl() -> PathBuf {
     system_windows_dir().join("System32").join("curl.exe")
 }

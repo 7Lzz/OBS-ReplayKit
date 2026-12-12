@@ -6,11 +6,17 @@ use crate::state::{constants, state};
 use std::collections::VecDeque;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::os::windows::io::AsRawSocket;
+use std::os::windows::io::{AsRawSocket, FromRawSocket, RawSocket};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
+use windows::Win32::Networking::WinSock::{
+    IN_ADDR, IN_ADDR_0, SO_EXCLUSIVEADDRUSE, SOCKADDR, SOCKADDR_IN, WSA_FLAG_NO_HANDLE_INHERIT,
+    WSA_FLAG_OVERLAPPED, WSADATA, WSAGetLastError, WSASocketW, WSAStartup, bind, closesocket, listen,
+    setsockopt,
+};
 
 const MAX_WAITING_CONNECTIONS: usize = 256;
 const REPLY_POOL_THREADS: usize = 4;
@@ -131,19 +137,97 @@ fn classify_connection(stream: &TcpStream) -> RouteLane {
     }
 }
 
+const WSAEACCES: i32 = 10013;
+const WSAEADDRINUSE: i32 = 10048;
+// windows answers a port it set aside (the ranges hyper-v, wsl and docker take from the dynamic ports) with access denied and a port another program listens on with address in use, and each needs its own fix
+fn bind_error(port: u16, err: &io::Error) -> io::Error {
+    let host = constants::HOST_ADDR;
+    let message = match err.raw_os_error() {
+        Some(WSAEACCES) => format!("Cannot bind {host}:{port}: Windows has set this port aside (a Hyper-V, WSL or Docker port range)."),
+        Some(WSAEADDRINUSE) => match replaykit_shared::helper_endpoint::listener_pid(port) {
+            Some(pid) => {
+                let name = crate::win32::process::process_name_for_pid(pid).unwrap_or_else(|| "unknown".into());
+                format!("Cannot bind {host}:{port}: {name} (PID {pid}) is already using this port. Close it, then restart ReplayKit.")
+            }
+            None => format!("Cannot bind {host}:{port}: another program is already using this port. Close it, then restart ReplayKit."),
+        },
+        _ => format!("Cannot bind {host}:{port}: {err}"),
+    };
+    io::Error::new(err.kind(), message)
+}
+
+static BOUND_PORT: OnceLock<u16> = OnceLock::new();
+
+// the port this helper listens on, which the origin gate checks against
+pub fn bound_port() -> u16 {
+    BOUND_PORT.get().copied().unwrap_or(crate::shared_values::HELPER_ENDPOINT_PORT as u16)
+}
+
+// the first port of the candidates that binds; a port the main one could not take is logged, and the error of the last one is returned when none binds
+pub fn bind_first_free() -> io::Result<(TcpListener, u16)> {
+    let mut last = io::Error::new(io::ErrorKind::AddrNotAvailable, "no helper port to try");
+    for port in replaykit_shared::helper_endpoint::candidate_ports() {
+        match bind_listener(port) {
+            Ok(listener) => {
+                let bound = listener.local_addr()?.port();
+                let _ = BOUND_PORT.set(bound);
+                return Ok((listener, bound));
+            }
+            Err(e) => {
+                log::write(&e.to_string());
+                last = e;
+            }
+        }
+    }
+    Err(last)
+}
+
+const SOL_SOCKET: i32 = 0xffff;
+const LISTEN_BACKLOG: i32 = 128;
+
+// exclusive, so no other program can bind the same address beside the helper with SO_REUSEADDR and take some of its connections; std offers no way to set that before the bind
+fn bind_exclusive(addr: SocketAddr) -> io::Result<TcpListener> {
+    let SocketAddr::V4(v4) = addr else {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "the helper listens on ipv4 only"));
+    };
+    unsafe {
+        // winsock counts startups, and this one is meant to last as long as the process
+        let mut data = WSADATA::default();
+        let rc = WSAStartup(0x0202, &mut data);
+        if rc != 0 {
+            return Err(io::Error::from_raw_os_error(rc));
+        }
+        let sock = WSASocketW(2, 1, 6, None, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
+            .map_err(|_| io::Error::from_raw_os_error(WSAGetLastError().0))?;
+        let fail = |sock| {
+            let err = io::Error::from_raw_os_error(WSAGetLastError().0);
+            let _ = closesocket(sock);
+            err
+        };
+        if setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, Some(&1i32.to_ne_bytes())) != 0 {
+            return Err(fail(sock));
+        }
+        let sin = SOCKADDR_IN {
+            sin_family: windows::Win32::Networking::WinSock::ADDRESS_FAMILY(2),
+            sin_port: v4.port().to_be(),
+            sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes(v4.ip().octets()) } },
+            sin_zero: [0; 8],
+        };
+        if bind(sock, (&sin as *const SOCKADDR_IN).cast::<SOCKADDR>(), std::mem::size_of::<SOCKADDR_IN>() as i32) != 0 {
+            return Err(fail(sock));
+        }
+        if listen(sock, LISTEN_BACKLOG) != 0 {
+            return Err(fail(sock));
+        }
+        Ok(TcpListener::from_raw_socket(sock.0 as RawSocket))
+    }
+}
+
 pub fn bind_listener(port: u16) -> io::Result<TcpListener> {
     let addr: SocketAddr = format!("{}:{port}", constants::HOST_ADDR)
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let listener = TcpListener::bind(addr).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::AddrInUse,
-            format!(
-                "Cannot bind {}:{port}. Close the application using that port, then restart ReplayKit.",
-                constants::HOST_ADDR
-            ),
-        )
-    })?;
+    let listener = bind_exclusive(addr).map_err(|e| bind_error(port, &e))?;
     // clear HANDLE_FLAG_INHERIT on the underlying socket handle so child processes cannot keep the port bound after exit
     unsafe {
         let sock_handle = HANDLE(listener.as_raw_socket() as *mut _);
@@ -356,5 +440,35 @@ mod tests {
 
         stop.store(true, Ordering::Release);
         server_thread.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use super::*;
+    use windows::Win32::Networking::WinSock::SO_REUSEADDR;
+
+    #[test]
+    fn a_second_socket_cannot_share_the_helper_port() {
+        let listener = bind_exclusive("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let refused = unsafe {
+            let sock = WSASocketW(2, 1, 6, None, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT).unwrap();
+            assert_eq!(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, Some(&1i32.to_ne_bytes())), 0);
+            let sin = SOCKADDR_IN {
+                sin_family: windows::Win32::Networking::WinSock::ADDRESS_FAMILY(2),
+                sin_port: port.to_be(),
+                sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes([127, 0, 0, 1]) } },
+                sin_zero: [0; 8],
+            };
+            let rc = bind(sock, (&sin as *const SOCKADDR_IN).cast::<SOCKADDR>(), std::mem::size_of::<SOCKADDR_IN>() as i32);
+            let err = WSAGetLastError().0;
+            let _ = closesocket(sock);
+            (rc != 0).then_some(err)
+        };
+        assert!(refused.is_some(), "a reuse bind took the helper port");
+        // the port is held by this test process, so a second exclusive bind reports it as taken
+        let again = bind_listener(port).unwrap_err();
+        assert!(again.to_string().contains(&port.to_string()));
     }
 }

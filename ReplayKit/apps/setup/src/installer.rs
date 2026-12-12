@@ -6,6 +6,7 @@ use crate::defaults_migration;
 use crate::dock;
 use crate::error::SetupError;
 use crate::ffmpeg_install;
+use crate::helper_port;
 use crate::input_overlay;
 use crate::native_plugin;
 use crate::obs;
@@ -1323,6 +1324,9 @@ pub fn run_update_driver_refresh(log: &mut dyn FnMut(&str)) -> Result<Vec<String
     }
 
     let _ = remove_obs_elevation_task(log);
+
+    // not a problem of the update when it fails: the helper falls back to another port and the next update tries again
+    let _ = helper_port::reserve(log);
 
     let prefs = prefs::load_prefs(false);
     let _ = install_obs_sleep_override(prefs.allow_sleep_while_active, log);

@@ -1,7 +1,7 @@
 // the update window, a borderless webview2 window on raw win32 that dwm rounds and shadows, kept invisible until the page says it has painted and then faded in, always on top and out of captures
 use crate::settings::themes;
 use crate::shared::windows_env;
-use crate::shared_values::{HELPER_ENDPOINT_PORT, WINDOW_LAYOUT_UPDATE_TITLE};
+use crate::shared_values::WINDOW_LAYOUT_UPDATE_TITLE;
 use crate::state::constants;
 use crate::update::updater;
 use crate::win32;
@@ -330,7 +330,7 @@ unsafe fn run_window(version: &str, bg_color: &str) -> Result<(), String> {
         Some(m) => (m.work_area.left() + (m.work_area.width - w) / 2, m.work_area.top() + (m.work_area.height - h) / 2),
         None => (100, 100),
     };
-    let endpoint = format!("http://{}:{HELPER_ENDPOINT_PORT}/update-prompt", constants::HOST_ADDR);
+    let endpoint = format!("{}/update-prompt", replaykit_shared::helper_endpoint::origin(replaykit_shared::helper_endpoint::current_port()));
     let ctx = Rc::new(RefCell::new(Ctx {
         hwnd,
         controller: None,

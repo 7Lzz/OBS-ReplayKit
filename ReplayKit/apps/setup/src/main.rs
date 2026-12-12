@@ -21,6 +21,7 @@ mod error;
 mod fast_exit;
 mod ffmpeg_install;
 mod gpu_adapters;
+mod helper_port;
 mod input_overlay;
 mod installer;
 mod installer_window;

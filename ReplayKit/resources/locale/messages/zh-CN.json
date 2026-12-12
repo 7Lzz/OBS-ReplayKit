@@ -9857,6 +9857,10 @@
     "source": "03e941324b66dbe9",
     "text": "请先用启动该更新的 ReplayKit 安装程序完成中断的 OBS 进程宿主更新，然后重试。"
   },
+  "setup.givesThePortReplaykitReservedBack": {
+    "source": "92b7dde3fd1bfa1a",
+    "text": "把 ReplayKit 保留的端口还给 Windows。"
+  },
   "setup.hotkeyKeyMustBeAString": {
     "source": "e87973a990e24bc9",
     "text": "快捷键必须是字符串。"
@@ -9932,6 +9936,10 @@
   "setup.keepsObsOnAVersionReplaykit": {
     "source": "e5138e9383b942b3",
     "text": "使 OBS 保持在 ReplayKit 支持的版本上。"
+  },
+  "setup.keepsWindowsFromGivingTheHelperPort": {
+    "source": "f9049fc0e7e688bf",
+    "text": "防止 Windows 把 ReplayKit 辅助程序使用的端口分配给其虚拟机功能。"
   },
   "setup.launchObs": {
     "source": "c1e2a71de904c209",
@@ -10089,6 +10097,10 @@
     "source": "459e3790a2302e26",
     "text": "注册剪辑通知"
   },
+  "setup.releaseTheHelperPort": {
+    "source": "4f476fc2576dbd44",
+    "text": "释放辅助程序端口"
+  },
   "setup.removeClipNotifications": {
     "source": "f9891b05aea49a7c",
     "text": "移除剪辑通知"
@@ -10182,6 +10194,10 @@
   "setup.replaykitWasInstalledButObsCould": {
     "source": "5927c3abf26ee4e7",
     "text": "ReplayKit {version} 已安装，但无法重新启动 OBS。请手动启动 OBS。"
+  },
+  "setup.reserveTheHelperPort": {
+    "source": "27cf60499e008eee",
+    "text": "保留辅助程序端口"
   },
   "setup.restoreObsBrowser": {
     "source": "64096278c3d85acd",

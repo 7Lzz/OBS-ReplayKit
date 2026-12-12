@@ -9863,6 +9863,10 @@
     "source": "03e941324b66dbe9",
     "text": "Terminez la mise à jour interrompue de l'hôte de processus OBS avec le programme d'installation ReplayKit qui l'a lancée, puis réessayez."
   },
+  "setup.givesThePortReplaykitReservedBack": {
+    "source": "92b7dde3fd1bfa1a",
+    "text": "Rend à Windows le port que ReplayKit avait réservé."
+  },
   "setup.hotkeyKeyMustBeAString": {
     "source": "e87973a990e24bc9",
     "text": "La touche du raccourci doit être un texte."
@@ -9938,6 +9942,10 @@
   "setup.keepsObsOnAVersionReplaykit": {
     "source": "e5138e9383b942b3",
     "text": "Garde OBS sur une version prise en charge par ReplayKit."
+  },
+  "setup.keepsWindowsFromGivingTheHelperPort": {
+    "source": "f9049fc0e7e688bf",
+    "text": "Empêche Windows d’attribuer le port de l’assistant ReplayKit à ses fonctions de machines virtuelles."
   },
   "setup.launchObs": {
     "source": "c1e2a71de904c209",
@@ -10095,6 +10103,10 @@
     "source": "459e3790a2302e26",
     "text": "Enregistrer les notifications de clips"
   },
+  "setup.releaseTheHelperPort": {
+    "source": "4f476fc2576dbd44",
+    "text": "Libérer le port de l’assistant"
+  },
   "setup.removeClipNotifications": {
     "source": "f9891b05aea49a7c",
     "text": "Supprimer les notifications de clips"
@@ -10190,6 +10202,10 @@
   "setup.replaykitWasInstalledButObsCould": {
     "source": "5927c3abf26ee4e7",
     "text": "ReplayKit {version} a été installé, mais OBS n'a pas pu être redémarré. Lancez OBS vous-même."
+  },
+  "setup.reserveTheHelperPort": {
+    "source": "27cf60499e008eee",
+    "text": "Réserver le port de l’assistant"
   },
   "setup.restoreObsBrowser": {
     "source": "64096278c3d85acd",

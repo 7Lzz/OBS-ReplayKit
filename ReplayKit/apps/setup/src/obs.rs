@@ -6,7 +6,7 @@ use crate::prefs;
 use crate::setup_locale;
 use crate::win32;
 use replaykit_shared::values::{
-    HELPER_ENDPOINT_HOST, HELPER_ENDPOINT_PORT, HELPER_ORIGIN, OBS_EXIT_FORCE_WAIT_MS,
+    HELPER_ENDPOINT_HOST, OBS_EXIT_FORCE_WAIT_MS,
     OBS_LAUNCH_ARGUMENTS,
 };
 use replaykit_shared::windows_env;
@@ -208,7 +208,9 @@ fn wait_for_obs_processes(timeout_ms: u64) -> bool {
 }
 
 fn loopback_http(method: &str, path_and_query: &str) -> Result<(u16, String), std::io::Error> {
-    let addr: SocketAddr = format!("{HELPER_ENDPOINT_HOST}:{HELPER_ENDPOINT_PORT}")
+    let port = replaykit_shared::helper_endpoint::current_port();
+    let origin = replaykit_shared::helper_endpoint::origin(port);
+    let addr: SocketAddr = format!("{HELPER_ENDPOINT_HOST}:{port}")
         .parse()
         .map_err(std::io::Error::other)?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
@@ -216,7 +218,7 @@ fn loopback_http(method: &str, path_and_query: &str) -> Result<(u16, String), st
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     // the helper only takes calls that come from its own page
     let req = format!(
-        "{method} {path_and_query} HTTP/1.1\r\nHost: {HELPER_ENDPOINT_HOST}:{HELPER_ENDPOINT_PORT}\r\nOrigin: {HELPER_ORIGIN}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        "{method} {path_and_query} HTTP/1.1\r\nHost: {HELPER_ENDPOINT_HOST}:{port}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
     );
     stream.write_all(req.as_bytes())?;
     let mut raw = Vec::new();

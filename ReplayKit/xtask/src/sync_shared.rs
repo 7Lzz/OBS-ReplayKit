@@ -43,6 +43,8 @@ fn format_cpp_guid(guid_str: &str) -> Result<String, String> {
 pub fn run(layout: &BuildLayout) -> Result<(), String> {
     let helper_host = v::HELPER_ENDPOINT_HOST;
     let port = v::HELPER_ENDPOINT_PORT;
+    let helper_port_file = v::TEMP_LAYOUT_HELPER_PORT_FILE;
+    check_re(helper_port_file, r"^[a-z0-9][a-z0-9._-]{0,63}$", "Helper port file")?;
     let replaykit_folder = v::REPLAYKIT_FOLDER_NAME;
     let helper_exe = v::REPLAYKIT_FOLDER_HELPER_EXE;
     let state_folder = v::STATE_LAYOUT_FOLDER;
@@ -214,6 +216,7 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
     )?;
     check_re(v::CONTROLS_DOCK_TITLE, r"^[A-Za-z][A-Za-z ]{0,63}$", "Controls dock Title")?;
     check_re(v::CONTROLS_DOCK_LEGACY_TITLE, r"^[A-Za-z][A-Za-z ]{0,63}$", "Controls dock LegacyTitle")?;
+    check_re(v::CONTROLS_DOCK_PAGE_PATH, r"^/[a-z0-9_-]{1,63}\.html$", "Controls dock PagePath")?;
 
     check_re(v::REPLAYKIT_REPO_OWNER, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "Repository owner")?;
     check_re(v::REPLAYKIT_REPO_NAME, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "Repository name")?;
@@ -334,6 +337,7 @@ namespace rk {{\n\
 \n\
 inline constexpr char kHelperHost[] = \"{helper_host}\";\n\
 inline constexpr int kHelperPort = {port};\n\
+inline constexpr char kTempHelperPortFile[] = \"{helper_port_file}\";\n\
 inline constexpr wchar_t kIpcPipeName[] = L\"\\\\\\\\.\\\\pipe\\\\{ipc_pipe}\";\n\
 inline constexpr int kIpcMaxLineBytes = {ipc_line_bytes};\n\
 inline constexpr char kSettingsFile[] = \"{settings_file}\";\n\
@@ -344,6 +348,7 @@ inline constexpr char kWindowStateFile[] = \"{window_state_file}\";\n\
 inline constexpr char kControlsDockUuid[] = \"{dock_uuid}\";\n\
 inline constexpr char kControlsDockTitle[] = \"{dock_title}\";\n\
 inline constexpr char kControlsDockLegacyTitle[] = \"{dock_legacy}\";\n\
+inline constexpr char kControlsDockPagePath[] = \"{dock_page}\";\n\
 inline constexpr char kReplayKitRepoPage[] = \"https://github.com/{repo_owner}/{repo_name}\";\n\
 inline constexpr int kShareCoverTextMaxLength = {share_card_text};\n\
 inline constexpr const char *kShareCoverBackgrounds[] = {{{cpp_backgrounds}}};\n\
@@ -400,6 +405,7 @@ inline constexpr StateOldPlaces kStateOldPlaces[] = {{\n\
         dock_uuid = v::CONTROLS_DOCK_UUID,
         dock_title = v::CONTROLS_DOCK_TITLE,
         dock_legacy = v::CONTROLS_DOCK_LEGACY_TITLE,
+        dock_page = v::CONTROLS_DOCK_PAGE_PATH,
         repo_owner = v::REPLAYKIT_REPO_OWNER,
         repo_name = v::REPLAYKIT_REPO_NAME,
         share_card_text = v::LIMIT_SHARE_COVER_TEXT_MAX_LENGTH,

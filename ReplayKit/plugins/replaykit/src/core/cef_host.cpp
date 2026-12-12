@@ -2,10 +2,12 @@
 #include "prelude.hpp"
 #include "core/cef_host.hpp"
 
+#include <QApplication>
 #include <QByteArray>
 #include <QLineEdit>
 
 #include "core/async.hpp"
+#include "core/shared_values.hpp"
 #include "core/state.hpp"
 
 namespace rk {
@@ -83,6 +85,20 @@ void RunBrowserScript(QCefWidget *browser, const std::string &script)
 	// closing a CEF widget runs a nested event loop while its main frame is disappearing.
 	if (CefOpen() && browser)
 		browser->executeJavaScript(script);
+}
+
+// pages fetch from their own origin, so a helper that came back at another port leaves them talking to nothing; a page of any other site, and a page that never loaded, keeps its address since the script only moves the origin it names
+void MoveHelperPages(int fromPort, int toPort, QWidget *skip)
+{
+	if (!CefOpen() || fromPort <= 0 || toPort <= 0 || fromPort == toPort)
+		return;
+	const std::string from = std::string("http://") + kHelperHost + ":" + std::to_string(fromPort);
+	const std::string to = std::string("http://") + kHelperHost + ":" + std::to_string(toPort);
+	const std::string script = "if (location.origin === '" + from + "') location.replace('" + to + "' + location.pathname + location.search + location.hash);";
+	for (QWidget *widget : QApplication::allWidgets())
+		if (widget != skip && widget->inherits("QCefWidget"))
+			RunBrowserScript(static_cast<QCefWidget *>(widget), script);
+	blog(LOG_INFO, "[replaykit] helper pages moved from port %d to %d", fromPort, toPort);
 }
 
 // background-thread only, can block for real time on a cold start -- waits for cefs background thread so widgets never hit the "first open only" white window race from being created before cef is ready

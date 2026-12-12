@@ -37,7 +37,7 @@ pub mod winhttp;
 use chrono::Utc;
 use serde_json::json;
 use shared::state_layout;
-use shared_values::HELPER_ENDPOINT_PORT;
+use replaykit_shared::helper_endpoint;
 use state::{constants, state};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
@@ -173,10 +173,10 @@ pub fn run_args(args: &[String]) -> i32 {
     }
 
     if !rest.is_empty() && rest[0].eq_ignore_ascii_case("--update-window") {
-        // the port is always the HelperEndpoint one; older callers may still pass -Port, which is accepted and ignored
+        // the port is the one the running helper wrote; older callers may still pass -Port, which is accepted and ignored
         return update::run_update_prompt_window(
             get_named_arg(rest, "-Version"),
-            HELPER_ENDPOINT_PORT as u16,
+            helper_endpoint::current_port(),
             get_named_arg(rest, "-BgColor"),
         );
     }
@@ -240,9 +240,9 @@ fn crash_popup_suppressed() -> bool {
 }
 
 fn run_update_startup_check() -> i32 {
-    let port = HELPER_ENDPOINT_PORT as u16;
-    let origin = format!("http://{}:{port}", constants::HOST_ADDR);
     for attempt in 0..6 {
+        // read again on every attempt, since this check can start before the helper has bound its port
+        let origin = helper_endpoint::origin(helper_endpoint::current_port());
         let check_url = format!("{origin}/update/startup-check");
         match winhttp::request("GET", &check_url, &[("Origin", &origin)], None, 30_000) {
             Ok(resp) if resp.status < 400 => {
@@ -307,9 +307,8 @@ fn run_server(args: &[String]) -> i32 {
     editor::voiceover_remove_abandoned_takes();
     update::clear_stale_update_folders();
 
-    let port = HELPER_ENDPOINT_PORT as u16;
-    let listener = match http::server::bind_listener(port) {
-        Ok(l) => l,
+    let (listener, port) = match http::server::bind_first_free() {
+        Ok(bound) => bound,
         Err(e) => {
             let msg = e.to_string();
             write_startup_status(config_path, "failed", &msg);
@@ -317,6 +316,14 @@ fn run_server(args: &[String]) -> i32 {
             return 1;
         }
     };
+    // the plugin finds the helper only through this file, so a helper that cannot write it stops with the reason instead of listening where nothing looks
+    let endpoint = helper_endpoint::Endpoint { port, pid: std::process::id() };
+    if let Err(e) = helper_endpoint::write_endpoint(endpoint) {
+        let msg = format!("Cannot write the helper port file {}: {e}", helper_endpoint::port_file().display());
+        write_startup_status(config_path, "failed", &msg);
+        log::write_crash_report("helper_failure", &msg, true);
+        return 1;
+    }
     write_startup_status(config_path, "ready", "");
     log::write(&format!("ReplayKit helper listening on http://{}:{port}", constants::HOST_ADDR));
 

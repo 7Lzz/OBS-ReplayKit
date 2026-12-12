@@ -9861,6 +9861,10 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Finish the interrupted OBS process host update with the ReplayKit installer that started it, then try again."
   },
+  "setup.givesThePortReplaykitReservedBack": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Gives the port ReplayKit reserved back to Windows."
+  },
   "setup.hotkeyKeyMustBeAString": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Hotkey key must be a string."
@@ -9936,6 +9940,10 @@
   "setup.keepsObsOnAVersionReplaykit": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Keeps OBS on a version ReplayKit supports."
+  },
+  "setup.keepsWindowsFromGivingTheHelperPort": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Keeps Windows from giving the port the ReplayKit helper uses to its virtual machine features."
   },
   "setup.launchObs": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
@@ -10093,6 +10101,10 @@
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Register clip notifications"
   },
+  "setup.releaseTheHelperPort": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Release the helper port"
+  },
   "setup.removeClipNotifications": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Remove clip notifications"
@@ -10187,6 +10199,10 @@
   "setup.replaykitWasInstalledButObsCould": {
     "context": "Result of an update, shown in the ReplayKit update window. {version} is the ReplayKit version number.",
     "text": "ReplayKit {version} was installed, but OBS could not be restarted. Start OBS yourself."
+  },
+  "setup.reserveTheHelperPort": {
+    "context": "Title or description of an installer step in the installer and uninstaller.",
+    "text": "Reserve the helper port"
   },
   "setup.restoreObsBrowser": {
     "context": "Title or description of an installer step in the installer and uninstaller.",

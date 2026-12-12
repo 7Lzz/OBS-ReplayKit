@@ -4,6 +4,7 @@ use crate::config;
 use crate::config_backups;
 use crate::defaults_migration;
 use crate::error::SetupError;
+use crate::helper_port;
 use crate::input_overlay;
 use crate::installer;
 pub use crate::installer_window::InstallProgress;
@@ -389,6 +390,16 @@ pub fn run_install_flow(
         setup_locale::pair("setup.removeLegacyLauncherTask", &[]),
         setup_locale::pair("setup.removesTheOldLauncherTask", &[]),
         |p, _st| Ok(installer::remove_obs_elevation_task(&mut |m| p.log_line(m)))
+    );
+
+    add_step!(
+        setup_locale::pair("setup.reserveTheHelperPort", &[]),
+        setup_locale::pair("setup.keepsWindowsFromGivingTheHelperPort", &[]),
+        // the helper falls back to another port when this fails, so it never stops the install
+        |p, _st| {
+            helper_port::reserve(&mut |m| p.log_line(m));
+            Ok(true)
+        }
     );
 
     if prefs.allow_sleep_while_active {

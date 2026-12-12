@@ -9857,6 +9857,10 @@
     "source": "03e941324b66dbe9",
     "text": "中断された OBS プロセス ホストの更新を、それを開始した ReplayKit インストーラーで完了してから、もう一度お試しください。"
   },
+  "setup.givesThePortReplaykitReservedBack": {
+    "source": "92b7dde3fd1bfa1a",
+    "text": "ReplayKit が予約したポートを Windows に返します。"
+  },
   "setup.hotkeyKeyMustBeAString": {
     "source": "e87973a990e24bc9",
     "text": "ホットキーのキーは文字列で指定してください。"
@@ -9932,6 +9936,10 @@
   "setup.keepsObsOnAVersionReplaykit": {
     "source": "e5138e9383b942b3",
     "text": "OBS を ReplayKit が対応しているバージョンに保ちます。"
+  },
+  "setup.keepsWindowsFromGivingTheHelperPort": {
+    "source": "f9049fc0e7e688bf",
+    "text": "ReplayKit ヘルパーが使うポートを Windows が仮想マシン機能に割り当てないようにします。"
   },
   "setup.launchObs": {
     "source": "c1e2a71de904c209",
@@ -10089,6 +10097,10 @@
     "source": "459e3790a2302e26",
     "text": "クリップの通知を登録"
   },
+  "setup.releaseTheHelperPort": {
+    "source": "4f476fc2576dbd44",
+    "text": "ヘルパーのポートを解放"
+  },
   "setup.removeClipNotifications": {
     "source": "f9891b05aea49a7c",
     "text": "クリップの通知を削除"
@@ -10182,6 +10194,10 @@
   "setup.replaykitWasInstalledButObsCould": {
     "source": "5927c3abf26ee4e7",
     "text": "ReplayKit {version} をインストールしましたが、OBS を再起動できませんでした。OBS を手動で起動してください。"
+  },
+  "setup.reserveTheHelperPort": {
+    "source": "27cf60499e008eee",
+    "text": "ヘルパーのポートを予約"
   },
   "setup.restoreObsBrowser": {
     "source": "64096278c3d85acd",

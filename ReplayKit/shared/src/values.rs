@@ -4,6 +4,8 @@
 pub const HELPER_ENDPOINT_HOST: &str = "127.0.0.1";
 pub const HELPER_ENDPOINT_PORT: i32 = 8767;
 pub const HELPER_ORIGIN: &str = "http://127.0.0.1:8767";
+// the ports the helper falls back to, in order, when windows set the main port aside (the installer reserves it, so that only happens until the next install or update) or another program holds it; far from the main port since windows sets ports aside in blocks
+pub const HELPER_ENDPOINT_FALLBACK_PORTS: [u16; 3] = [28767, 38767, 48767];
 
 // the named pipe between the native plugin, which serves it, and the helper: xtask sync-shared writes both values into shared_values.hpp for the plugin
 pub const IPC_PIPE_NAME: &str = "OBSReplayKitIpc";
@@ -100,6 +102,8 @@ pub const TEMP_LAYOUT_UPDATE_PID_FILE: &str = "update_pid";
 pub const TEMP_LAYOUT_UPDATE_ATTEMPT_FILE: &str = "update_attempt";
 // inside the logs folder: the share window writes its log there and the helper reads it for the sdk
 pub const TEMP_LAYOUT_SHARE_WINDOW_LOG_FILE: &str = "share-window.log";
+// at the root of the temp folder: the port the running helper listens on, written by the helper once it is bound and read by the plugin, the installer and the helper modes that call it
+pub const TEMP_LAYOUT_HELPER_PORT_FILE: &str = "helper_port";
 // the helper downloads an update into a folder of this prefix and a guid, and the installer deletes only a folder of that shape
 pub const TEMP_LAYOUT_UPDATE_FOLDER_PREFIX: &str = "update-";
 
@@ -147,6 +151,8 @@ pub const WINDOW_LAYOUT_UPDATE_MIN_HEIGHT: i32 = 400;
 pub const CONTROLS_DOCK_UUID: &str = "a59ce0ef-5d6f-4a4f-91d9-c7c3c1d4e2b0";
 pub const CONTROLS_DOCK_TITLE: &str = "Controls";
 pub const CONTROLS_DOCK_LEGACY_TITLE: &str = "Custom Controls";
+// the helper page the dock shows: the setup writes it at the main port, and the plugin points the dock at the port the helper really bound
+pub const CONTROLS_DOCK_PAGE_PATH: &str = "/controls_app.html";
 
 // the stylesheet with the tokens of the active theme that the helper writes into the dock folder on every theme change and at its start (Themes.WriteDockThemeCss); the file:// controls dock links it, and the setup windows, which run without the helper, read it to look like the rest of replaykit
 pub const THEME_SHEET_FILE_NAME: &str = "rk-theme.css";

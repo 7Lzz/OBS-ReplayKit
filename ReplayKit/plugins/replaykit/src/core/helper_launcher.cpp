@@ -185,6 +185,8 @@ void ReleaseExited()
 	CloseHandle(g_process);
 	g_process = nullptr;
 	g_shutdownSince = 0;
+	// whatever listens at its port now is not this helper
+	ForgetHelperPort();
 }
 
 // a missing exe is a broken install, which running the setup again repairs
@@ -203,6 +205,8 @@ bool Spawn()
 	bool hosted = false;
 	if (!SpawnHelper(QStringLiteral(" -ConfigPath ") + Quote(QDir::toNativeSeparators(StateFilePath(QString::fromLatin1(kHelperConfigFile)))), &process, hosted))
 		return false;
+	// the new helper may bind another port than the one before it
+	ForgetHelperPort();
 	g_process = process;
 	g_hosted = hosted;
 	return true;
@@ -261,6 +265,8 @@ void WatchdogTick()
 		return;
 	g_probing = true;
 	RunAsync([]() {
+		// a helper that started again may have bound another port
+		RefreshHelperPort();
 		const bool ok = HttpRequest("GET", "/status", nullptr, kProbeTimeoutMs).rfind("HTTP/1.1 200", 0) == 0;
 		QMetaObject::invokeMethod(
 			g_callbacks,

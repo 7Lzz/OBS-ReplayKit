@@ -36,7 +36,7 @@ constexpr int kHoldCapMs = 2500;
 QString Page(const QString &url)
 {
 	const QUrl parsed(url);
-	if (parsed.scheme() != QLatin1String("http") || parsed.host() != QLatin1String(kHelperHost) || parsed.port() != kHelperPort || !parsed.userInfo().isEmpty())
+	if (parsed.scheme() != QLatin1String("http") || parsed.host() != QLatin1String(kHelperHost) || parsed.port() != PagePort() || !parsed.userInfo().isEmpty())
 		return {};
 	const QString path = parsed.path();
 	if (path == QLatin1String("/hotkey-menu") || path == QLatin1String("/notifications-view") || path == QLatin1String("/account-menu") || path == QLatin1String("/quick-actions-view") ||

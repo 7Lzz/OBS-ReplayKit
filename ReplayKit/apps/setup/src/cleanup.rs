@@ -3,6 +3,7 @@ use crate::apply::{self, InstallProgress};
 use crate::bongo_cat;
 use crate::config;
 use crate::error::SetupError;
+use crate::helper_port;
 use crate::input_overlay;
 use crate::obs;
 use crate::obs_update_lock;
@@ -1339,6 +1340,14 @@ pub fn run_cleanup(
         setup_locale::pair("setup.removeWindowsSleepOverride", &[]),
         setup_locale::pair("setup.restoresDefaultWindowsSleepBehaviorFor", &[]),
         |p, _st| Ok(sleep_override::remove_sleep_override(&mut |m| p.log_line(m)))
+    );
+    add!(
+        setup_locale::pair("setup.releaseTheHelperPort", &[]),
+        setup_locale::pair("setup.givesThePortReplaykitReservedBack", &[]),
+        |p, _st| {
+            helper_port::release(&mut |m| p.log_line(m));
+            Ok(true)
+        }
     );
     add!(
         setup_locale::pair("setup.removeObsPlugins", &[]),
