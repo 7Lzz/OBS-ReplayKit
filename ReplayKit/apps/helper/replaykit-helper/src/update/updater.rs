@@ -227,7 +227,8 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
         )
     });
     if session.0.is_null() {
-        return Err("WinHttpOpen failed".into());
+        log::write("WinHttpOpen failed");
+        return Err(locales::message("update.networkRequestFailed", &[]));
     }
     unsafe {
         let _ = WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -235,7 +236,8 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
     let wh = wide(&host);
     let conn = WinHttpGuard(unsafe { WinHttpConnect(session.0, PCWSTR(wh.as_ptr()), port, 0) });
     if conn.0.is_null() {
-        return Err(format!("WinHttpConnect failed for {host}"));
+        log::write(&format!("WinHttpConnect failed for {host}"));
+        return Err(locales::message("update.networkRequestFailed", &[]));
     }
     let wg = wide("GET");
     let wp = wide(&pq);
@@ -251,7 +253,8 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
         )
     });
     if req.0.is_null() {
-        return Err("WinHttpOpenRequest failed".into());
+        log::write("WinHttpOpenRequest failed");
+        return Err(locales::message("update.networkRequestFailed", &[]));
     }
     let policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP.to_ne_bytes();
     unsafe {
@@ -268,10 +271,12 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
         }
     }
     if unsafe { WinHttpSendRequest(req.0, None, None, 0, 0, 0) }.is_err() {
-        return Err("WinHttpSendRequest failed".into());
+        log::write("WinHttpSendRequest failed");
+        return Err(locales::message("update.networkRequestFailed", &[]));
     }
     if unsafe { WinHttpReceiveResponse(req.0, std::ptr::null_mut()) }.is_err() {
-        return Err("WinHttpReceiveResponse failed".into());
+        log::write("WinHttpReceiveResponse failed");
+        return Err(locales::message("update.networkRequestFailed", &[]));
     }
     let mut status = 0u32;
     let mut slen = 4u32;
@@ -285,12 +290,14 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
             std::ptr::null_mut(),
         );
     }
+    const MAX_HTTP_TEXT_BYTES: usize = 4 * 1024 * 1024;
     let mut out = Vec::new();
     let mut buf = [0u8; 32768];
     loop {
         let mut avail = 0u32;
         if unsafe { WinHttpQueryDataAvailable(req.0, &mut avail) }.is_err() {
-            return Err("WinHttpQueryDataAvailable failed".into());
+            log::write("WinHttpQueryDataAvailable failed");
+            return Err(locales::message("update.networkRequestFailed", &[]));
         }
         if avail == 0 {
             break;
@@ -298,10 +305,15 @@ fn winhttp_get_text(url: &str, user_agent: &str, extra_headers: &[(&str, &str)],
         let want = (avail as usize).min(buf.len()) as u32;
         let mut got = 0u32;
         if unsafe { WinHttpReadData(req.0, buf.as_mut_ptr() as *mut c_void, want, &mut got) }.is_err() {
-            return Err("WinHttpReadData failed".into());
+            log::write("WinHttpReadData failed");
+            return Err(locales::message("update.networkRequestFailed", &[]));
         }
         if got == 0 {
             break;
+        }
+        if out.len().saturating_add(got as usize) > MAX_HTTP_TEXT_BYTES {
+            log::write(&format!("WinHTTP text response exceeded {MAX_HTTP_TEXT_BYTES} bytes"));
+            return Err(locales::message("update.networkResponseTooLarge", &[]));
         }
         out.extend_from_slice(&buf[..got as usize]);
     }
@@ -775,19 +787,16 @@ fn startup_update_suppressed_because() -> Option<String> {
 }
 
 pub fn update_settings_fields<F: FnOnce(&mut Map<String, Value>)>(mutate: F) -> Result<(), String> {
-    static SETTINGS_WRITE_GATE: OnceLock<Mutex<()>> = OnceLock::new();
-    let _g = SETTINGS_WRITE_GATE
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .unwrap();
-    let path = config::get_settings_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let mut map = config::read_settings_raw();
-    mutate(&mut map);
-    let body = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())?;
-    config::write_utf8(&path, &body).map_err(|e| e.to_string())
+    crate::settings::store::with_gate(|| {
+        let path = config::get_settings_path();
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let mut map = config::read_settings_raw();
+        mutate(&mut map);
+        let body = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())?;
+        config::write_utf8(&path, &body).map_err(|e| e.to_string())
+    })
 }
 
 pub fn set_update_prompt_dismissed(version: &str) -> Result<Value, String> {
@@ -964,7 +973,7 @@ pub fn mark_install_result_seen(attempt_id: Option<&str>) -> Value {
         "{}\n",
         serde_json::to_string_pretty(&data).unwrap_or_else(|_| "{}".into())
     );
-    match fs::write(&path, out.as_bytes()) {
+    match replaykit_shared::win32_common::write_file_atomic(&path, out.as_bytes()) {
         Ok(()) => json!({ "ok": true, "present": true }),
         Err(e) => json!({ "ok": false, "message": e.to_string() }),
     }
@@ -1000,6 +1009,13 @@ fn create_own_temp_folder(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn remove_own_temp_folder(path: &Path) {
+    let _ = fs::remove_dir_all(path);
+    if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+        own_temp_folders().lock().unwrap().remove(&name.to_ascii_lowercase());
+    }
+}
+
 // copies OBSReplayKit.exe, replaykit_helper.dll and icon into a temp folder so the update window outlives updates (WebView2Loader is statically linked)
 fn update_window_executable() -> PathBuf {
     let source = process_host::helper_executable();
@@ -1027,6 +1043,7 @@ fn update_window_executable() -> PathBuf {
     match res {
         Ok(()) => copy,
         Err(e) => {
+            remove_own_temp_folder(&dir);
             write_update_debug(&format!(
                 "update window copy failed, opening it from the helper folder: {e}"
             ));
@@ -1059,7 +1076,16 @@ fn resolve_theme_bg_hex() -> String {
             .to_string(),
         other if other.starts_with("user/") => {
             let name = other.trim_start_matches("user/");
+            let safe_stem = !name.is_empty()
+                && !name.contains(['/', '\\', ':', '.'])
+                && Path::new(name).file_stem().and_then(|s| s.to_str()) == Some(name);
+            if !safe_stem {
+                return "#1D1F26".into();
+            }
             let p = constants::user_themes_dir().join(format!("{name}.json"));
+            if replaykit_shared::win32_common::is_reparse_point(&p) {
+                return "#1D1F26".into();
+            }
             fs::read_to_string(&p)
                 .ok()
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -1465,6 +1491,7 @@ fn start_update_watchdog(
         Ok(())
     })();
     if let Err(e) = copy_res {
+        remove_own_temp_folder(&watchdog_dir);
         write_update_debug(&format!("update watchdog copy failed: {e}"));
         return 0;
     }
@@ -1504,6 +1531,7 @@ fn start_update_watchdog(
             "update watchdog started (pid={pid}, watching installer {installer_pid})"
         ));
     } else {
+        remove_own_temp_folder(&watchdog_dir);
         write_update_debug(
             "update watchdog failed to start; a mid-install abort will not self-recover",
         );

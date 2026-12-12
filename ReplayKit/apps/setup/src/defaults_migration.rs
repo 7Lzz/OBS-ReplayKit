@@ -155,7 +155,7 @@ fn write_done(done: &BTreeSet<String>) -> Result<(), SetupError> {
 }
 
 fn write_text(path: &Path, text: &str) -> Result<(), SetupError> {
-    installer::write_with_retry(|| fs::write(path, text.as_bytes()))?;
+    installer::write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(path, text.as_bytes()))?;
     Ok(())
 }
 

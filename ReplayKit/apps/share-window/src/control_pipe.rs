@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use replaykit_shared::values::SHARE_WINDOW_PIPE_NAME;
+use replaykit_shared::values::{SHARE_WINDOW_PIPE_MAX_LINE_BYTES, SHARE_WINDOW_PIPE_NAME};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -26,7 +26,7 @@ use windows::core::PCWSTR;
 
 use crate::log::log;
 
-const MAX_LINE: usize = 4096;
+const MAX_LINE: usize = SHARE_WINDOW_PIPE_MAX_LINE_BYTES;
 
 struct CommandSlot {
     line: String,
@@ -34,8 +34,13 @@ struct CommandSlot {
     done: bool,
 }
 
+struct QueueState {
+    queue: VecDeque<Arc<Mutex<CommandSlot>>>,
+    closed: bool,
+}
+
 struct SharedQueue {
-    lock: Mutex<VecDeque<Arc<Mutex<CommandSlot>>>>,
+    lock: Mutex<QueueState>,
     answered: Condvar,
 }
 
@@ -59,7 +64,10 @@ impl ControlPipe {
             ready: HANDLE::default(),
             stopping: HANDLE::default(),
             shared: Arc::new(SharedQueue {
-                lock: Mutex::new(VecDeque::new()),
+                lock: Mutex::new(QueueState {
+                    queue: VecDeque::new(),
+                    closed: false,
+                }),
                 answered: Condvar::new(),
             }),
             thread: None,
@@ -87,19 +95,20 @@ impl ControlPipe {
     }
 
     pub fn stop(&mut self) {
+        {
+            let mut st = self.shared.lock.lock().unwrap();
+            st.closed = true;
+            while let Some(slot) = st.queue.pop_front() {
+                let mut cmd = slot.lock().unwrap();
+                cmd.reply = "{\"ok\":false,\"message\":\"closing\"}".to_string();
+                cmd.done = true;
+            }
+        }
+        self.shared.answered.notify_all();
         if let Some(handle) = self.thread.take() {
             unsafe {
                 let _ = SetEvent(self.stopping);
             }
-            {
-                let mut q = self.shared.lock.lock().unwrap();
-                while let Some(slot) = q.pop_front() {
-                    let mut cmd = slot.lock().unwrap();
-                    cmd.reply = "{\"ok\":false,\"message\":\"closing\"}".to_string();
-                    cmd.done = true;
-                }
-            }
-            self.shared.answered.notify_all();
             let _ = handle.join();
         }
     }
@@ -129,8 +138,8 @@ impl PipeDrainer {
     {
         loop {
             let slot = {
-                let mut q = self.shared.lock.lock().unwrap();
-                q.pop_front()
+                let mut st = self.shared.lock.lock().unwrap();
+                st.queue.pop_front()
             };
             let Some(slot) = slot else {
                 break;
@@ -138,7 +147,7 @@ impl PipeDrainer {
             let line = slot.lock().unwrap().line.clone();
             let reply = handler(&line);
             {
-                let _q = self.shared.lock.lock().unwrap();
+                let _st = self.shared.lock.lock().unwrap();
                 let mut cmd = slot.lock().unwrap();
                 cmd.reply = reply;
                 cmd.done = true;
@@ -171,29 +180,41 @@ fn ask(shared: &SharedQueue, ready: HANDLE, line: String) -> String {
         done: false,
     }));
     {
-        let mut q = shared.lock.lock().unwrap();
-        q.push_back(Arc::clone(&slot));
+        let mut st = shared.lock.lock().unwrap();
+        if st.closed {
+            return "{\"ok\":false,\"message\":\"closing\"}".to_string();
+        }
+        st.queue.push_back(Arc::clone(&slot));
     }
     unsafe {
         let _ = SetEvent(ready);
     }
-    let mut q = shared.lock.lock().unwrap();
+    let mut st = shared.lock.lock().unwrap();
     let timeout = Duration::from_secs(5);
     let (guard, wait_res) = shared
         .answered
-        .wait_timeout_while(q, timeout, |_| !slot.lock().unwrap().done)
+        .wait_timeout_while(st, timeout, |s| !s.closed && !slot.lock().unwrap().done)
         .unwrap();
-    q = guard;
+    st = guard;
+    if st.closed && !slot.lock().unwrap().done {
+        if let Some(pos) = st.queue.iter().position(|item| Arc::ptr_eq(item, &slot)) {
+            st.queue.remove(pos);
+        }
+        return "{\"ok\":false,\"message\":\"closing\"}".to_string();
+    }
     if wait_res.timed_out() && !slot.lock().unwrap().done {
-        // one the main loop never took is taken back; one it is running right now is waited for
-        if let Some(pos) = q.iter().position(|item| Arc::ptr_eq(item, &slot)) {
-            q.remove(pos);
+        // one the main loop never took is taken back; one it is running right now waits with a bounded cap or until closing
+        if let Some(pos) = st.queue.iter().position(|item| Arc::ptr_eq(item, &slot)) {
+            st.queue.remove(pos);
             return "{\"ok\":false,\"message\":\"the share window did not answer\"}".to_string();
         }
-        let _q = shared
+        let (_st, _) = shared
             .answered
-            .wait_while(q, |_| !slot.lock().unwrap().done)
+            .wait_timeout_while(st, timeout, |s| !s.closed && !slot.lock().unwrap().done)
             .unwrap();
+        if !slot.lock().unwrap().done {
+            return "{\"ok\":false,\"message\":\"closing\"}".to_string();
+        }
     }
     slot.lock().unwrap().reply.clone()
 }
@@ -219,15 +240,16 @@ fn serve(
         _ => return,
     };
     let sec_ptr = security.map(|s| s.0);
-    let mut first_instance = true;
-
-    while unsafe { WaitForSingleObject(stopping.0, 0) } != WAIT_OBJECT_0 {
-        // the first instance flag makes the create fail when another process already owns the name, so no one can sit in front of the window
-        let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
-        if first_instance {
-            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+    // keep one pipe instance open for the server's lifetime so back-to-back commands never race with CloseHandle -> CreateNamedPipeW
+    let pipe = loop {
+        if unsafe { WaitForSingleObject(stopping.0, 0) } == WAIT_OBJECT_0 {
+            unsafe {
+                let _ = CloseHandle(io_event);
+            }
+            return;
         }
-        let pipe = unsafe {
+        let open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE;
+        let handle = unsafe {
             CreateNamedPipeW(
                 PCWSTR(pipe_name.as_ptr()),
                 open_mode,
@@ -239,17 +261,21 @@ fn serve(
                 sec_ptr,
             )
         };
-        if pipe == INVALID_HANDLE_VALUE || pipe.0.is_null() {
-            log!("could not create the command pipe: {}", unsafe {
-                GetLastError().0
-            });
-            if unsafe { WaitForSingleObject(stopping.0, 1000) } == WAIT_OBJECT_0 {
-                break;
-            }
-            continue;
+        if handle != INVALID_HANDLE_VALUE && !handle.0.is_null() {
+            break handle;
         }
-        first_instance = false;
+        log!("could not create the command pipe: {}", unsafe {
+            GetLastError().0
+        });
+        if unsafe { WaitForSingleObject(stopping.0, 1000) } == WAIT_OBJECT_0 {
+            unsafe {
+                let _ = CloseHandle(io_event);
+            }
+            return;
+        }
+    };
 
+    while unsafe { WaitForSingleObject(stopping.0, 0) } != WAIT_OBJECT_0 {
         let mut overlapped = OVERLAPPED {
             hEvent: io_event,
             ..Default::default()
@@ -267,9 +293,6 @@ fn serve(
             let waits = [io_event, stopping.0];
             if unsafe { WaitForMultipleObjects(&waits, false, INFINITE) } != WAIT_OBJECT_0 {
                 cancel_and_wait(pipe, &mut overlapped);
-                unsafe {
-                    let _ = CloseHandle(pipe);
-                }
                 break;
             }
             let mut ignored = 0u32;
@@ -282,7 +305,7 @@ fn serve(
         }
         if err != ERROR_PIPE_CONNECTED {
             unsafe {
-                let _ = CloseHandle(pipe);
+                let _ = DisconnectNamedPipe(pipe);
             }
             continue;
         }
@@ -367,10 +390,10 @@ fn serve(
         unsafe {
             let _ = FlushFileBuffers(pipe);
             let _ = DisconnectNamedPipe(pipe);
-            let _ = CloseHandle(pipe);
         }
     }
     unsafe {
+        let _ = CloseHandle(pipe);
         let _ = CloseHandle(io_event);
     }
 }

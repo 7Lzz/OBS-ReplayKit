@@ -664,7 +664,7 @@ pub fn set_share_preview_enabled(enabled: bool) -> Value {
                 obj.insert("discord_projector_enabled".into(), Value::Bool(false));
             }
             settings = schema::normalize(&settings);
-            schema::write_settings(&settings);
+            let _ = schema::write_settings(&settings);
             let live = apply_discord_output_live(&settings);
             let mut warnings = Vec::new();
             extend_strings(&mut warnings, live.get("warnings"));
@@ -688,7 +688,7 @@ pub fn set_share_preview_enabled(enabled: bool) -> Value {
             obj.insert("discord_projector_enabled".into(), Value::Bool(enabled));
         }
         settings = schema::normalize(&settings);
-        schema::write_settings(&settings);
+        let _ = schema::write_settings(&settings);
         let live_result = apply_discord_output_live(&settings);
         let available = schema::test_discord_screenshare_enabled(&settings);
         let final_enabled = available

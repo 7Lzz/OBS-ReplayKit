@@ -604,7 +604,7 @@ pub fn sync_audio_volumes_from_obs(mut settings: Value) -> Value {
         changed = true;
     }
     if changed {
-        schema::write_settings(&settings);
+        let _ = schema::write_settings(&settings);
     }
     settings
 }

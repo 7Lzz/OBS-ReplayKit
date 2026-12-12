@@ -4,6 +4,8 @@ use crate::locales;
 use crate::log;
 use crate::win32;
 use serde_json::{Map, Value};
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -18,22 +20,43 @@ const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_ABANDONED: u32 = 0x0000_0080;
 
-struct FileMutex(HANDLE);
+thread_local! {
+    // Win32 named mutexes are reentrant on the owning thread; track active acquisitions per thread so nested updates fail instead of clobbering outer writes
+    static HELD_FILE_MUTEXES: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
+struct FileMutex {
+    handle: HANDLE,
+    hash: String,
+}
 
 impl FileMutex {
     fn acquire(path: &Path) -> io::Result<Self> {
         let full = util::full_path(path);
         let hash = util::sha256_hex_upper(full.to_string_lossy().to_uppercase().as_bytes());
+        let entered = HELD_FILE_MUTEXES.with(|s| s.borrow_mut().insert(hash.clone()));
+        if !entered {
+            return Err(io::Error::other(locales::message(
+                "clips.clipDatabaseIsBusy",
+                &[],
+            )));
+        }
         let name = win32::to_wide(&format!(r"Local\ReplayKit.Clips.{hash}"));
-        let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
-            .map_err(|e| io::Error::other(e.to_string()))?;
+        let handle = match unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) } {
+            Ok(h) => h,
+            Err(e) => {
+                HELD_FILE_MUTEXES.with(|s| s.borrow_mut().remove(&hash));
+                return Err(io::Error::other(e.to_string()));
+            }
+        };
         let wait = unsafe { WaitForSingleObject(handle, 10_000) };
         if wait.0 == WAIT_OBJECT_0 || wait.0 == WAIT_ABANDONED {
-            Ok(Self(handle))
+            Ok(Self { handle, hash })
         } else {
             unsafe {
                 let _ = CloseHandle(handle);
             }
+            HELD_FILE_MUTEXES.with(|s| s.borrow_mut().remove(&hash));
             Err(io::Error::other(locales::message(
                 "clips.clipDatabaseIsBusy",
                 &[],
@@ -45,9 +68,10 @@ impl FileMutex {
 impl Drop for FileMutex {
     fn drop(&mut self) {
         unsafe {
-            let _ = ReleaseMutex(self.0);
-            let _ = CloseHandle(self.0);
+            let _ = ReleaseMutex(self.handle);
+            let _ = CloseHandle(self.handle);
         }
+        HELD_FILE_MUTEXES.with(|s| s.borrow_mut().remove(&self.hash));
     }
 }
 
@@ -117,6 +141,12 @@ fn write_map(path: &Path, db: &Map<String, Value>) -> io::Result<()> {
         log::write(&format!("ClipStore temp cleanup: {e}"));
     }
     res
+}
+
+pub fn with_lock<T>(path: &Path, action: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    let full = util::full_path(path);
+    let _guard = FileMutex::acquire(&full).map_err(|e| e.to_string())?;
+    action(&full)
 }
 
 pub fn read<T>(

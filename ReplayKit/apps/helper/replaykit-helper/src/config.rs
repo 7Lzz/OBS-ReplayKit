@@ -50,14 +50,18 @@ pub fn write_utf8(path: &Path, text: &str) -> std::io::Result<()> {
     let res = (|| -> std::io::Result<()> {
         write_flushed(&tmp, text)?;
         if volume_root(path) == volume_root(&tmp) {
-            crate::win32::move_file_replace(&tmp, path)?;
-        } else {
-            let parent = path.parent().unwrap_or_else(|| Path::new("."));
-            let st = parent.join(format!(".{fname}.{}.tmp", Uuid::new_v4().simple()));
-            write_flushed(&st, text)?;
-            side_temp = Some(st.clone());
-            crate::win32::move_file_replace(&st, path)?;
+            match crate::win32::move_file_replace(&tmp, path) {
+                Ok(()) => return Ok(()),
+                // ERROR_NOT_SAME_DEVICE (17): NTFS volume mount point under the same drive letter
+                Err(e) if e.raw_os_error() == Some(17) => {}
+                Err(e) => return Err(e),
+            }
         }
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let st = parent.join(format!(".{fname}.{}.tmp", Uuid::new_v4().simple()));
+        write_flushed(&st, text)?;
+        side_temp = Some(st.clone());
+        crate::win32::move_file_replace(&st, path)?;
         Ok(())
     })();
 

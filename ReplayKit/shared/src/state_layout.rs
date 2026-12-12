@@ -15,7 +15,7 @@ pub struct MigrationResult {
 }
 
 // the owner writes the file again from scratch whenever it starts, so an old copy that is left over is deleted and not kept
-fn is_regenerated(file: &str) -> bool {
+pub fn is_regenerated(file: &str) -> bool {
     file.eq_ignore_ascii_case(STATE_LAYOUT_HOTKEY_SIGNAL_FILE)
         || file.eq_ignore_ascii_case(STATE_LAYOUT_HELPER_CONFIG_FILE)
         || file.eq_ignore_ascii_case(STATE_LAYOUT_CLIPS_INDEX_ERROR_FILE)
@@ -82,11 +82,11 @@ pub fn all_paths(root: &Path, file: &str) -> Vec<PathBuf> {
     v
 }
 
-// a rename inside one folder tree, so it is instant and a file is either in the old place or in the new one, never in between. a file that is open somewhere for a moment is tried again a few times
+// a rename inside one folder tree, so it is instant and a file is either in the old place or in the new one, never in between. never overwrites an existing target; a file that is open somewhere for a moment is tried again a few times
 fn try_move(from: &Path, to: &Path) -> Result<(), String> {
     let mut last = String::new();
     for _ in 0..6 {
-        match fs::rename(from, to) {
+        match crate::win32_common::move_file_no_clobber(from, to) {
             Ok(()) => return Ok(()),
             Err(e) => {
                 last = e.to_string();

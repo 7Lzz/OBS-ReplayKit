@@ -241,8 +241,12 @@ pub fn wait_for_process_exit(pid: u32, timeout_ms: u32) -> bool {
 
 pub fn force_terminate_and_wait(pid: u32, timeout_ms: u32) -> bool {
     unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) else {
-            return true;
+        let handle = match OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(h) => h,
+            Err(_) => {
+                // access denied means the process still exists at higher privilege; only a missing process counts as exited
+                return GetLastError() != ERROR_ACCESS_DENIED;
+            }
         };
         let _ = TerminateProcess(handle, 1);
         let wait = WaitForSingleObject(handle, timeout_ms);

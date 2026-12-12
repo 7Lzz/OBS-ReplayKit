@@ -2980,9 +2980,33 @@
     "source": "885d8fed7778d64a",
     "text": "Недопустимые источники редактора."
   },
+  "editor.badLayerEmpty": {
+    "source": "f17e8e7dbbbfd1f3",
+    "text": "список слоёв пуст"
+  },
   "editor.badLayerError": {
     "source": "8cf513ebb4050610",
     "text": "Некорректный слой: {error}"
+  },
+  "editor.badLayerInvalidField": {
+    "source": "8e669d6f3dc82fc7",
+    "text": "недопустимое значение слоя"
+  },
+  "editor.badLayerNotReadable": {
+    "source": "14d2816ac967dbd7",
+    "text": "не удалось прочитать слой"
+  },
+  "editor.badLayerTooMany": {
+    "source": "1aec89b59b73d045",
+    "text": "слишком много слоёв"
+  },
+  "editor.badLayerTooShort": {
+    "source": "13817d7e7bb89c12",
+    "text": "слой слишком короткий"
+  },
+  "editor.badLayerUnknownKind": {
+    "source": "3da2632f421b1991",
+    "text": "неизвестный тип слоя"
   },
   "editor.badPresets": {
     "source": "87633b8caf4c4c33",
@@ -3019,6 +3043,10 @@
   "editor.badVideoLookError": {
     "source": "1ea995696f2aa08a",
     "text": "Некорректный видеостиль: {error}"
+  },
+  "editor.badVideoLookInvalid": {
+    "source": "35849ef6ff3fc0e7",
+    "text": "одно или несколько значений недопустимы"
   },
   "editor.birthdayCake": {
     "source": "b226c5f682a5db53",
@@ -3123,6 +3151,10 @@
   "editor.clipLengthCouldNotBeRead": {
     "source": "6b588bcfb96e7552",
     "text": "Не удалось прочитать длительность клипа."
+  },
+  "editor.clipTooShortToRender": {
+    "source": "d31fdc9e31846c84",
+    "text": "Выберите не менее 0,5 секунды для рендера."
   },
   "editor.closeThePanel": {
     "source": "1b70f85cf11ab8cc",
@@ -3896,6 +3928,10 @@
     "source": "05b7834b6881ac51",
     "text": "Глаза-сердечки"
   },
+  "editor.height": {
+    "source": "646ef0fbcbc58edf",
+    "text": "Высота"
+  },
   "editor.highVoltage": {
     "source": "a29ccf0b79369fb8",
     "text": "Высокое напряжение"
@@ -4424,6 +4460,10 @@
     "source": "1b0933758fa84fd3",
     "text": "Нет стикеров, подходящих под это."
   },
+  "editor.noWaveform": {
+    "source": "19077ddc4c3febb9",
+    "text": "Волновая форма недоступна."
+  },
   "editor.notAnMp4WithAReadable": {
     "source": "d14939c726656509",
     "text": "Не mp4 с читаемым блоком moov"
@@ -4679,6 +4719,10 @@
   "editor.resetThisAudioToDefault": {
     "source": "ff9c452a26030859",
     "text": "Сбросить этот звук к значениям по умолчанию"
+  },
+  "editor.resetThisLayerToDefault": {
+    "source": "fb08f9142c1c4565",
+    "text": "Сбросить этот слой к значениям по умолчанию"
   },
   "editor.resetToDefault": {
     "source": "1a96583e1f7078fc",
@@ -5168,6 +5212,10 @@
     "source": "9bd7c7d48e049bbe",
     "text": "Экспорт GIF занял слишком много времени."
   },
+  "editor.theLayerWentBackToDefault": {
+    "source": "840614f91d8e074e",
+    "text": "Слой возвращён к значениям по умолчанию. Отмена вернёт его обратно."
+  },
   "editor.theLookOfThisVideo": {
     "source": "5df78e83c57aedec",
     "text": "вид этого видео"
@@ -5392,6 +5440,14 @@
     "source": "dca6c6c0185e2fea",
     "text": "Переключить полноэкранный режим"
   },
+  "editor.tooManyAudioImports": {
+    "source": "0d5236a6bf7ddba3",
+    "text": "Клип может содержать не более {max} импортированных аудиофайлов."
+  },
+  "editor.tooManyAudioSegments": {
+    "source": "13c21415502c6bf7",
+    "text": "Клип может содержать не более {max} аудиофрагментов."
+  },
   "editor.tooManyEditorSources": {
     "source": "760a87be29fc35d8",
     "text": "Слишком много источников в редакторе. Сохраните изменения и откройте редактор заново."
@@ -5404,9 +5460,17 @@
     "source": "af4468f1a5194434",
     "text": "Слишком много пресетов. Сначала удалите несколько."
   },
+  "editor.tooManySubtitleRows": {
+    "source": "399dcf8c03315c34",
+    "text": "Клип может содержать не более {max} дорожек субтитров."
+  },
   "editor.tooManySubtitles": {
     "source": "e4dec3dca173da94",
     "text": "Слишком много субтитров"
+  },
+  "editor.tooManyVideoPieces": {
+    "source": "86f6123e0d2aa862",
+    "text": "Видео может содержать не более {max} фрагментов."
   },
   "editor.top": {
     "source": "27644f0497fd9849",
@@ -5536,6 +5600,10 @@
     "source": "fe644d585b2f7491",
     "text": "Пресеты видео"
   },
+  "editor.videoSizeUnknown": {
+    "source": "e07a8c307399bf59",
+    "text": "Не удалось определить размеры видео."
+  },
   "editor.videoSpeed": {
     "source": "7fb0bbb0d57e488a",
     "text": "Скорость видео"
@@ -5560,6 +5628,10 @@
     "source": "3034a18f12081b87",
     "text": "Подождите немного или включите «Точность по кадрам»."
   },
+  "editor.waitUntilChangesFinish": {
+    "source": "2c1fd2e4360f8dac",
+    "text": "Дождитесь завершения текущего действия."
+  },
   "editor.waitUntilTheAudioHasBeen": {
     "source": "2675419915fcf036",
     "text": "Дождитесь добавления звука"
@@ -5575,6 +5647,14 @@
   "editor.widescreen": {
     "source": "1f30d6d4e794705f",
     "text": "Широкоэкранный"
+  },
+  "editor.width": {
+    "source": "3a0ccd6c46877a87",
+    "text": "Ширина"
+  },
+  "editor.widthHeightAndRotation": {
+    "source": "85a275e9be759511",
+    "text": "{width}% × {height}% · {rotation}°"
   },
   "editor.windowsDefault": {
     "source": "ae0e6b2e37c1d3d5",
@@ -5695,6 +5775,14 @@
   "helper.expectedSrcAndState1Or": {
     "source": "8a065c6b75d7531e",
     "text": "Ожидаются src и state (1 или 0)."
+  },
+  "helper.failedToOpenLogFolder": {
+    "source": "066e20fdb205f37e",
+    "text": "Не удалось открыть папку журналов."
+  },
+  "helper.failedToOpenNotificationLink": {
+    "source": "87ec234e340b5ee1",
+    "text": "Не удалось открыть ссылку."
   },
   "helper.helperAcceptLoopFailed": {
     "source": "c74363cfd3f86728",
@@ -6517,6 +6605,10 @@
     "source": "40cfcace937f87cc",
     "text": "Сменить фото профиля"
   },
+  "settings.changingLanguageRequiresObsRestart": {
+    "source": "de490f05d9c44a2c",
+    "text": "Для смены языка требуется перезапуск OBS."
+  },
   "settings.checkForObsUpdates": {
     "source": "5907dde391682655",
     "text": "Проверить обновления OBS"
@@ -6812,10 +6904,6 @@
   "settings.couldNotPrepareGameCaptureError": {
     "source": "72dde85c544887f1",
     "text": "Не удалось подготовить захват игры: {error}"
-  },
-  "settings.couldNotPrepareTheSelectedObs": {
-    "source": "2bca2c73a5885c9b",
-    "text": "Не удалось подготовить выбранную тему OBS."
   },
   "settings.couldNotPrepareWindowCaptureError": {
     "source": "c93c972c1a4b6277",
@@ -8901,6 +8989,10 @@
     "source": "a7e3368539a46fa5",
     "text": "Не удалось повторно загрузить файл установки ReplayKit: {error}"
   },
+  "settings.setupFileDownloadHint": {
+    "source": "859929c3c6cfca7a",
+    "text": "Убедитесь, что файл OBSReplayKit.exe доступен, или проверьте подключение к интернету ({reason})."
+  },
   "settings.setupFileGithubUnreachable": {
     "source": "b451fc634d8f1585",
     "text": "Не удалось повторно загрузить файл установки ReplayKit: GitHub недоступен ({error}). Проверьте подключение и попробуйте снова или один раз запустите последний OBSReplayKit.exe с GitHub."
@@ -9546,6 +9638,10 @@
     "source": "9fa56c2b44efa14a",
     "text": "Поведение окна"
   },
+  "settings.windowsErrorCode": {
+    "source": "cd6901a02d995cd3",
+    "text": "Ошибка Windows {code}"
+  },
   "settings.windowsOs": {
     "source": "823d6f28ea1d81e1",
     "text": "Windows"
@@ -9758,10 +9854,6 @@
     "source": "a7d43b1dcafa8add",
     "text": "Не удалось создать окно удаления."
   },
-  "setup.couldNotStartObsThemePreparation": {
-    "source": "352722e3d9911e66",
-    "text": "Не удалось запустить подготовку темы OBS."
-  },
   "setup.createsTheClipFolders": {
     "source": "4255177f94e7e30a",
     "text": "Создаёт папки клипов."
@@ -9818,9 +9910,25 @@
     "source": "3a97cdc3147593cd",
     "text": "Загрузка превышает лимит размера."
   },
+  "setup.downloadHttpStatusError": {
+    "source": "12b1d7a6eaacfa26",
+    "text": "Ошибка загрузки (HTTP {status})."
+  },
+  "setup.downloadRequestFailed": {
+    "source": "713aad6d4e955028",
+    "text": "Не удалось выполнить запрос загрузки."
+  },
   "setup.downloadSizeDoesNotMatchThe": {
     "source": "8897d80917db2e31",
     "text": "Размер загрузки не совпадает с метаданными выпуска."
+  },
+  "setup.downloadTimedOut": {
+    "source": "fa5a5bf4c91b950d",
+    "text": "Время ожидания загрузки истекло."
+  },
+  "setup.downloadTooManyRedirects": {
+    "source": "9b94012e863b4024",
+    "text": "Слишком много перенаправлений при загрузке."
   },
   "setup.downloadUrlIsNotTrusted": {
     "source": "5635662d4a2c75c9",
@@ -10037,10 +10145,6 @@
   "setup.obsStudioWasUninstalledToo": {
     "source": "df15d941c6265ab8",
     "text": "OBS Studio тоже был удалён."
-  },
-  "setup.obsThemePreparationTimedOut": {
-    "source": "4ba35eba6805b4f7",
-    "text": "Истекло время подготовки темы OBS."
   },
   "setup.obsVersionNeeded": {
     "source": "7c539494daa8d5db",
@@ -11523,6 +11627,14 @@
   "update.nameInstalled": {
     "source": "020edde2e971403f",
     "text": "{name} (установлена)"
+  },
+  "update.networkRequestFailed": {
+    "source": "a1f10cd25b9387a9",
+    "text": "Сетевой запрос не выполнен."
+  },
+  "update.networkResponseTooLarge": {
+    "source": "ddb2e261d93f6f8f",
+    "text": "Ответ сервера слишком велик."
   },
   "update.noGithubReleaseHasBeenPublished": {
     "source": "3be6f52c2b0d589c",

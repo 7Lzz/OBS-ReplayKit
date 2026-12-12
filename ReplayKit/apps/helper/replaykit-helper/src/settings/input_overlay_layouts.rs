@@ -46,7 +46,7 @@ impl CustomKey {
     }
 }
 
-pub const DEFAULT_CUSTOM_KEYS: &[&str] = &["q", "w", "e", "shift", "a", "s", "d", "ctrl", "space"];
+pub const DEFAULT_CUSTOM_KEYS: &[&str] = replaykit_shared::schema_data::DEFAULT_CUSTOM_KEYS;
 
 #[allow(clippy::too_many_arguments)]
 fn make_key(
@@ -628,14 +628,11 @@ pub fn keyboard(settings: Option<&Value>) -> Option<PickedLayout> {
         ))
         .unwrap_or_default();
         let needs_write = fs::read_to_string(&path).ok().as_deref() != Some(text.as_str());
-        if needs_write {
-            if let Some(parent) = path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            if let Err(e) = fs::write(&path, text.as_bytes()) {
-                log::write(&format!("InputOverlayLayouts.Keyboard: {e}"));
-                return None;
-            }
+        if needs_write
+            && let Err(e) = replaykit_shared::win32_common::write_file_atomic(&path, text.as_bytes())
+        {
+            log::write(&format!("InputOverlayLayouts.Keyboard: {e}"));
+            return None;
         }
         path
     } else {

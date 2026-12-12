@@ -243,15 +243,18 @@ pub fn save(
     let mut hops = 0usize;
     let (_conn, req) = loop {
         if Instant::now() >= deadline {
-            return Err(SetupError::plain("download timed out"));
+            return Err(SetupError::plain(setup_locale::message(
+                "setup.downloadTimedOut",
+                &[],
+            )));
         }
         let parsed = validate_and_parse_url(&current_url, allowed_hosts)?;
         let whost = win32::wide(&parsed.host);
         let conn_raw = unsafe { WinHttpConnect(session.0, PCWSTR(whost.as_ptr()), parsed.port, 0) };
         if conn_raw.is_null() {
-            return Err(SetupError::plain(format!(
-                "WinHttpConnect failed: {}",
-                std::io::Error::last_os_error()
+            return Err(SetupError::plain(setup_locale::message(
+                "setup.downloadRequestFailed",
+                &[],
             )));
         }
         let conn = HInternet(conn_raw);
@@ -269,9 +272,9 @@ pub fn save(
             )
         };
         if req_raw.is_null() {
-            return Err(SetupError::plain(format!(
-                "WinHttpOpenRequest failed: {}",
-                std::io::Error::last_os_error()
+            return Err(SetupError::plain(setup_locale::message(
+                "setup.downloadRequestFailed",
+                &[],
             )));
         }
         let req = HInternet(req_raw);
@@ -288,25 +291,36 @@ pub fn save(
             let _ = WinHttpSetTimeouts(req.0, rem_ms, rem_ms, rem_ms, rem_ms);
         }
         unsafe {
-            WinHttpSendRequest(req.0, None, None, 0, 0, 0)
-                .map_err(|e| SetupError::plain(format!("WinHttpSendRequest failed: {e}")))?;
-            WinHttpReceiveResponse(req.0, std::ptr::null_mut())
-                .map_err(|e| SetupError::plain(format!("WinHttpReceiveResponse failed: {e}")))?;
+            WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(|_| {
+                SetupError::plain(setup_locale::message("setup.downloadRequestFailed", &[]))
+            })?;
+            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|_| {
+                SetupError::plain(setup_locale::message("setup.downloadRequestFailed", &[]))
+            })?;
         }
         let status = query_status_code(req.0).unwrap_or(0);
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             hops += 1;
             if hops > 10 {
-                return Err(SetupError::plain("too many HTTP redirects"));
+                return Err(SetupError::plain(setup_locale::message(
+                    "setup.downloadTooManyRedirects",
+                    &[],
+                )));
             }
             let Some(loc) = query_location_header(req.0) else {
-                return Err(SetupError::plain("redirect missing Location header"));
+                return Err(SetupError::plain(setup_locale::message(
+                    "setup.downloadRequestFailed",
+                    &[],
+                )));
             };
             current_url = resolve_redirect_url(&parsed, &loc);
             continue;
         }
         if !(200..300).contains(&status) {
-            return Err(SetupError::plain(format!("HTTP status {status}")));
+            return Err(SetupError::plain(setup_locale::message(
+                "setup.downloadHttpStatusError",
+                &[("status", &status.to_string())],
+            )));
         }
         break (conn, req);
     };
@@ -335,12 +349,16 @@ pub fn save(
         let mut total: i64 = 0;
         loop {
             if Instant::now() >= deadline {
-                return Err(SetupError::plain("download timed out"));
+                return Err(SetupError::plain(setup_locale::message(
+                    "setup.downloadTimedOut",
+                    &[],
+                )));
             }
             let mut avail = 0u32;
             unsafe {
-                WinHttpQueryDataAvailable(req.0, &mut avail)
-                    .map_err(|e| SetupError::plain(format!("WinHttpQueryDataAvailable failed: {e}")))?;
+                WinHttpQueryDataAvailable(req.0, &mut avail).map_err(|_| {
+                    SetupError::plain(setup_locale::message("setup.downloadRequestFailed", &[]))
+                })?;
             }
             if avail == 0 {
                 break;
@@ -349,7 +367,9 @@ pub fn save(
             let mut read = 0u32;
             unsafe {
                 WinHttpReadData(req.0, buffer.as_mut_ptr() as *mut c_void, to_read, &mut read)
-                    .map_err(|e| SetupError::plain(format!("WinHttpReadData failed: {e}")))?;
+                    .map_err(|_| {
+                        SetupError::plain(setup_locale::message("setup.downloadRequestFailed", &[]))
+                    })?;
             }
             if read == 0 {
                 break;
@@ -367,7 +387,10 @@ pub fn save(
             }
         }
         if Instant::now() >= deadline {
-            return Err(SetupError::plain("download timed out"));
+            return Err(SetupError::plain(setup_locale::message(
+                "setup.downloadTimedOut",
+                &[],
+            )));
         }
         if total == 0 || (expected > 0 && total != expected) {
             return Err(SetupError::plain(setup_locale::message(

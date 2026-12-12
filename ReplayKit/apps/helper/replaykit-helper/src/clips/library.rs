@@ -63,6 +63,10 @@ pub fn get_safe_filename(raw: &str) -> Option<String> {
     if !constants::is_allowed_ext(&ext) {
         return None;
     }
+    let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if stem.is_empty() || replaykit_shared::win32_common::is_windows_reserved_stem(stem) {
+        return None;
+    }
     Some(name.to_string())
 }
 

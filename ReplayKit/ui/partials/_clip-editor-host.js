@@ -78,6 +78,7 @@
 
   // the editor is taken off the page whole: its parts let go of their media, the signal takes every listener and timer it hung on the window, the document and the veils, and with its markup, its tags and its globals gone nothing reaches it any more, so the collector frees all of it; the next edit loads it again
   function unloadEditor() {
+    if (window.closeColorDialog) window.closeColorDialog(false);
     const api = window.__rkEditorApi;
     try { if (api) api.release(); } catch {}
     if (editorScope) editorScope.abort();
@@ -91,7 +92,7 @@
     editorNodes.forEach((node) => node.remove());
     editorNodes = [];
     editorScope = null;
-    for (const name of ["__rkEditorApi", "__rkEditorScope", "RKEditorFx", "RKEditorLanes", "RKEditorTools"]) delete window[name];
+    for (const name of ["__rkEditorApi", "__rkEditorScope", "__rkEditorBusy", "RKEditorFx", "RKEditorLanes", "RKEditorTools"]) delete window[name];
     window.__replaykitEditorReady = false;
     editorLoad = null;
   }
@@ -240,7 +241,9 @@
     if (trimSaving || editorHeldAway || clipStateSaveTimer || favoriteSaving || draftWritesPending) return false;
     if (trimVeil.classList.contains("is-open") || trimProcessingVeil.classList.contains("is-open") || document.querySelector(".modal-veil.is-open")) return false;
     if (compressAllRunning || bulkUploadRunning || bulkUploadQueued.size > 0 || bulkDeleting || duplicateRequests.size) return false;
-    if (linkTransitionBusy.size > 0 || inFlightCancels.size > 0) return false;
+    if (linkTransitionBusy.size > 0 || inFlightCancels.size > 0 || gifExports.size > 0) return false;
+    if (document.querySelector(".name-edit-input")) return false;
+    if (window.__rkEditorBusy && window.__rkEditorBusy()) return false;
     return true;
   };
 

@@ -117,9 +117,14 @@ fn connect_overlapped_pipe(pipe_path: &str, connect_ms: u32) -> Result<OwnedHand
                     }
                     return Err(PipeConnectErr::Timeout);
                 }
-                // ERROR_FILE_NOT_FOUND (2) means the pipe server is not running
+                // ERROR_FILE_NOT_FOUND (2): retry briefly within connect_ms in case the share window is still starting or cycling its pipe
                 if err.0 == 2 {
-                    return Err(PipeConnectErr::Timeout);
+                    let rem = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+                    if rem == 0 {
+                        return Err(PipeConnectErr::Timeout);
+                    }
+                    std::thread::sleep(Duration::from_millis((rem as u64).min(25)));
+                    continue;
                 }
                 return Err(PipeConnectErr::Io(e.to_string()));
             }
@@ -266,6 +271,12 @@ pub fn send(command: &str, connect_ms: u32) -> Value {
         }
     };
 
+    if command.contains('\r')
+        || command.contains('\n')
+        || command.len() >= crate::shared_values::SHARE_WINDOW_PIPE_MAX_LINE_BYTES
+    {
+        return fail(&locales::message("screenshare.theShareWindowDidNotAnswer", &[]));
+    }
     let payload = format!("{command}\n");
     if let Err(err) = overlapped_write_all(pipe.0, event.0, payload.as_bytes(), 6000) {
         if err == "timeout" {

@@ -149,6 +149,20 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
         .collect::<Vec<_>>()
         .join(", ");
 
+    for prog in v::BLOCKED_GAME_WINDOW_EXES {
+        check_re(prog, r"^[a-z0-9][a-z0-9._-]{0,63}\.exe$", "Blocked game exe")?;
+    }
+    let cpp_blocked_game_exes = v::BLOCKED_GAME_WINDOW_EXES
+        .iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    check_re(v::OVERLAY_SCENE_WANTED_MONITOR_KEY, r"^[a-z0-9_]{1,63}$", "Wanted monitor key")?;
+    check_re(v::OBS_EXIT_ROLE_HOST_FOLDER, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "Role host folder")?;
+    check_re(v::ROLE_HOST_EXE_NAME, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.exe$", "Role host exe")?;
+    check_re(v::ROLE_HOST_VERSION_EXPORT, r"^[A-Za-z_][A-Za-z0-9_]{0,63}$", "Role host export")?;
+    check_re(v::ROLE_HOST_HELPER_ARG, r"^--[a-z0-9-]{1,63}$", "Role host helper arg")?;
+
     for (label, val) in [
         ("WasdSourceName", v::OVERLAY_SCENE_WASD_SOURCE_NAME),
         ("MouseSourceName", v::OVERLAY_SCENE_MOUSE_SOURCE_NAME),
@@ -340,6 +354,20 @@ inline constexpr int kHelperPort = {port};\n\
 inline constexpr char kTempHelperPortFile[] = \"{helper_port_file}\";\n\
 inline constexpr wchar_t kIpcPipeName[] = L\"\\\\\\\\.\\\\pipe\\\\{ipc_pipe}\";\n\
 inline constexpr int kIpcMaxLineBytes = {ipc_line_bytes};\n\
+inline constexpr int kSettingsFileMaxBytes = {settings_max_bytes};\n\
+inline constexpr int kDefaultReplaySeconds = {default_replay_secs};\n\
+inline constexpr int kReplaySecondsMin = {replay_secs_min};\n\
+inline constexpr int kReplaySecondsMax = {replay_secs_max};\n\
+inline constexpr int kScreenshareSwitchDelayDefaultMs = {switch_delay_default_ms};\n\
+inline constexpr int kScreenshareSwitchDelayMinMs = {switch_delay_min_ms};\n\
+inline constexpr int kScreenshareSwitchDelayMaxMs = {switch_delay_max_ms};\n\
+inline constexpr int kScreenshareGameOverridesMax = {game_overrides_max};\n\
+inline constexpr const char *kBlockedGameWindowExes[] = {{{cpp_blocked_game_exes}}};\n\
+inline constexpr char kWantedMonitorKey[] = \"{wanted_monitor_key}\";\n\
+inline constexpr char kRoleHostFolder[] = \"{role_host_folder}\";\n\
+inline constexpr char kRoleHostExeName[] = \"{role_host_exe}\";\n\
+inline constexpr char kRoleHostVersionExport[] = \"{role_host_export}\";\n\
+inline constexpr char kRoleHostHelperArg[] = \"{role_host_arg}\";\n\
 inline constexpr char kSettingsFile[] = \"{settings_file}\";\n\
 inline constexpr char kHelperConfigFile[] = \"{helper_config_file}\";\n\
 inline constexpr char kShareCoverCardFile[] = \"{share_card_file}\";\n\
@@ -397,6 +425,19 @@ inline constexpr StateOldPlaces kStateOldPlaces[] = {{\n\
 \n",
         ipc_pipe = v::IPC_PIPE_NAME,
         ipc_line_bytes = v::IPC_PIPE_MAX_LINE_BYTES,
+        settings_max_bytes = v::SETTINGS_FILE_MAX_BYTES,
+        default_replay_secs = v::DEFAULT_REPLAY_SECONDS,
+        replay_secs_min = v::LIMIT_REPLAY_SECONDS_MIN,
+        replay_secs_max = v::LIMIT_REPLAY_SECONDS_MAX,
+        switch_delay_default_ms = (v::DEFAULT_SCREENSHARE_SWITCH_DELAY_SECONDS * 1000.0).round() as i32,
+        switch_delay_min_ms = (v::LIMIT_SCREENSHARE_SWITCH_DELAY_MIN * 1000.0).round() as i32,
+        switch_delay_max_ms = (v::LIMIT_SCREENSHARE_SWITCH_DELAY_MAX * 1000.0).round() as i32,
+        game_overrides_max = v::LIMIT_SCREENSHARE_GAME_OVERRIDES_MAX,
+        wanted_monitor_key = v::OVERLAY_SCENE_WANTED_MONITOR_KEY,
+        role_host_folder = v::OBS_EXIT_ROLE_HOST_FOLDER,
+        role_host_exe = v::ROLE_HOST_EXE_NAME,
+        role_host_export = v::ROLE_HOST_VERSION_EXPORT,
+        role_host_arg = v::ROLE_HOST_HELPER_ARG,
         settings_file = v::STATE_LAYOUT_SETTINGS_FILE,
         helper_config_file = v::STATE_LAYOUT_HELPER_CONFIG_FILE,
         share_card_file = v::STATE_LAYOUT_SHARE_COVER_CARD_FILE,

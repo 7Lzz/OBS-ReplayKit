@@ -25,7 +25,16 @@
       var origin = parent.getBoundingClientRect(), box = item.getBoundingClientRect(), bounds = (area || parent).getBoundingClientRect();
       var width = label.offsetWidth, height = label.offsetHeight;
       var top = box.bottom + GAP;
-      if (top + height > bounds.bottom) top = box.top - GAP - height;
+      if (top + height > bounds.bottom) {
+        // avoid covering a rotation stem/knob sticking above the item box
+        var knob = item.querySelector && item.querySelector(".sub-rot, .lay-rot");
+        var topEdge = box.top;
+        if (knob) {
+          var kr = knob.getBoundingClientRect();
+          if (kr.height > 0 && kr.top < topEdge) topEdge = kr.top;
+        }
+        top = topEdge - GAP - height;
+      }
       top = Math.max(bounds.top, Math.min(bounds.bottom - height, top));
       var left = Math.max(bounds.left + width / 2, Math.min(bounds.right - width / 2, box.left + box.width / 2));
       label.style.left = left - origin.left + "px";

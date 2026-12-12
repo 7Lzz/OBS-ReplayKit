@@ -1732,7 +1732,7 @@ pub fn overlay_preview_from_request(body: &str) -> Result<Value, String> {
             }
         }
         let settings = schema::normalize_checked(&current)?;
-        schema::write_settings(&settings);
+        schema::write_settings(&settings)?;
 
         let mut applied = Vec::new();
         let mut warnings = Vec::new();

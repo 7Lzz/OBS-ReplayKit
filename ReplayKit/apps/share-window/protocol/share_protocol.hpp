@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 namespace rk::share {
@@ -69,6 +70,40 @@ struct SharedState {
 };
 
 static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free, "the shared state needs lock free atomics across processes");
+// abi layout guards matching apps/share-window/src/protocol.rs byte-for-byte
+static_assert(alignof(AudioSlot) == 8);
+static_assert(offsetof(AudioSlot, generation) == 0);
+static_assert(offsetof(AudioSlot, active) == 4);
+static_assert(offsetof(AudioSlot, sampleRate) == 8);
+static_assert(offsetof(AudioSlot, channels) == 12);
+static_assert(offsetof(AudioSlot, writtenFrames) == 16);
+static_assert(offsetof(AudioSlot, ring) == 24);
+static_assert(sizeof(AudioSlot) == 768024);
+
+static_assert(alignof(SharedState) == 8);
+static_assert(offsetof(SharedState, magic) == 0);
+static_assert(offsetof(SharedState, protocol) == 4);
+static_assert(offsetof(SharedState, size) == 8);
+static_assert(offsetof(SharedState, windowPid) == 12);
+static_assert(offsetof(SharedState, windowHwnd) == 16);
+static_assert(offsetof(SharedState, textureSeq) == 24);
+static_assert(offsetof(SharedState, textureHandle) == 28);
+static_assert(offsetof(SharedState, textureWidth) == 32);
+static_assert(offsetof(SharedState, textureHeight) == 36);
+static_assert(offsetof(SharedState, textureFormat) == 40);
+static_assert(offsetof(SharedState, windowAdapterLuid) == 48);
+static_assert(offsetof(SharedState, producerPid) == 56);
+static_assert(offsetof(SharedState, producerState) == 60);
+static_assert(offsetof(SharedState, producerAdapterLuid) == 64);
+static_assert(offsetof(SharedState, wantWidth) == 72);
+static_assert(offsetof(SharedState, wantHeight) == 76);
+static_assert(offsetof(SharedState, framesWritten) == 80);
+static_assert(offsetof(SharedState, frameTextureSeq) == 88);
+static_assert(offsetof(SharedState, rejectedTextureSeq) == 92);
+static_assert(offsetof(SharedState, deviceSeq) == 96);
+static_assert(offsetof(SharedState, monitorDeviceId) == 100);
+static_assert(offsetof(SharedState, audio) == 1128);
+static_assert(sizeof(SharedState) == 3073224);
 
 inline uint64_t AdapterLuidValue(uint32_t low, int32_t high)
 {

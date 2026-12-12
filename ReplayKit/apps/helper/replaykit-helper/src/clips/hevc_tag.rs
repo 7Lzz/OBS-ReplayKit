@@ -55,21 +55,29 @@ pub fn fix(path: &Path) -> bool {
     let Some(ffmpeg) = util::bundled_ffmpeg() else {
         return false;
     };
+    if crate::editor::job_coordinator::is_path_busy(path) {
+        return false;
+    }
     let Ok(orig) = clip_files::OriginalFileSnapshot::from_path(path) else {
         return false;
     };
     if util::is_reparse_point(path) {
         return false;
     }
-    let Some(tracks) = mp4_tracks::read_file(path) else {
-        return false;
-    };
     // beside the clip, so the replace is one rename on the same volume, and under a name the library never lists
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let temp = clip_files::finalize_temp_path(dir, ".rkpart");
     let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
 
-    let ok = (|| -> bool {
+    let ready = (|| -> bool {
+        // guard against concurrent replacements while probing and remuxing, then drop before replace_keeping_dates
+        let _reader = clip_files::read_source_guard(path);
+        if crate::editor::job_coordinator::is_path_busy(path) {
+            return false;
+        }
+        let Some(tracks) = mp4_tracks::read_file(path) else {
+            return false;
+        };
         let format = if path
             .extension()
             .and_then(|s| s.to_str())
@@ -149,9 +157,10 @@ pub fn fix(path: &Path) -> bool {
             return false;
         }
         let norm = mp4_tracks::normalize_audio(&temp);
-        if norm == mp4_tracks::Fix::Busy || norm == mp4_tracks::Fix::Failed {
-            return false;
-        }
+        !(norm == mp4_tracks::Fix::Busy || norm == mp4_tracks::Fix::Failed)
+    })();
+
+    let ok = if ready {
         match clip_files::replace_keeping_dates(path, &temp, &orig, None) {
             Ok(true) => {
                 log::write(&format!("HEVC tag fix: hev1 -> hvc1 for {fname}"));
@@ -164,7 +173,9 @@ pub fn fix(path: &Path) -> bool {
                 false
             }
         }
-    })();
+    } else {
+        false
+    };
 
     if temp.exists()
         && let Err(e) = fs::remove_file(&temp)

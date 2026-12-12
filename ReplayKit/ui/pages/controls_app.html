@@ -760,53 +760,28 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { pollControls(); schedulePoll(); } });
 
-  let updateWindow = null;
-
-  function styleUpdatePromptWindow() {
-    fetch(HELPER_HTTP_URL + "style-window?title=ReplayKit%20Update&taskbar=1&t=" + Date.now(),
-          { cache: "no-store" }).catch(() => {});
-  }
-
-  function focusUpdatePromptWindowNative() {
-    fetch(HELPER_HTTP_URL + "focus-window?title=ReplayKit%20Update&t=" + Date.now(),
-          { cache: "no-store" }).catch(() => {});
-  }
-
-  // returns true when the popup is up (or already up); false means cef declined window.open (either popup-blocked or document hidden) and the caller should retry later.
-  function openUpdatePrompt(data) {
-    if (updateWindow && !updateWindow.closed) {
-      try { updateWindow.focus(); } catch (_) {}
-      focusUpdatePromptWindowNative();
-      return true;
-    }
+  // opens the native helper-owned update window (never window.open, which escapes CEF to the system browser)
+  async function openUpdatePrompt(data) {
     const version = data && data.latestVersion ? encodeURIComponent(data.latestVersion) : "";
-    const w = window.open(
-      HELPER_HTTP_URL + "update-prompt" + (version ? "?version=" + version : ""),
-      "replaykit_update_prompt",
-      "popup=yes,width=520,height=300"
-    );
-    if (!w) {
-      focusUpdatePromptWindowNative();
+    try {
+      await helperJson("update/open-prompt" + (version ? "?version=" + version : ""), { method: "POST" });
+      return true;
+    } catch (_) {
       return false;
     }
-    updateWindow = w;
-    try { updateWindow.focus(); } catch (_) {}
-    [80, 250, 750, 1500, 3000].forEach((delay) => {
-      setTimeout(styleUpdatePromptWindow, delay);
-    });
-    return true;
   }
 
-  // hold the startup-check result until obs is actually on screen -- opening the popup while the dock is hidden (obs minimized / not foregrounded yet) makes cef silently drop the window.open, which is why the popup never appeared when the user launched obs into the background.
+  // hold the startup-check result until obs is actually on screen so the prompt waits until the user can see it
   let pendingUpdateData = null;
   let updatePopupAttempted = false;
 
   function tryOpenPendingUpdate() {
     if (updatePopupAttempted || !pendingUpdateData) return;
     if (document.visibilityState !== "visible") return;
-    if (openUpdatePrompt(pendingUpdateData)) {
-      updatePopupAttempted = true;
-    }
+    updatePopupAttempted = true;
+    openUpdatePrompt(pendingUpdateData).then((ok) => {
+      if (!ok) updatePopupAttempted = false;
+    });
   }
 
   async function runStartupUpdateCheck() {

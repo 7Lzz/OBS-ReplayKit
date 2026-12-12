@@ -54,10 +54,14 @@ UINT OpenClipsVirtualKey(const std::string &obsKey)
 		if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))
 			return (UINT)key;
 	}
-	if (obsKey.rfind("OBS_KEY_F", 0) == 0) {
-		int functionKey = std::atoi(obsKey.c_str() + 9);
-		if (functionKey >= 1 && functionKey <= 24)
-			return VK_F1 + functionKey - 1;
+	if (obsKey.rfind("OBS_KEY_F", 0) == 0 && obsKey.size() >= 10 && obsKey.size() <= 11) {
+		const std::string digits = obsKey.substr(9);
+		const bool allDigits = std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+		if (allDigits && digits[0] != '0') {
+			const int functionKey = std::stoi(digits);
+			if (functionKey >= 1 && functionKey <= 24)
+				return VK_F1 + functionKey - 1;
+		}
 	}
 
 	static const std::unordered_map<std::string, UINT> keys = {

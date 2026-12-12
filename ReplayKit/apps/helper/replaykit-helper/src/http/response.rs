@@ -100,20 +100,50 @@ pub fn send_bytes<W: Write>(stream: &mut W, status: u16, reason: &str, headers: 
     let _ = stream.flush();
 }
 
-pub fn send_file<W: Write>(stream: &mut W, status: u16, reason: &str, headers: &[(String, String)], path: &Path) -> io::Result<()> {
-    let mut f = File::open(path)?;
-    let len = f.metadata()?.len();
-    let head = format_head(status, reason, headers, len);
-    stream.write_all(&head)?;
-    let mut buf = [0u8; 65536];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        stream.write_all(&buf[..n])?;
+pub enum SendFileResult {
+    Sent,
+    NotSent(io::Error),
+    AbortedAfterHeaders,
+}
+
+impl SendFileResult {
+    pub fn is_not_sent(&self) -> bool {
+        matches!(self, Self::NotSent(_))
     }
-    stream.flush()
+}
+
+pub fn send_file<W: Write>(stream: &mut W, status: u16, reason: &str, headers: &[(String, String)], path: &Path) -> SendFileResult {
+    let mut f = match File::open(path) {
+        Ok(f) => f,
+        Err(e) => return SendFileResult::NotSent(e),
+    };
+    let len = match f.metadata() {
+        Ok(m) => m.len(),
+        Err(e) => return SendFileResult::NotSent(e),
+    };
+    let head = format_head(status, reason, headers, len);
+    if stream.write_all(&head).is_err() {
+        return SendFileResult::AbortedAfterHeaders;
+    }
+    let mut buf = [0u8; 65536];
+    let mut remaining = len;
+    while remaining > 0 {
+        let want = (buf.len() as u64).min(remaining) as usize;
+        let Ok(n) = f.read(&mut buf[..want]) else {
+            return SendFileResult::AbortedAfterHeaders;
+        };
+        if n == 0 {
+            return SendFileResult::AbortedAfterHeaders;
+        }
+        if stream.write_all(&buf[..n]).is_err() {
+            return SendFileResult::AbortedAfterHeaders;
+        }
+        remaining -= n as u64;
+    }
+    if stream.flush().is_err() {
+        return SendFileResult::AbortedAfterHeaders;
+    }
+    SendFileResult::Sent
 }
 
 pub fn send_text<W: Write>(stream: &mut W, status: u16, reason: &str, text: &str, content_type: &str) {
@@ -726,6 +756,7 @@ pub fn serve_preview_path<W: Write>(
         !client_wants_close
     ));
 
+    let keep_alive = wants_keep_alive(req);
     let ext = Path::new(&name)
         .extension()
         .and_then(|s| s.to_str())
@@ -733,12 +764,14 @@ pub fn serve_preview_path<W: Write>(
         .unwrap_or_default();
     let ctype = constants::content_type_for_ext(&ext);
     let crange = format!("bytes {start}-{end}/{file_size}");
-    let h = no_store_headers(&[
-        ("Content-Type", ctype),
-        ("Accept-Ranges", "bytes"),
-        ("Content-Range", &crange),
-        ("Connection", if client_wants_close { "close" } else { "keep-alive" }),
-    ]);
+    let h = no_store_headers_ka(
+        keep_alive,
+        &[
+            ("Content-Type", ctype),
+            ("Accept-Ranges", "bytes"),
+            ("Content-Range", &crange),
+        ],
+    );
 
     // open and seek before writing 206 headers so a concurrent delete returns 404 instead of a truncated stream
     let mut f = match File::open(&full) {
@@ -782,10 +815,10 @@ pub fn serve_preview_path<W: Write>(
     log::write(&format!(
         "Serve-Preview[{req_id}] DONE name={name} sentFully={sent_fully} elapsedMs={} keepAliveResp={}",
         sw.elapsed().as_millis(),
-        sent_fully && !client_wants_close
+        sent_fully && keep_alive
     ));
     // a short read already broke the promised Content-Length, so the stream is out of sync for whatever request would come next on this connection -- close instead of pretending it's reusable
-    sent_fully && !client_wants_close
+    sent_fully && keep_alive
 }
 
 // a small file this helper made, with byte ranges so an audio or video element can seek and loop it; None is a file that is not there
@@ -926,7 +959,7 @@ pub fn serve_thumbnail<W: Write>(stream: &mut W, raw_name: &str) {
             ("Content-Type".into(), "image/jpeg".into()),
             ("Connection".into(), "close".into()),
         ];
-        if send_file(stream, 200, "OK", &h, &thumb).is_ok() {
+        if !send_file(stream, 200, "OK", &h, &thumb).is_not_sent() {
             return;
         }
     }

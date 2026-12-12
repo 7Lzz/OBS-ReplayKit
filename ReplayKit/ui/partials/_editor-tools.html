@@ -209,20 +209,22 @@
   .sub-cue { max-width: 100%; position: relative; pointer-events: auto; cursor: grab; touch-action: none; }
   .sub-cue.is-placed { position: absolute; max-width: 90%; transform: translate(-50%, -50%); }
   .sub-overlay.is-dragging .sub-cue { cursor: grabbing; }
-  /* the dashed outline of the overlay preview: shown on hover and while dragging, so it is clear the subtitle can be moved */
+  /* the dashed outline of the overlay preview: shown on hover, while selected and while dragging, so it is clear the subtitle can be moved */
   .sub-cue::after { content: ""; position: absolute; inset: -3px; border: 1px dashed transparent; border-radius: 3px; pointer-events: none; transition: border-color 120ms linear; }
-  .sub-cue:hover::after, .sub-overlay.is-dragging .sub-cue::after { border-color: rgba(255, 255, 255, .6); }
+  .sub-cue:hover::after, .sub-cue.is-selected::after, .sub-overlay.is-dragging .sub-cue::after { border-color: rgba(255, 255, 255, .7); }
   /* the corner grips of the overlay preview, on the corners of the outline */
   .sub-grip { position: absolute; z-index: 2; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box; border-radius: 2px; border: 1px solid rgb(var(--accent-rgb)); background: var(--grey7); opacity: 0; transition: opacity 120ms linear; touch-action: none; }
   .sub-grip[data-corner="nw"] { left: -3px; top: -3px; cursor: nwse-resize; }
   .sub-grip[data-corner="ne"] { left: calc(100% + 3px); top: -3px; cursor: nesw-resize; }
   .sub-grip[data-corner="sw"] { left: -3px; top: calc(100% + 3px); cursor: nesw-resize; }
   .sub-grip[data-corner="se"] { left: calc(100% + 3px); top: calc(100% + 3px); cursor: nwse-resize; }
-  .sub-cue:hover .sub-grip, .sub-overlay.is-dragging .sub-grip { opacity: 1; }
+  .sub-cue:hover .sub-grip, .sub-cue.is-selected .sub-grip, .sub-overlay.is-dragging .sub-grip { opacity: 1; }
   /* the rotation grip: a round handle on a stem rising from the middle of the top of the outline */
   .sub-rot { position: absolute; z-index: 2; left: 50%; top: -27px; width: 12px; height: 12px; margin-left: -6px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; background: rgb(var(--accent-rgb)); opacity: 0; transition: opacity 120ms linear; cursor: grab; touch-action: none; }
   .sub-rot::after { content: ""; position: absolute; left: 50%; top: 10px; width: 1px; height: 14px; margin-left: -.5px; background: rgba(255, 255, 255, .7); pointer-events: none; }
-  .sub-cue:hover .sub-rot, .sub-overlay.is-dragging .sub-rot { opacity: 1; }
+  .sub-cue:hover .sub-rot, .sub-cue.is-selected .sub-rot, .sub-overlay.is-dragging .sub-rot { opacity: 1; }
+  #trim-veil .trim-video-wrap:is(:fullscreen, .rk-fs) .sub-cue::after { border-color: transparent; }
+  #trim-veil .trim-video-wrap:is(:fullscreen, .rk-fs) :is(.sub-grip, .sub-rot, .sub-overlay > .rk-readout) { display: none; }
   .sub-line { display: inline-block; white-space: pre; max-width: 100%; box-sizing: border-box; }
   .sub-line .sub-word.is-on, .sub-line .sub-word.is-done { color: var(--sub-word); }
   /* the fill: the word drawn again in the word colour on top, cut off where the sweep has reached */
@@ -244,21 +246,35 @@
   // how much goes on screen at once: a few words, a short phrase, or close to a sentence
   var LENGTHS = { short: { chars: 16, dur: 1.6 }, normal: { chars: 32, dur: 3 }, long: { chars: 48, dur: 5 } };
   var PREFS_KEY = "rk-editor-tools";
-  // the shapes of the elements tab, as paths in a box of their own size; each is drawn in the colour picked and laid over the video as a picture
+  // the shapes of the elements tab, as paths tightly filling their box; each is drawn in the colour picked and laid over the video as a picture
   var SHAPES = [
-    ["square", RK_M("editor.square"), [100, 100], "M8 8h84v84H8z"],
-    ["rounded", RK_M("editor.roundedSquare"), [100, 100], "M26 8h48a18 18 0 0 1 18 18v48a18 18 0 0 1-18 18H26A18 18 0 0 1 8 74V26A18 18 0 0 1 26 8z"],
-    ["rect", RK_M("editor.shapeRectangle"), [160, 90], "M6 6h148v78H6z"],
-    ["circle", RK_M("editor.shapeCircle"), [100, 100], "M50 6a44 44 0 1 0 .01 0z"],
-    ["ring", RK_M("editor.shapeRing"), [100, 100], "M50 6a44 44 0 1 0 .01 0zM50 18a32 32 0 1 1-.01 0z", "evenodd"],
-    ["triangle", RK_M("editor.shapeTriangle"), [100, 100], "M50 8l44 82H6z"],
-    ["star", RK_M("editor.star"), [100, 100], "M50 5l13.2 28.5 31.3 3.6-23.1 21.4 6.2 30.8L50 73.8 22.4 89.3l6.2-30.8L5.5 37.1l31.3-3.6z"],
-    ["heart", RK_M("editor.shapeHeart"), [100, 100], "M50 88C22 66 6 51 6 32 6 18 17 8 30 8c9 0 16 5 20 12 4-7 11-12 20-12 13 0 24 10 24 24 0 19-16 34-44 56z"],
-    ["arrow", RK_M("editor.shapeArrow"), [100, 100], "M6 38h50V14l38 36-38 36V62H6z"],
-    ["line", RK_M("editor.shapeLine"), [200, 20], "M4 4h192v12H4z"],
-    ["bubble", RK_M("editor.speechBubble"), [100, 100], "M18 8h64a12 12 0 0 1 12 12v40a12 12 0 0 1-12 12H44L24 92V72h-6A12 12 0 0 1 6 60V20A12 12 0 0 1 18 8z"],
-    ["diamond", RK_M("editor.shapeDiamond"), [100, 100], "M50 4l46 46-46 46L4 50z"],
+    ["square", RK_M("editor.square"), [100, 100], "M0 0h100v100H0z"],
+    ["rounded", RK_M("editor.roundedSquare"), [100, 100], "M18 0h64a18 18 0 0 1 18 18v64a18 18 0 0 1-18 18H18A18 18 0 0 1 0 82V18A18 18 0 0 1 18 0z"],
+    ["rect", RK_M("editor.shapeRectangle"), [160, 90], "M0 0h160v90H0z"],
+    ["circle", RK_M("editor.shapeCircle"), [100, 100], "M50 1a49 49 0 1 0 .01 0z"],
+    ["ring", RK_M("editor.shapeRing"), [100, 100], "M50 1a49 49 0 1 0 .01 0zM50 15a35 35 0 1 1-.01 0z", "evenodd"],
+    ["triangle", RK_M("editor.shapeTriangle"), [100, 100], "M50 2l48 96H2z"],
+    ["star", RK_M("editor.star"), [100, 100], "M50 2l14.2 30.8 33.8 3.9-25 23.1 6.7 33.2L50 76.2 20.3 93l6.7-33.2-25-23.1 33.8-3.9z"],
+    ["heart", RK_M("editor.shapeHeart"), [100, 100], "M50 94C18 70 2 53 2 31 2 15 14 4 28 4c10 0 18 5 22 13C54 9 62 4 72 4c14 0 26 11 26 27 0 22-16 39-48 63z"],
+    ["arrow", RK_M("editor.shapeArrow"), [100, 100], "M0 32h56V6l44 44-44 44V68H0z"],
+    ["line", RK_M("editor.shapeLine"), [200, 20], "M0 0h200v20H0z"],
+    ["bubble", RK_M("editor.speechBubble"), [100, 100], "M14 2h72a12 12 0 0 1 12 12v46a12 12 0 0 1-12 12H42L20 98V72h-6A12 12 0 0 1 2 60V14A12 12 0 0 1 14 2z"],
+    ["diamond", RK_M("editor.shapeDiamond"), [100, 100], "M50 1l49 49-49 49L1 50z"],
   ];
+  function drawShape(id, color, maxSide) {
+    var sh = SHAPES.find(function (s) { return s[0] === id; });
+    if (!sh) return null;
+    var w = sh[2][0], h = sh[2][1];
+    var scale = (maxSide || 1024) / Math.max(w, h);
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    var ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(sh[3]), sh[4] || "nonzero");
+    return { canvas: canvas, aspect: h / w, name: sh[1] };
+  }
   // the stickers: the animated emoji of google noto (cc by 4.0), each a still svg for its tile, an animated webp while it is hovered and a gif for the saved copy, by the codepoint that names its folder; only ones the set animates are listed
   var NOTO = "https://fonts.gstatic.com/s/e/notoemoji/latest/";
   var STICKER_SHOWN = 3;
@@ -536,6 +552,38 @@
     return wrap;
   }
 
+  function canvasPngBlob(canvas) {
+    try {
+      var dataUrl = canvas.toDataURL("image/png");
+      var comma = dataUrl.indexOf(",");
+      if (comma < 0) return null;
+      var bin = atob(dataUrl.slice(comma + 1));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: "image/png" });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function measureBlobAspect(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) { resolve(1); return; }
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () {
+        var aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalHeight / img.naturalWidth : 1;
+        URL.revokeObjectURL(url);
+        resolve(aspect);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        resolve(1);
+      };
+      img.src = url;
+    });
+  }
+
   function create(o) {
     var lanes = o.lanes;
     var subs = lanes.subtitles;
@@ -556,6 +604,26 @@
     var view = "home";
     var elView = "home";
     var lastTrack = null;
+    var uploadsInFlight = 0;
+    var pickingVideo = false;
+    var pickingMedia = false;
+    var addingClip = false;
+
+    function notifyBusy() { if (o.onBusy) o.onBusy(); }
+    function isBusy() {
+      return !!(rec.on || rec.starting || rec.stopping || job.busy || uploadsInFlight > 0 || pickingVideo || pickingMedia || addingClip);
+    }
+    if (EDITOR_SIGNAL) {
+      EDITOR_SIGNAL.addEventListener("abort", function () {
+        clearTimeout(closeTimer); closeTimer = 0;
+        clearTimeout(subCloseTimer); subCloseTimer = 0;
+        clearTimeout(textTimer); textTimer = 0;
+        clearTimeout(styleTimer); styleTimer = 0;
+        clearTimeout(rec.timer); rec.timer = 0;
+        clearTimeout(job.timer); job.timer = 0;
+        if (refreshQueued) { cancelAnimationFrame(refreshQueued); refreshQueued = 0; }
+      }, { once: true });
+    }
 
     function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {} }
     function helperJson(path, method) {
@@ -766,15 +834,17 @@
     }
 
     // one change to every row of the pick is one step of the history
-    function writeStyle(patch, record) {
-      var rows = editRows();
+    function writeStyleTo(rows, patch, record) {
       rows.forEach(function (r, i) { subs.setRowStyle(r, patch, i === rows.length - 1 ? record : false); });
+    }
+    function writeStyle(patch, record) {
+      writeStyleTo(editRows(), patch, record);
     }
     // a change that keeps coming (a slider, a colour being dragged) to the rows given becomes one step of the history once it rests
     function writeStyleSoon(rows, patch) {
       rows.forEach(function (r) { subs.setRowStyle(r, patch, false); });
       clearTimeout(styleTimer);
-      styleTimer = setTimeout(function () { subs.checkpoint(); }, 600);
+      styleTimer = setTimeout(function () { styleTimer = 0; subs.checkpoint(); }, 600);
     }
 
     function paintFill(slide) {
@@ -800,21 +870,29 @@
       value.setAttribute("aria-label", label);
       box.appendChild(wrap);
       box.appendChild(value);
+      var slideRows = null;
+      var valueRows = null;
+      slide.addEventListener("pointerdown", function () { slideRows = editRows(); });
+      slide.addEventListener("focus", function () { slideRows = editRows(); });
+      slide.addEventListener("blur", function () { slideRows = null; });
       slide.addEventListener("input", function () {
         paintFill(slide);
         value.value = slide.value;
         var p = {};
         p[key] = Number(slide.value);
-        writeStyle(p, false);
+        writeStyleTo((slideRows && slideRows.length) ? slideRows : editRows(), p, false);
       });
-      slide.addEventListener("change", function () { subs.checkpoint(); });
+      slide.addEventListener("change", function () { slideRows = null; subs.checkpoint(); });
+      value.addEventListener("focus", function () { valueRows = editRows(); });
+      value.addEventListener("blur", function () { valueRows = null; });
       value.addEventListener("keydown", function (e) { if (e.key === "Enter") value.blur(); e.stopPropagation(); });
       value.addEventListener("change", function () {
+        var rows = (valueRows && valueRows.length) ? valueRows : editRows();
         var v = parseFloat(value.value);
         if (!isFinite(v)) { paintStyle(); return; }
         var p = {};
         p[key] = v;
-        writeStyle(p);
+        writeStyleTo(rows, p);
       });
       box.show = function (v) {
         if (document.activeElement !== value) value.value = String(v);
@@ -838,6 +916,9 @@
       box.appendChild(input);
       box.appendChild(dot);
       var current = "#000000";
+      var focusedRows = null;
+      input.addEventListener("focus", function () { focusedRows = key === "shapeColor" ? null : editRows(); });
+      input.addEventListener("blur", function () { focusedRows = null; });
       input.addEventListener("keydown", function (e) { if (e.key === "Enter") input.blur(); e.stopPropagation(); });
       input.addEventListener("change", function () {
         var text = input.value.trim();
@@ -848,7 +929,7 @@
         if (key === "shapeColor") { setShapeColor(v); return; }
         var p = {};
         p[key] = v;
-        writeStyle(p);
+        writeStyleTo((focusedRows && focusedRows.length) ? focusedRows : editRows(), p);
       });
       dot.addEventListener("click", function () {
         if (key === "shapeColor") {
@@ -862,7 +943,16 @@
           p[key] = v;
           // the picker stays open while another subtitle is picked, so it keeps to the row it was opened for
           writeStyleSoon(to, p);
-        }, { alpha: true, anchor: dot });
+        }, {
+          alpha: true,
+          anchor: dot,
+          onDone: function () {
+            if (!styleTimer) return;
+            clearTimeout(styleTimer);
+            styleTimer = 0;
+            subs.checkpoint();
+          },
+        });
       });
       box.show = function (v) {
         current = v;
@@ -933,16 +1023,22 @@
       els.subText.maxLength = window.RK_EDITOR_LIMITS.subtitleText;
       els.subText.placeholder = RK_M("editor.typeTheSubtitle");
       // typing changes the subtitle at once, and becomes one step of undo once it pauses or the box is left
+      var focusedCue = "";
+      els.subText.addEventListener("focus", function () { focusedCue = editing; });
       els.subText.addEventListener("input", function () {
-        if (!editing) return;
-        subs.setText(editing, els.subText.value);
+        var target = focusedCue || editing;
+        if (!target) return;
+        subs.setText(target, els.subText.value);
         clearTimeout(textTimer);
         textTimer = setTimeout(function () { textTimer = 0; subs.checkpoint(); }, 700);
       });
-      els.subText.addEventListener("change", function () {
+      function flushSubText() {
+        focusedCue = "";
         if (!textTimer) return;
         clearTimeout(textTimer); textTimer = 0; subs.checkpoint();
-      });
+      }
+      els.subText.addEventListener("change", flushSubText);
+      els.subText.addEventListener("blur", flushSubText);
       text.appendChild(els.subText);
       var nav = el("div", "ed-btns");
       els.subPrev = el("button", "btn", RK_M("editor.previous"));
@@ -1228,7 +1324,7 @@
         if (sort.isOpen()) { sort.close(); return; }
         closeLibrary();
       }, { capture: true, signal: EDITOR_SIGNAL });
-      els.lib = { veil: veil, body: body, grid: grid, favGrid: favGrid, favHead: favHead, restHead: restHead, empty: empty, input: input, sortMenu: sort, sort: "newest", clips: [], cards: [], run: 0, status: "" };
+      els.lib = { veil: veil, body: body, grid: grid, favGrid: favGrid, favHead: favHead, restHead: restHead, empty: empty, input: input, sortMenu: sort, folder: folder, sort: "newest", clips: [], cards: [], run: 0, status: "" };
       // the sort and folder buttons keep the plain hover they have on the clips page, with no grow or shrink
       if (window.RKHover) RKHover.apply(card, { control: ".ed-x", row: ".clip-sort-item" });
     }
@@ -1286,7 +1382,10 @@
     // a video from outside the clip folder, read where it lies; it is laid on like a clip of the library
     function pickVideo() {
       var owner = clip;
-      if (!owner) return;
+      if (!owner || pickingVideo) return;
+      pickingVideo = true;
+      if (els.lib && els.lib.folder) els.lib.folder.disabled = true;
+      notifyBusy();
       fetch(o.helper + "/import-video/pick", { method: "POST", cache: "no-store" }).then(async function (res) {
         var r = await res.json().catch(function () { return null; });
         if (clip !== owner || (res.ok && r?.cancelled)) return;
@@ -1296,6 +1395,10 @@
         return addClipLayer({ name: r.ref, duration: r.duration, width: r.width, height: r.height }, r.name || RK_M("editor.video"));
       }).catch(function (err) {
         if (clip === owner) o.notify((err && err.message) || RK_M("editor.theVideoCouldNotBeAdded"), "bad", RK_M("editor.library"));
+      }).finally(function () {
+        pickingVideo = false;
+        if (els.lib && els.lib.folder) els.lib.folder.disabled = false;
+        notifyBusy();
       });
     }
 
@@ -1348,25 +1451,33 @@
 
     async function addClipLayer(c, title) {
       var source = clip;
-      if (!source) return;
-      try { await o.protect([c.name]); }
-      catch (err) {
-        if (clip === source) o.notify((err && err.message) || RK_M("editor.theClipIsProcessing"), "bad", RK_M("editor.library"));
-        return;
+      if (!source || addingClip) return;
+      addingClip = true;
+      notifyBusy();
+      try {
+        try { await o.protect([c.name]); }
+        catch (err) {
+          if (clip === source) o.notify((err && err.message) || RK_M("editor.theClipIsProcessing"), "bad", RK_M("editor.library"));
+          return;
+        }
+        if (clip !== source) return;
+        var id;
+        try { id = lanes.addLayer({ kind: "clip", ref: c.name, name: title, len: c.duration, dur: c.duration, aspect: c.width > 0 && c.height > 0 ? c.height / c.width : 0.5625, w: 1, defaultW: 1 }); }
+        catch (err) { o.notify((err && err.message) || RK_M("editor.theVideoCouldNotBeAdded"), "bad", RK_M("editor.library")); return; }
+        closeLibrary();
+        if (!id) { o.notify(RK_M("editor.thereIsNoRoomForAnother"), "bad", RK_M("editor.library")); return; }
+        // the sound of the clip comes in as a row of its own linked to the clip, so it follows it; a clip without sound adds none
+        var audio = helperJson("/import-audio/clip?name=" + encodeURIComponent(c.name), "POST").then(function (r) {
+          if (clip !== source) return null;
+          if (r && r.state === "failed" && r.noAudio) return null;
+          if (r?.ok !== true || typeof r.id !== "string" || !r.id) throw new Error(RK_M("editor.theAudioCouldNotBeImported"));
+          return r.id;
+        });
+        return lanes.placeImportAt(audio, null, id);
+      } finally {
+        addingClip = false;
+        notifyBusy();
       }
-      if (clip !== source) return;
-      var id;
-      try { id = lanes.addLayer({ kind: "clip", ref: c.name, name: title, len: c.duration, dur: c.duration, aspect: c.width > 0 && c.height > 0 ? c.height / c.width : 0.5625, w: 1 }); }
-      catch (err) { o.notify((err && err.message) || RK_M("editor.theVideoCouldNotBeAdded"), "bad", RK_M("editor.library")); return; }
-      closeLibrary();
-      if (!id) { o.notify(RK_M("editor.thereIsNoRoomForAnother"), "bad", RK_M("editor.library")); return; }
-      // the sound of the clip comes in as a row of its own linked to the clip, so it follows it; a clip without sound adds none
-      var audio = helperJson("/import-audio/clip?name=" + encodeURIComponent(c.name), "POST").then(function (r) {
-        if (clip !== source) return null;
-        if (r?.ok !== true || typeof r.id !== "string" || !r.id) throw new Error(RK_M("editor.theAudioCouldNotBeImported"));
-        return r.id;
-      });
-      return lanes.placeImportAt(audio, null, id);
     }
 
     // elements: shapes drawn in a colour, stickers, and gifs or pictures from the computer; each goes over the video at the playhead for five seconds
@@ -1388,6 +1499,7 @@
       add.innerHTML = icon("editor/image");
       add.appendChild(document.createTextNode(RK_M("picker.importMedia")));
       add.addEventListener("click", pickMedia);
+      els.mediaBtn = add;
       files.appendChild(add);
       files.appendChild(el("p", "ed-status", RK_M("editor.gifPngOrJpegFilesFrom")));
       pane.appendChild(files);
@@ -1404,7 +1516,7 @@
         t.type = "button";
         t.dataset.tooltip = sh[1];
         t.setAttribute("aria-label", sh[1]);
-        t.searchText = sh[1].toLowerCase() + " shape";
+        t.searchText = (sh[1] + " " + RK_M("editor.shapes") + " shape").toLowerCase();
         t.paintShape = function () { t.innerHTML = '<svg viewBox="0 0 ' + sh[2][0] + " " + sh[2][1] + '" aria-hidden="true"><path fill="' + prefs.shapeColor + '"' + (sh[4] ? ' fill-rule="' + sh[4] + '"' : "") + ' d="' + sh[3] + '"/></svg>'; };
         t.paintShape();
         t.addEventListener("click", function () { addShape(sh, t); });
@@ -1478,6 +1590,7 @@
 
       input.addEventListener("keydown", function (e) { e.stopPropagation(); });
       pageInput.addEventListener("keydown", function (e) { e.stopPropagation(); });
+      var filesSearch = ("gif image picture file png jpeg " + RK_M("common.gifsAndImages") + " " + RK_M("picker.importMedia")).toLowerCase();
       // a search on the elements page reaches every sticker, not just the ones shown at first
       function paintHome() {
         var q = input.value.trim().toLowerCase();
@@ -1487,7 +1600,7 @@
         seeAll.hidden = !!q;
         shapes.hidden = !!q && els.shapeTiles.every(function (t) { return t.hidden; });
         stickers.hidden = !!q && shown === 0;
-        files.hidden = !!q && "gif image picture file png jpeg".indexOf(q) < 0;
+        files.hidden = !!q && filesSearch.indexOf(q) < 0;
         none.textContent = shapes.hidden && stickers.hidden && files.hidden ? RK_M("editor.noElementsMatchThat") : "";
       }
       input.addEventListener("input", paintHome);
@@ -1621,55 +1734,59 @@
     }
 
     // a picture the page drew goes to the helper as png and comes back as a layer
-    async function uploadPicture(canvas, name, aspect) {
+    async function uploadPicture(canvas, name, aspect, shape) {
       var owner = clip;
       if (!owner) return;
-      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
+      var blob = canvasPngBlob(canvas);
       if (clip !== owner) return;
       if (!blob) throw new Error(RK_M("editor.thePictureCouldNotBeMade"));
       var res = await fetch(o.helper + "/import-media/upload?name=" + encodeURIComponent(name), { method: "POST", cache: "no-store", body: blob });
       var r = await res.json().catch(function () { return null; });
       if (clip !== owner) return;
       if (!res.ok || !r || !r.ok) throw new Error((r && r.message) || RK_M("editor.theElementCouldNotBeAdded"));
-      if (!lanes.addLayer({ kind: "media", ref: r.id, name: name, aspect: aspect, w: 0.25 })) throw new Error(RK_M("editor.thereIsNoRoomForAnother"));
+      if (!lanes.addLayer({ kind: "media", ref: r.id, name: name, aspect: aspect, w: 0.25, defaultW: 0.25, shape: shape || null })) throw new Error(RK_M("editor.thereIsNoRoomForAnother"));
     }
 
     function busy(tile, promise) {
       var owner = clip;
+      tile.disabled = true;
       tile.classList.add("is-busy");
+      uploadsInFlight += 1;
+      notifyBusy();
       return promise.catch(function (err) {
         if (clip === owner) o.notify((err && err.message) || RK_M("editor.theElementCouldNotBeAdded"), "bad", RK_M("editor.elements"));
-      })
-        .then(function () { tile.classList.remove("is-busy"); });
+      }).finally(function () {
+        tile.disabled = false;
+        tile.classList.remove("is-busy");
+        uploadsInFlight = Math.max(0, uploadsInFlight - 1);
+        notifyBusy();
+      });
     }
 
     function addShape(sh, tile) {
-      var w = sh[2][0], h = sh[2][1];
-      var scale = 640 / Math.max(w, h);
-      var canvas = document.createElement("canvas");
-      canvas.width = Math.round(w * scale);
-      canvas.height = Math.round(h * scale);
-      var ctx = canvas.getContext("2d");
-      ctx.scale(scale, scale);
-      ctx.fillStyle = prefs.shapeColor;
-      ctx.fill(new Path2D(sh[3]), sh[4] || "nonzero");
-      busy(tile, uploadPicture(canvas, sh[1], h / w));
+      if (tile.disabled) return;
+      var color = prefs.shapeColor;
+      var made = drawShape(sh[0], color);
+      if (!made) return;
+      busy(tile, uploadPicture(made.canvas, sh[1], made.aspect, { id: sh[0], color: color }));
     }
 
     // a text sticker goes to the helper as the png it is drawn into, a 3d one as its png and an animated one as its gif, so the saved copy plays it too
     function addSticker(x, tile) {
       var owner = clip;
-      if (!owner) return;
+      if (!owner || tile.disabled) return;
       var failed = function () { throw new Error(RK_M("editor.theStickerCouldNotBeLoaded")); };
       var made;
       if (x.kind === "text") {
         made = (document.fonts ? document.fonts.load('120px "Fredoka One"') : Promise.resolve()).catch(function () {}).then(function () {
           var c = drawTextSticker(x.data, 720);
-          return new Promise(function (resolve) { c.toBlob(resolve, "image/png"); }).then(function (b) { return { blob: b, aspect: c.height / c.width }; });
+          return { blob: canvasPngBlob(c), aspect: c.height / c.width };
         });
       } else {
         var url = x.kind === "3d" ? fluentUrl(x.data) : NOTO + x.data[0] + "/512.gif";
-        made = fetch(url, { cache: "force-cache" }).then(function (res) { if (!res.ok) failed(); return res.blob(); }, failed).then(function (b) { return { blob: b, aspect: 1 }; });
+        made = fetch(url, { cache: "force-cache" }).then(function (res) { if (!res.ok) failed(); return res.blob(); }, failed).then(function (b) {
+          return measureBlobAspect(b).then(function (aspect) { return { blob: b, aspect: aspect }; });
+        });
       }
       busy(tile, made.then(function (m) {
         if (clip !== owner) return;
@@ -1680,7 +1797,8 @@
             if (clip !== owner) return;
             var r = res.data;
             if (!res.ok || !r || !r.ok) throw new Error((r && r.message) || RK_M("editor.theStickerCouldNotBeAdded"));
-            if (!lanes.addLayer({ kind: "media", ref: r.id, name: x.name, aspect: m.aspect, w: x.kind === "text" ? 0.28 : 0.2, gif: !!r.gif })) throw new Error(RK_M("editor.thereIsNoRoomForAnother"));
+            var w0 = x.kind === "text" ? 0.28 : 0.2;
+            if (!lanes.addLayer({ kind: "media", ref: r.id, name: x.name, aspect: m.aspect, w: w0, defaultW: w0, gif: !!r.gif })) throw new Error(RK_M("editor.thereIsNoRoomForAnother"));
           });
       }));
     }
@@ -1688,7 +1806,10 @@
     // files from the picker of the helper; the shape of each is read off the picture before it is laid on
     function pickMedia() {
       var owner = clip;
-      if (!owner) return;
+      if (!owner || pickingMedia) return;
+      pickingMedia = true;
+      if (els.mediaBtn) els.mediaBtn.disabled = true;
+      notifyBusy();
       // closing the picker without a file answers ok false and cancelled, which is not an error
       fetch(o.helper + "/import-media/pick", { method: "POST", cache: "no-store" }).then(async function (res) {
         var r = await res.json().catch(function () { return null; });
@@ -1710,12 +1831,16 @@
                 bad.push(RK_M("editor.nameError", { name: f.name, error: RK_M("editor.thePictureCouldNotBeMade") }));
                 return;
               }
-              if (!lanes.addLayer({ kind: "media", ref: f.id, name: f.name, aspect: aspect, w: 0.3, gif: !!f.gif })) bad.push(RK_M("editor.nameThereIsNoRoomFor", { name: f.name }));
+              if (!lanes.addLayer({ kind: "media", ref: f.id, name: f.name, aspect: aspect, w: 0.3, defaultW: 0.3, gif: !!f.gif })) bad.push(RK_M("editor.nameThereIsNoRoomFor", { name: f.name }));
             });
           });
         }, Promise.resolve()).then(function () { if (clip === owner && bad.length) o.notify(bad.join("\n"), "bad", RK_M("editor.elements")); });
       }).catch(function (err) {
         if (clip === owner) o.notify((err && err.message) || RK_M("editor.theFilesCouldNotBeAdded"), "bad", RK_M("editor.elements"));
+      }).finally(function () {
+        pickingMedia = false;
+        if (els.mediaBtn) els.mediaBtn.disabled = false;
+        notifyBusy();
       });
     }
 
@@ -1932,6 +2057,7 @@
       job.waitingForInstall = false;
       job.listenAt = 0;
       setProgress(null);
+      notifyBusy();
       refresh();
     }
 
@@ -1948,6 +2074,7 @@
       if (!clip || job.busy) return;
       var run = ++job.run;
       job.busy = true;
+      notifyBusy();
       refresh();
       setProgress(RK_M("editor.gettingReady"), 0);
       var model = prefs.accuracy;
@@ -2049,6 +2176,7 @@
       if (rec.on || rec.starting || rec.stopping || !clip) return;
       if (!lanes.importState().ready) { o.notify(RK_M("editor.audioCannotBeAddedToThis2"), "bad", RK_M("common.record")); return; }
       rec.starting = true;
+      notifyBusy();
       paintRecord();
       var owner = clip;
       var device = els.mic.value();
@@ -2056,6 +2184,7 @@
         if (clip !== owner) {
           return helperJson("/voiceover/stop?keep=0", "POST").then(function () {
             rec.starting = false;
+            notifyBusy();
             paintRecord();
           });
         }
@@ -2076,10 +2205,12 @@
           o.video.addEventListener("playing", rec.onPlaying, { once: true });
           o.play();
         }
+        notifyBusy();
         paintRecord();
         meterLoop(++rec.run);
       }).catch(function (err) {
         rec.starting = false;
+        notifyBusy();
         paintRecord();
         if (clip === owner) o.notify((err && err.message) || RK_M("editor.theMicrophoneCouldNotBeStarted"), "bad", RK_M("common.record"));
       });
@@ -2107,6 +2238,7 @@
       rec.on = false;
       rec.stopping = true;
       clearTimeout(rec.timer);
+      rec.timer = 0;
       if (rec.onPlaying) {
         o.video.removeEventListener("playing", rec.onPlaying);
         rec.onPlaying = null;
@@ -2116,12 +2248,14 @@
       rec.peaks = [];
       paintWave();
       paintTime(0);
+      notifyBusy();
       paintRecord();
       var owner = clip;
       var at = rec.startT;
       var lead = rec.lag;
       helperJson("/voiceover/stop?keep=" + (keep && clip ? "1" : "0"), "POST").finally(function () {
         rec.stopping = false;
+        notifyBusy();
         paintRecord();
       }).then(function (r) {
         if (!r.kept || !owner || clip !== owner) return;
@@ -2172,20 +2306,30 @@
 
     function closed() {
       if (!built) return;
-      clearTimeout(subCloseTimer);
-      subCloseTimer = 0;
+      clearTimeout(closeTimer); closeTimer = 0;
+      clearTimeout(subCloseTimer); subCloseTimer = 0;
+      clearTimeout(textTimer); textTimer = 0;
+      clearTimeout(styleTimer); styleTimer = 0;
+      clearTimeout(rec.timer); rec.timer = 0;
+      clearTimeout(job.timer); job.timer = 0;
+      if (refreshQueued) { cancelAnimationFrame(refreshQueued); refreshQueued = 0; }
       if (els.lib && !els.lib.veil.hidden) closeLibrary();
       if (rec.on) stopRecording(false);
       if (job.busy) cancelJob();
       closeCombos();
       clip = null;
+      editing = "";
+      editRow = "";
       prefs.open = false;
       view = "home";
       elView = "home";
       if (els.shapeColor) setShapeColor("#ffffff");
       else prefs.shapeColor = "#ffffff";
-      paintTabs();
-      refresh();
+      if (els.rail) Array.prototype.forEach.call(els.rail.children, function (b) { b.classList.remove("is-active"); });
+      if (els.panel) { els.panel.classList.remove("is-closing"); els.panel.hidden = true; }
+      if (els.subEdit) { els.subEdit.classList.remove("is-closing"); els.subEdit.hidden = true; }
+      paintView();
+      notifyBusy();
     }
 
     function cancelPendingHistory() {
@@ -2203,7 +2347,17 @@
       return true;
     }
 
-    return { prepare: prepare, refresh: refresh, cancelPendingHistory: cancelPendingHistory, opened: opened, renamed: function (name) { if (clip) clip.name = name; }, closed: closed, showTab: showTab, recording: function () { return rec.on || rec.starting; } };
+    return {
+      prepare: prepare,
+      refresh: refresh,
+      cancelPendingHistory: cancelPendingHistory,
+      opened: opened,
+      renamed: function (name) { if (clip) clip.name = name; },
+      closed: closed,
+      showTab: showTab,
+      recording: function () { return !!(rec.on || rec.starting || rec.stopping); },
+      busy: isBusy,
+    };
   }
 
   // keeps the overlay of the subtitles on the picture of the video: the element letterboxes the video, so the overlay takes the box the picture is drawn in and its height sets the size of the text; a host that cuts the picture to a frame of its own says where that frame is with box
@@ -2233,6 +2387,6 @@
     return place;
   }
 
-  window.RKEditorTools = { create: create, trackPicture: trackPicture, groupWords: groupWords, layoutText: layoutText };
+  window.RKEditorTools = { create: create, trackPicture: trackPicture, groupWords: groupWords, layoutText: layoutText, drawShape: drawShape, canvasPngBlob: canvasPngBlob };
 })();
 </script>

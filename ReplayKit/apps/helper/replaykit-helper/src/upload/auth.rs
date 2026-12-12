@@ -86,7 +86,7 @@ pub fn unprotect_auth_blob_bytes(raw: &[u8]) -> Option<Value> {
 pub fn save_auth_blob(cookie_file_content: &str, user: &Value) -> std::io::Result<()> {
     fs::create_dir_all(constants::auth_dir())?;
     let encrypted = protect_auth_blob_bytes(cookie_file_content, user)?;
-    fs::write(constants::auth_file(), encrypted)
+    replaykit_shared::win32_common::write_file_atomic(&constants::auth_file(), &encrypted)
 }
 
 pub fn load_auth_blob() -> Option<Value> {

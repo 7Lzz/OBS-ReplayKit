@@ -35,26 +35,22 @@ constexpr int kCheckMs = 1000;
 constexpr int kHookFirstCheckMs = 2000;
 constexpr int kHookCheckMs = 1000;
 constexpr int kHookChecks = 10;
-constexpr int kDefaultGraceMs = 1000;
-constexpr int kMinGraceMs = 50;
-constexpr int kMaxGraceMs = 5000;
+constexpr int kDefaultGraceMs = kScreenshareSwitchDelayDefaultMs;
+constexpr int kMinGraceMs = kScreenshareSwitchDelayMinMs;
+constexpr int kMaxGraceMs = kScreenshareSwitchDelayMaxMs;
 constexpr int kWindowStallTicks = 3;
 // a capture that stays dead (the display asleep, the target in a state that cannot be captured) is retried less and less often, up to this many ticks apart, so it neither floods the log nor keeps tearing the capture down
 constexpr int kWindowStallMaxTicks = 300;
 constexpr int kMonitorCheckMs = 5000;
 // a display switch this module makes has to hold for this many checks in a row: while a game changes its mode or a monitor wakes up, a display drops out and windows hands the primary to another one for a moment, and following that is how the capture ended up on the second display
 constexpr int kMonitorChecksToSwitch = 2;
-// the display the capture is meant to show, kept on the source beside monitor_id and set from the Display setting of replaykit: "primary" follows whichever display windows calls primary, anything else is one display; monitor_id itself only says what it shows right now
-constexpr char kWantedMonitorKey[] = "replaykit_wanted_monitor_id";
 
 // windows game capture has nothing to do with; roblox is here since its hooks are unreliable for this workflow, which keeps it on display capture unless it is listed
 const std::set<std::string> kIgnored = {"obs64.exe", "obs32.exe", "obs.exe", "explorer.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe",
 					"startmenuexperiencehost.exe", "applicationframehost.exe", "video.ui.exe", "systemsettings.exe", "textinputhost.exe",
 					"lockapp.exe", "logonui.exe", "dwm.exe", "taskmgr.exe", "snippingtool.exe", "screenclippinghost.exe", "robloxplayer.exe",
 					"robloxplayerbeta.exe", "robloxplayerlauncher.exe", "robloxstudiobeta.exe", "windows10universal.exe"};
-const std::set<std::string> kNeverListed = {"obs64.exe", "obs32.exe", "obs.exe", "explorer.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe",
-					    "startmenuexperiencehost.exe", "applicationframehost.exe", "video.ui.exe", "systemsettings.exe", "textinputhost.exe",
-					    "lockapp.exe", "logonui.exe", "dwm.exe", "taskmgr.exe", "snippingtool.exe", "screenclippinghost.exe"};
+const std::set<std::string> kNeverListed(std::begin(kBlockedGameWindowExes), std::end(kBlockedGameWindowExes));
 const std::set<std::string> kGraphicsApis = {"d3d9.dll", "d3d10.dll", "d3d11.dll", "d3d12.dll", "opengl32.dll", "vulkan-1.dll"};
 
 Policy g_policy;
@@ -698,7 +694,7 @@ void CaptureSwitchApplySettings(const std::string &settingsBody)
 	policy.graceMs = graceMs >= kMinGraceMs && graceMs <= kMaxGraceMs ? graceMs : kDefaultGraceMs;
 	static const QRegularExpression exeName(QStringLiteral("^[^\\\\/:*?\"<>|]+\\.exe$"));
 	const QJsonArray overrides = settings.value(QStringLiteral("screenshareGameOverrides")).toArray();
-	for (int i = 0; i < std::min<int>(overrides.size(), 32); ++i) {
+	for (int i = 0; i < std::min<int>(overrides.size(), kScreenshareGameOverridesMax); ++i) {
 		const std::string exe = Lower(overrides.at(i).toObject().value(QStringLiteral("exeName")).toString().toStdString());
 		if (exeName.match(QString::fromStdString(exe)).hasMatch() && !kNeverListed.count(exe) && exe != Lower(QString::fromWCharArray(kShareWindowExeName).toStdString()))
 			policy.autoGames.insert(exe);

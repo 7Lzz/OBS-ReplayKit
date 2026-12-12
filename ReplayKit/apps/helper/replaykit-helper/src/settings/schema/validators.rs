@@ -422,7 +422,7 @@ pub fn sync_capture_display_from_obs(mut settings: Value) -> Value {
     if let Some(obj) = settings.as_object_mut() {
         obj.insert("captureDisplay".into(), Value::String(wanted));
     }
-    write_settings(&settings);
+    let _ = write_settings(&settings);
     settings
 }
 
@@ -908,7 +908,7 @@ pub fn set_app_icon_and_apply(id: &str) -> Value {
             obj.insert("appIcon".into(), Value::String(id.to_string()));
         }
         settings = normalize(&settings);
-        write_settings(&settings);
+        let _ = write_settings(&settings);
         settings_http::apply_app_icon_live(&settings)
     })
 }
@@ -920,7 +920,9 @@ pub fn set_theme_and_apply(id: &str) -> bool {
             obj.insert("theme".into(), Value::String(id.to_string()));
         }
         settings = normalize(&settings);
-        write_settings(&settings);
+        if write_settings(&settings).is_err() {
+            return false;
+        }
         let _ = themes::apply_to_obs(&settings);
         true
     })

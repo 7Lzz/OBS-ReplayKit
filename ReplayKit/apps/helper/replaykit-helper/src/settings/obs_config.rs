@@ -180,7 +180,10 @@ pub fn set_sleep_override_elevated(allow_sleep: bool) -> Value {
         if err == ERROR_CANCELLED {
             return json!({ "ok": false, "message": locales::message("settings.adminPromptDeclined", &[]) });
         }
-        return json!({ "ok": false, "message": format!("Win32 error {}", err.0) });
+        return json!({
+            "ok": false,
+            "message": locales::message("settings.windowsErrorCode", &[("code", err.0.to_string())]),
+        });
     }
     if sei.hProcess.is_invalid() {
         return json!({ "ok": false, "message": locales::message("settings.powercfgCouldNotStart", &[]) });

@@ -193,6 +193,7 @@ fn path_at(root: &Path, relative: &str) -> Result<PathBuf, SetupError> {
             &[],
         )));
     }
+    // check only inside and up to the managed root so junctioned user profiles (e.g. C:\Users or AppData on another volume) do not break installs or updates
     let mut cur: Option<&Path> = Some(&path);
     while let Some(c) = cur {
         if c.exists() && win32::is_reparse_point(c) {
@@ -201,6 +202,9 @@ fn path_at(root: &Path, relative: &str) -> Result<PathBuf, SetupError> {
                 "setup.replaykitFilesCannotBeUpdatedThroughALink",
                 &[("path", pstr.as_str())],
             ));
+        }
+        if c == full_root.as_path() {
+            break;
         }
         cur = c.parent();
     }

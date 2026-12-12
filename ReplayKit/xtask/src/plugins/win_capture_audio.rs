@@ -15,7 +15,8 @@ use crate::layout::{
     sha256_file_lower,
 };
 use crate::vs::{
-    VS_NINJA, VS_VCVARS, apply_vs_env, find_vs_build_tools, run_capture_stdout, run_streaming,
+    apply_vs_env, find_vs_build_tools, find_vs_ninja, find_vs_vcvars, run_capture_stdout,
+    run_streaming,
 };
 
 const UPSTREAM_COMMIT: &str = "d11b381d41333964735a57d60bda54747f2232d9";
@@ -215,7 +216,9 @@ pub fn run(
     let msvc_bin = find_vs_build_tools()?;
     let dumpbin = msvc_bin.join("dumpbin.exe");
     let lib_exe = msvc_bin.join("lib.exe");
-    for tool in [&dumpbin, &lib_exe, Path::new(VS_NINJA), Path::new(VS_VCVARS)] {
+    let vs_ninja = find_vs_ninja()?;
+    let vs_vcvars = find_vs_vcvars()?;
+    for tool in [&dumpbin, &lib_exe, &vs_ninja, &vs_vcvars] {
         if !tool.is_file() {
             return Err(format!("build tool not found: {}", tool.display()));
         }

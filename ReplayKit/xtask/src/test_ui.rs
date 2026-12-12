@@ -3,8 +3,11 @@
 // verifies zero uncaught JS exceptions across pages, interactive RKCombo dropdown behavior,
 // and zero footer text overflow/overlap at 560x260 on installer/updater/uninstaller prompts.
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+
+use replaykit_shared::schema_data;
 
 use crate::layout::BuildLayout;
 
@@ -81,88 +84,36 @@ const RK_LANGUAGES = [
   { code: "ja-JP", name: "日本語", englishName: "Japanese" },
   { code: "es-ES", name: "Español", englishName: "Spanish" },
 ];
-const RK_SETTING_DEFAULTS = {
-  recordingPreset: "balanced",
-  compressionMode: "auto",
-  codecPreference: "auto",
-  replaySeconds: 90,
-  clipDir: "",
-  clipKeybind: { key: "OBS_KEY_F8" },
-  recordingKeybind: { key: "OBS_KEY_F9" },
-  openClipsKeybind: { key: "OBS_KEY_F7" },
-  overlayStyle: "input_overlay",
-  bongoMode: "standard",
-  overlayFlipH: false,
-  overlayOpacity: 100,
-  overlayScale: 100,
-  overlayRotation: 0,
-  overlayHueShift: 0,
-  overlayColorMultiply: "#ffffff",
-  overlayColorAdd: "#000000",
-  overlayPosition: {},
-  micDeviceId: "default",
-  micVolume: 100,
-  micNoiseSuppression: true,
-  micInputSensitivity: -50,
-  theme: "default",
-  themeCustom: null,
-  appIcon: "default",
-  appIconCustomPath: "",
-  appIconRecordingDot: true,
-  language: "en-US",
-  uiFont: "Segoe UI",
-  storageLimitGb: 0,
-  storageCompressionType: "fast",
-  deletedHistoryDays: 7,
-  browserSleepSeconds: 300,
-  gifFrameDelay: 3,
-  editorSeekStep: 5,
-  editorZoomScaling: "smooth",
-  cardDateFormat: "date",
-  clipAntialiasing: "none",
-  clipSoundVolume: 80,
-  recordingSoundVolume: 80,
-  shareMode: "auto",
-  screenshareCaptureMode: "hybrid_auto",
-  motionBlurEnabled: false,
-  motionBlurStrength: 50,
-  clipNotificationEnabled: true,
-  recordingNotificationEnabled: true,
-  closeToTray: true,
-  disableObsCloseWarning: false,
-  allowSleepWhileActive: false,
-  obsStartupEnabled: false,
-  debugLoggingEnabled: false,
-  developmentMode: false,
-  sdkMode: false,
-  logInterfaceEvents: false,
-  captureDisplay: "primary",
-  recordingBuffer: "disk",
-  gameRecognitionEnabled: true,
-  share_cover_layout: {
-    icon: { x: 0.5, y: 0.42, scale: 1, rotation: 0 },
-    text: { x: 0.5, y: 0.65, scale: 1, rotation: 0 },
-  },
-};
-const RK_SETTING_LIMITS = {
-  bongoSpeed: { min: 1, max: 10 },
-  replaySeconds: { min: 15, max: 300 },
-  downscaleHeight: { min: 360, max: 2160 },
-  fps: { min: 10, max: 240 },
-  micVolume: { min: 0, max: 200 },
-  micInputSensitivity: { min: -96, max: 0 },
-  desktopAudioVolume: { min: 0, max: 200 },
-  discordAudioVolume: { min: 0, max: 200 },
-  overlayOpacity: { min: 0, max: 100 },
-  overlayScale: { min: 10, max: 300 },
-  overlayRotation: { min: -180, max: 180 },
-  overlayHueShift: { min: -180, max: 180 },
-  clipSoundVolume: { min: 0, max: 100 },
-  recordingSoundVolume: { min: 0, max: 100 },
-  motionBlurStrength: { min: 0, max: 100 },
-  screenshareSwitchDelaySeconds: { min: 0, max: 30 },
-  share_cover_sound_volume: { min: 0, max: 100 },
-};
+const SCHEMA = JSON.parse(process.env.RK_TEST_UI_SCHEMA || "{}");
+const APP_VERSION = SCHEMA.version || "0.0.0";
+const RK_SETTING_DEFAULTS = SCHEMA.settingDefaults || {};
+const RK_SETTING_LIMITS = SCHEMA.settingLimits || {};
+const RK_EDITOR_LIMITS = SCHEMA.editorLimits || {};
+
+function expandGlyphs(markup) {
+  return markup.replace(/\{\{glyph(-quoted)?:((?:[a-z0-9-]+\/)?[a-z0-9-]+)\}\}/g, (_, quoted, name) => {
+    const file = name.includes("/")
+      ? path.join(iconsDir, ...name.split("/")) + ".svg"
+      : path.join(iconsDir, "glyph", name + ".svg");
+    if (!fs.existsSync(file)) throw new Error("Missing SVG glyph: " + name);
+    const svg = fs.readFileSync(file, "utf8");
+    const s = svg.indexOf(">");
+    const e = svg.lastIndexOf("</svg>");
+    if (s < 0 || e <= s) throw new Error("Invalid SVG glyph: " + name);
+    const inner = svg.slice(s + 1, e);
+    return quoted ? inner.replace(/"/g, '\\"') : inner;
+  });
+}
+
+function injectDataLimits(html) {
+  return html.replace(/data-limit="([A-Za-z0-9_]+)"/g, (full, key) => {
+    const range = RK_SETTING_LIMITS[key];
+    if (!range || range.min === undefined || range.max === undefined) {
+      throw new Error("Unknown data-limit key: " + key);
+    }
+    return `${full} min="${range.min}" max="${range.max}"`;
+  });
+}
 
 function expandHtmlIncludes(html) {
   let out = html;
@@ -188,14 +139,21 @@ function expandJsIncludes(code) {
 
 const I18N_PARTIAL = fs.readFileSync(path.join(uiPartialsDir, "_i18n.html"), "utf8");
 
-function renderPage(filePath) {
+function renderPage(filePath, fragment = false) {
   let html = fs.readFileSync(filePath, "utf8");
   html = expandHtmlIncludes(html);
+  html = expandGlyphs(html);
+  html = injectDataLimits(html);
   html = html.replace(/__RK_CLIP_APP_VERSION__/g, "test");
   html = html.replace(/\{\{BRAND_ICON\}\}/g, "/obs-icon.svg");
   html = html.replace(/\{\{HERO_ART\}\}/g, "");
   html = html.replace(/\{\{SETUP_STATE\}\}/g, JSON.stringify({ installed: false, cable: false, screenshare: false }));
   html = html.replace(/\{\{UNINSTALL_STATE\}\}/g, JSON.stringify({ mode: "uninstall" }));
+  const editorHead = "<script>window.RK_EDITOR_LIMITS = " + JSON.stringify(RK_EDITOR_LIMITS) + ";</script>";
+  if (fragment) {
+    if (html.includes("<head>")) html = html.replace("<head>", "<head>\n" + editorHead);
+    return html;
+  }
   const bootstrap = [
     "<script>",
     "window.RK_ICONS = " + JSON.stringify(RK_ICONS) + ";",
@@ -203,6 +161,7 @@ function renderPage(filePath) {
     "window.RK_LANGUAGES = " + JSON.stringify(RK_LANGUAGES) + ";",
     "window.RK_SETTING_DEFAULTS = " + JSON.stringify(RK_SETTING_DEFAULTS) + ";",
     "window.RK_SETTING_LIMITS = " + JSON.stringify(RK_SETTING_LIMITS) + ";",
+    "window.RK_EDITOR_LIMITS = " + JSON.stringify(RK_EDITOR_LIMITS) + ";",
     "window.RK_MESSAGES = " + JSON.stringify(EN_MESSAGES) + ";",
     "window.RK_LANG = 'en-US';",
     "</script>",
@@ -256,13 +215,35 @@ function createServer() {
     }
     if (pathname === "/helper-endpoint.js") {
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
-      res.end("window.RK_HELPER = location.origin;");
+      res.end("window.RK_HELPER_ORIGIN = location.origin;");
       return;
     }
     if (pathname === "/clip-app.js") {
       const raw = fs.readFileSync(path.join(uiPagesDir, "clip-app.js"), "utf8");
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
-      res.end(expandJsIncludes(raw));
+      res.end(expandGlyphs(expandJsIncludes(raw)));
+      return;
+    }
+    const viewAliases = {
+      "/editor-view": ["editor.html", true],
+      "/shell-view": ["shell.html", false],
+      "/popup-view": ["popup.html", false],
+      "/clips-view": ["clips.html", false],
+      "/settings-view": ["settings.html", false],
+      "/setup-view": ["setup.html", false],
+      "/home-view": ["home.html", false],
+      "/storage-view": ["storage.html", false],
+      "/notifications-view": ["notifications.html", false],
+      "/hotkey-menu": ["hotkey-menu.html", false],
+      "/account-menu": ["account-menu.html", false],
+      "/quick-actions-view": ["quick-actions.html", false],
+      "/notification-reader-view": ["notification-reader.html", false],
+      "/done-popup-view": ["done-popup.html", false],
+    };
+    if (Object.hasOwn(viewAliases, pathname)) {
+      const [file, frag] = viewAliases[pathname];
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(renderPage(path.join(uiPagesDir, file), frag));
       return;
     }
     if (pathname.startsWith("/locale/messages/")) {
@@ -319,21 +300,37 @@ function createServer() {
             captureDisplays: [{ value: "primary", label: "Primary Display" }],
             recordingBuffers: [{ value: "disk", label: "Disk" }, { value: "memory", label: "Memory" }],
             overlays: [
-              { value: "none", label: "None" },
+              { value: "off", label: "Off" },
               { value: "input_overlay", label: "Input Overlay" },
               { value: "bongo_cat", label: "Bongo Cat" },
             ],
             bongoModes: [{ value: "standard", label: "Standard" }],
-            codecs: [{ value: "auto", label: "Auto" }],
-            encoders: [{ value: "auto", label: "Auto" }],
+            codecs: [{ value: "h264", label: "H.264" }],
+            encoders: [{ value: "obs_x264", label: "x264" }],
           },
           obsConnected: true,
-          version: "1.5.1",
+          version: APP_VERSION,
         });
       case "/controls-state":
         return sendJson({ ok: true, obsConnected: true, sharePreviewEnabled: false, sharePreviewAvailable: true, replayBufferActive: true, recordActive: false });
       case "/clips":
-        return sendJson({ ok: true, clips: [], version: "v1", total: 0, games: [] });
+        return sendJson({
+          ok: true,
+          clips: [
+            {
+              name: "smoke-clip.mp4",
+              size: 1024,
+              mtime: 1700000000000,
+              duration: 5.0,
+              codec: "h264",
+              game: "",
+              favorite: false,
+            },
+          ],
+          version: "v1",
+          total: 1,
+          games: [],
+        });
       case "/home/summary":
         return sendJson({ ok: true, totalClips: 0, totalBytes: 0, recentCount: 0, obsConnected: true });
       case "/storage/summary":
@@ -361,7 +358,9 @@ function createServer() {
       case "/setup/status":
         return sendJson({ ok: true, valid: true, state: "ok" });
       case "/update/check":
-        return sendJson({ ok: true, updateAvailable: false, currentVersion: "1.5.1", latestVersion: "1.5.1" });
+        return sendJson({ ok: true, updateAvailable: false, currentVersion: APP_VERSION, latestVersion: APP_VERSION });
+      case "/editor-presets":
+        return sendJson({ ok: true, subtitle: [], video: [] });
       case "/settings/search":
         return sendJson({ ok: true, q: "" });
       case "/page-error":
@@ -494,7 +493,10 @@ async function main() {
       "/storage.html",
       "/clips.html",
       "/home.html",
+      "/controls.html",
       "/controls_app.html",
+      "/shell.html",
+      "/popup.html",
       "/notifications.html",
       "/hotkey-menu.html",
       "/account-menu.html",
@@ -506,6 +508,40 @@ async function main() {
       const errs = await loadPage(p, 1280, 800);
       if (errs.length) {
         failures.push(`${p}: uncaught JS exception(s):\n  ${errs.join("\n  ")}`);
+      }
+    }
+
+    // 1b. Editor fragment boot smoke test inside clips.html
+    {
+      const errs = await loadPage("/clips.html", 1280, 800);
+      if (errs.length) {
+        failures.push(`/clips.html (editor boot): ${errs.join("; ")}`);
+      } else {
+        const edRes = await cdp.evalJs(`(async () => {
+          if (typeof window.__rkEditor !== "function") return { ok: false, reason: "__rkEditor missing" };
+          window.__rkEditor("smoke-clip.mp4");
+          const deadline = Date.now() + 4000;
+          while (!window.__replaykitEditorReady && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          const ok = !!window.__replaykitEditorReady && !!window.__rkEditorApi && !!window.RKEditorFx && !!window.RKEditorLanes && !!window.RKEditorTools && !!window.RK_EDITOR_LIMITS;
+          try { window.__rkEditor(""); } catch (_) {}
+          return {
+            ok,
+            ready: !!window.__replaykitEditorReady,
+            hasApi: !!window.__rkEditorApi,
+            hasFx: !!window.RKEditorFx,
+            hasLanes: !!window.RKEditorLanes,
+            hasTools: !!window.RKEditorTools,
+            hasLimits: !!window.RK_EDITOR_LIMITS,
+          };
+        })()`);
+        if (!edRes || !edRes.ok) {
+          failures.push(`/editor-view boot failed: ${JSON.stringify(edRes)}`);
+        }
+        if (pageExceptions.length) {
+          failures.push(`/editor-view uncaught JS exception(s):\n  ${pageExceptions.join("\n  ")}`);
+        }
       }
     }
 
@@ -606,10 +642,24 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
         "Chrome or Microsoft Edge is required for `cargo xtask test-ui`.".to_string()
     })?;
 
+    let version = fs::read_to_string(layout.kit_root.join("version.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("version").and_then(serde_json::Value::as_str).map(String::from))
+        .unwrap_or_else(|| "0.0.0".to_string());
+    let schema_payload = serde_json::json!({
+        "version": version,
+        "settingDefaults": schema_data::setting_defaults_json("native"),
+        "settingLimits": schema_data::setting_limits_json(),
+        "editorLimits": schema_data::editor_limits_json(),
+    })
+    .to_string();
+
     let status = Command::new(&node)
         .args(["-e", RUNNER_JS])
         .arg(&layout.kit_root)
         .arg(&browser)
+        .env("RK_TEST_UI_SCHEMA", schema_payload)
         .status()
         .map_err(|e| format!("Could not launch node for test-ui: {e}"))?;
 

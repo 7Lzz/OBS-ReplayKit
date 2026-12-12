@@ -153,6 +153,11 @@ pub fn remove_replaykit_plugins(log: &mut dyn FnMut(&str)) -> bool {
         if !is_dir && !is_file {
             continue;
         }
+        if win32::is_reparse_point(&target) {
+            ok = false;
+            log(&format!("warn: refused to remove link {}", target.display()));
+            continue;
+        }
         let res = if is_dir {
             fs::remove_dir_all(&target)
         } else {
@@ -265,8 +270,8 @@ pub fn empty_deleted_history(log: &mut dyn FnMut(&str)) -> bool {
                     &[],
                 )));
             }
-            let mut cur: Option<&Path> = Some(&stored);
-            while let Some(c) = cur {
+            // check only the item and its _deleted_history folder so a junctioned Videos/Users ancestor does not block uninstall cleanup
+            for c in [stored.as_path(), folder.as_path()] {
                 if c.exists() && win32::is_reparse_point(c) {
                     let pstr = c.display().to_string();
                     return Err(setup_locale::error(
@@ -274,7 +279,6 @@ pub fn empty_deleted_history(log: &mut dyn FnMut(&str)) -> bool {
                         &[("path", pstr.as_str())],
                     ));
                 }
-                cur = c.parent();
             }
             match fs::remove_file(&stored) {
                 Ok(()) => {
@@ -308,10 +312,39 @@ pub fn empty_deleted_history(log: &mut dyn FnMut(&str)) -> bool {
     ok
 }
 
+fn copy_tree_safe(src: &Path, dst: &Path, kept: &mut i32) -> std::io::Result<()> {
+    if !src.is_dir() || win32::is_reparse_point(src) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        if win32::is_reparse_point(&from) {
+            continue;
+        }
+        let Some(name) = from.file_name() else { continue };
+        let to = dst.join(name);
+        if from.is_dir() {
+            copy_tree_safe(&from, &to, kept)?;
+        } else if from.is_file() {
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&from, &to)?;
+            *kept += 1;
+        }
+    }
+    Ok(())
+}
+
 pub fn wipe_obs_config(log: &mut dyn FnMut(&str)) -> bool {
     let dir = config::replaykit_config();
     if !dir.is_dir() {
         return true;
+    }
+    if win32::is_reparse_point(dir) {
+        log(&format!("warn: refused to wipe link {}", dir.display()));
+        return false;
     }
     match fs::remove_dir_all(dir) {
         Ok(()) => true,
@@ -337,29 +370,75 @@ pub fn save_user_settings(log: &mut dyn FnMut(&str)) -> bool {
     }
 
     let state_cache = &config::get().replaykit_user_state_cache;
+    let rk_root = config::replaykit_config();
     let copy_res = (|| -> std::io::Result<i32> {
-        fs::create_dir_all(state_cache)?;
+        if state_cache.is_dir() && !win32::is_reparse_point(state_cache) {
+            let _ = fs::remove_dir_all(state_cache);
+        }
+        let user_data_cache = state_cache.join(STATE_LAYOUT_FOLDER);
+        fs::create_dir_all(&user_data_cache)?;
         let mut kept = 0i32;
-        for &file in REPLAYKIT_RUNTIME_STATE_FILES {
-            let source = state_layout::resolve(config::replaykit_config(), file);
-            if !source.is_file() {
+        let mut copied_lower: HashSet<String> = HashSet::new();
+
+        // preserve all user-owned files in user-data/ (settings, drafts, presets, game mappings, profile picture, window state, share cover, clip databases), skipping only regenerated runtime caches
+        let live_user_data = rk_root.join(STATE_LAYOUT_FOLDER);
+        if live_user_data.is_dir() && !win32::is_reparse_point(&live_user_data) {
+            for entry in fs::read_dir(&live_user_data)? {
+                let entry = entry?;
+                let source = entry.path();
+                if !source.is_file() || win32::is_reparse_point(&source) {
+                    continue;
+                }
+                let Some(file) = source.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if state_layout::is_regenerated(file) {
+                    continue;
+                }
+                fs::copy(&source, user_data_cache.join(file))?;
+                copied_lower.insert(file.to_ascii_lowercase());
+                kept += 1;
+            }
+        }
+
+        // also catch any un-migrated user state files still sitting in legacy STATE_OLD_PLACES
+        for &(file, _) in STATE_OLD_PLACES {
+            if state_layout::is_regenerated(file)
+                || copied_lower.contains(&file.to_ascii_lowercase())
+            {
                 continue;
             }
-            let target = state_cache.join(file);
-            fs::copy(&source, &target)?;
+            let source = state_layout::resolve(rk_root, file);
+            if !source.is_file() || win32::is_reparse_point(&source) {
+                continue;
+            }
+            fs::copy(&source, user_data_cache.join(file))?;
+            copied_lower.insert(file.to_ascii_lowercase());
             kept += 1;
         }
+
+        // preserve custom user icons and custom user themes
+        copy_tree_safe(
+            &rk_root.join("icons").join("user"),
+            &state_cache.join("icons").join("user"),
+            &mut kept,
+        )?;
+        copy_tree_safe(
+            &rk_root.join("themes-user"),
+            &state_cache.join("themes-user"),
+            &mut kept,
+        )?;
         Ok(kept)
     })();
     match copy_res {
         Ok(kept) if kept > 0 => log(&format!(
-            "ReplayKit clip state kept -> {}",
+            "ReplayKit user state kept ({kept} file(s)) -> {}",
             state_cache.display()
         )),
         Ok(_) => {}
         Err(e) => {
             ok = false;
-            log(&format!("warn: could not keep ReplayKit clip state: {e}"));
+            log(&format!("warn: could not keep ReplayKit user state: {e}"));
         }
     }
     ok
@@ -386,7 +465,7 @@ pub fn remove_user_settings(log: &mut dyn FnMut(&str)) -> bool {
         }
     }
     let state_cache = &config::get().replaykit_user_state_cache;
-    if state_cache.is_dir()
+    if state_cache.is_dir() && !win32::is_reparse_point(state_cache)
         && let Err(e) = fs::remove_dir_all(state_cache)
     {
         ok = false;
@@ -436,7 +515,7 @@ pub fn clear_setup_cache(keep_user_settings: bool, log: &mut dyn FnMut(&str)) ->
 
     // the streamable sign-in webview2 profile -- nothing reads it after an uninstall and no other step touches it
     let streamable = cache_dir.join(REPLAYKIT_FOLDER_STREAMABLE_PROFILE_FOLDER);
-    if streamable.is_dir() {
+    if streamable.is_dir() && !win32::is_reparse_point(&streamable) {
         match fs::remove_dir_all(&streamable) {
             Ok(()) => log(&format!("removed {}", streamable.display())),
             Err(e) => {
@@ -448,7 +527,7 @@ pub fn clear_setup_cache(keep_user_settings: bool, log: &mut dyn FnMut(&str)) ->
 
     // the speech engine and model of auto subtitles, fetched by the helper the first time they were used
     let speech = cache_dir.join(REPLAYKIT_FOLDER_SPEECH_FOLDER);
-    if speech.is_dir() {
+    if speech.is_dir() && !win32::is_reparse_point(&speech) {
         match fs::remove_dir_all(&speech) {
             Ok(()) => log(&format!("removed {}", speech.display())),
             Err(e) => {
@@ -845,7 +924,7 @@ fn scrub_scene_collections(log: &mut dyn FnMut(&str)) -> bool {
 
         match serde_json::to_string_pretty(&root_val)
             .map_err(|e| std::io::Error::other(e.to_string()))
-            .and_then(|s| fs::write(&path, s.as_bytes()))
+            .and_then(|s| replaykit_shared::win32_common::write_file_atomic(&path, s.as_bytes()))
         {
             Ok(()) => {
                 let mut distinct_sources = Vec::new();
@@ -926,7 +1005,7 @@ fn scrub_obs_inis(log: &mut dyn FnMut(&str)) -> bool {
         if text == original {
             continue;
         }
-        match fs::write(&path, text.as_bytes()) {
+        match replaykit_shared::win32_common::write_file_atomic(&path, text.as_bytes()) {
             Ok(()) => log(&format!(
                 "scrubbed {name} (Controls dock, ReplayKit theme; OBS dock layout resets to default)"
             )),
@@ -1148,11 +1227,14 @@ fn remove_obs_start_menu_shortcuts(log: &mut dyn FnMut(&str)) {
     let roots = [shortcuts::all_users_programs(), shortcuts::user_programs()];
     for root in roots {
         let folder = root.join("OBS Studio");
-        if folder.is_dir() && fs::remove_dir_all(&folder).is_ok() {
+        if folder.is_dir()
+            && !win32::is_reparse_point(&folder)
+            && fs::remove_dir_all(&folder).is_ok()
+        {
             log(&format!("removed Start Menu folder {}", folder.display()));
         }
         let lnk = root.join("OBS Studio.lnk");
-        if lnk.is_file() && fs::remove_file(&lnk).is_ok() {
+        if lnk.is_file() && !win32::is_reparse_point(&lnk) && fs::remove_file(&lnk).is_ok() {
             log(&format!("removed {}", lnk.display()));
         }
     }

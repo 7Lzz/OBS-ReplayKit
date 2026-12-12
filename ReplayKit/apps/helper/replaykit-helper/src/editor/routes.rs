@@ -335,8 +335,8 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             return Some(false);
         }
         let mut room = parse_non_neg_i32(&r.q("max", "")).unwrap_or(0) as usize;
-        if !(1..=8).contains(&room) {
-            room = 8;
+        if !(1..=crate::editor::limits::AUDIO_ROWS_MAX).contains(&room) {
+            room = crate::editor::limits::AUDIO_ROWS_MAX;
         }
         let picked = file_pickers::pick_audio_files();
         if picked.is_empty() {
@@ -487,14 +487,11 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             response::send_plain(r.stream, 404, "Media not found");
             return Some(false);
         };
-        let headers = vec![
-            ("Content-Type".into(), media_imports::content_type(&media).into()),
-            (
-                "Cache-Control".into(),
-                "private, max-age=31536000, immutable".into(),
-            ),
-        ];
-        if response::send_file(r.stream, 200, "OK", &headers, &media).is_err() {
+        let headers = response::no_store_headers(&[
+            ("Content-Type", media_imports::content_type(&media)),
+            ("Cache-Control", "private, max-age=31536000, immutable"),
+        ]);
+        if response::send_file(r.stream, 200, "OK", &headers, &media).is_not_sent() {
             response::send_plain(r.stream, 404, "Media not found");
         }
         return Some(false);
@@ -527,7 +524,7 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             ("Content-Type".into(), "image/jpeg".into()),
             ("Connection".into(), "close".into()),
         ];
-        if response::send_file(r.stream, 200, "OK", &headers, &strip).is_err() {
+        if response::send_file(r.stream, 200, "OK", &headers, &strip).is_not_sent() {
             response::send_plain(r.stream, 404, "Film strip not found");
         }
         return Some(false);

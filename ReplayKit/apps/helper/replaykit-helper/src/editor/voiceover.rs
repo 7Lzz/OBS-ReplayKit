@@ -148,22 +148,25 @@ pub fn level() -> Value {
 
 // keep turns the take into an audio import; takes shorter than a third of a second are discarded
 pub fn stop(keep: bool) -> Value {
-    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(session) = st.session.take() else {
-        return fail(locales::message("editor.nothingIsBeingRecorded", &[]));
+    let (wav, staging, label, seconds) = {
+        let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(session) = st.session.take() else {
+            return fail(locales::message("editor.nothingIsBeingRecorded", &[]));
+        };
+        session.stop();
+        let seconds = session.recorded_seconds();
+        let has_wav = st.wav.as_ref().is_some_and(|p| p.is_file());
+        if !keep || seconds < 0.3 || !has_wav {
+            discard_locked(&mut st);
+            return json!({ "ok": true, "kept": false });
+        }
+        let wav = st.wav.take().unwrap();
+        let staging = st.staging.take().unwrap();
+        st.takes += 1;
+        let take_num = st.takes;
+        let label = locales::message("editor.voiceoverTake", &[("number", take_num.to_string())]);
+        (wav, staging, label, seconds)
     };
-    session.stop();
-    let seconds = session.recorded_seconds();
-    let has_wav = st.wav.as_ref().is_some_and(|p| p.is_file());
-    if !keep || seconds < 0.3 || !has_wav {
-        discard_locked(&mut st);
-        return json!({ "ok": true, "kept": false });
-    }
-    let wav = st.wav.take().unwrap();
-    let staging = st.staging.take().unwrap();
-    st.takes += 1;
-    let take_num = st.takes;
-    let label = locales::message("editor.voiceoverTake", &[("number", take_num.to_string())]);
     let import = audio_imports::begin_from_recording(wav, staging, label);
     json!({
         "ok": true,

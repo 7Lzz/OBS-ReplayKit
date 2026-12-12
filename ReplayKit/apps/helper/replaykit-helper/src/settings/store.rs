@@ -78,7 +78,6 @@ pub fn update<F: FnOnce(&mut Value)>(change: F) -> Result<(), String> {
         let mut settings = schema::read_settings_checked()?;
         change(&mut settings);
         let normalized = schema::normalize_checked(&settings)?;
-        schema::write_settings(&normalized);
-        Ok(())
+        schema::write_settings(&normalized)
     })
 }

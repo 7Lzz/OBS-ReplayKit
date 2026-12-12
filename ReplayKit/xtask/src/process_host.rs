@@ -319,6 +319,8 @@ pub fn build(
 
     let mut host_inputs: Vec<PathBuf> = vec![
         host_dir.join("Cargo.toml"),
+        layout.kit_root.join("Cargo.toml"),
+        layout.kit_root.join("Cargo.lock"),
         host_dir.join("build.rs"),
         host_dir.join("src/main.rs"),
         host_dir.join("host.cmake"),
@@ -472,6 +474,16 @@ pub fn build(
         } else {
             "OFF"
         };
+        let vs_gen = crate::vs::detect_cmake_vs_generator()?;
+        let cache_file = build_dir.join("CMakeCache.txt");
+        if let Ok(cache) = fs::read_to_string(&cache_file) {
+            let gen_ok = cache.lines().any(|l| l.trim() == format!("CMAKE_GENERATOR:INTERNAL={vs_gen}"));
+            let plat_ok = cache.lines().any(|l| l.trim() == "CMAKE_GENERATOR_PLATFORM:INTERNAL=x64");
+            if !gen_ok || !plat_ok {
+                let _ = fs::remove_file(&cache_file);
+                let _ = fs::remove_dir_all(build_dir.join("CMakeFiles"));
+            }
+        }
         run_streaming(
             Command::new("cmake").args([
                 "-S",
@@ -479,9 +491,9 @@ pub fn build(
                 "-B",
                 &build_dir.to_string_lossy(),
                 "-G",
-                "Visual Studio 18 2026",
+                vs_gen,
                 "-A",
-                "x64,version=10.0.26100.0",
+                "x64",
                 "-DENABLE_BROWSER=ON",
                 "-DENABLE_WEBSOCKET=OFF",
                 "-DENABLE_SCRIPTING=ON",

@@ -431,11 +431,13 @@
     clearTimeout(themePreviewTimer);
     themePreviewTimer = setTimeout(async () => {
       const id = settingOr("theme");
-      let url = HELPER + "/appearance/theme.css?t=" + Date.now();
-      // mid-edit the presets saved css is stale -- preview whatever the editor currently holds
-      if (id === "custom" || editingThemeId) url += "&custom=" + encodeURIComponent(JSON.stringify(themeCustomState()));
-      else url += "&theme=" + encodeURIComponent(id);
-      if (host.previewChrome) url += "&preview=1";
+      const query = (id === "custom" || editingThemeId)
+        ? "custom=" + encodeURIComponent(JSON.stringify(themeCustomState()))
+        : "theme=" + encodeURIComponent(id);
+      const url = HELPER + "/appearance/theme.css?" + query + "&t=" + Date.now();
+      if (host.previewChrome) {
+        fetch(HELPER + "/appearance/theme-preview?" + query, { method: "POST", cache: "no-store" }).catch(() => {});
+      }
       try {
         const r = await fetch(url, { cache: "no-store" });
         const css = r.ok ? await r.text() : "";

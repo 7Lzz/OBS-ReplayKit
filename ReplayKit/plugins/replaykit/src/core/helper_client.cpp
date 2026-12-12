@@ -213,7 +213,7 @@ std::string HttpRequest(const char *method, const char *path, const char *jsonBo
 		if (connected && ioctlsocket(sock, FIONBIO, &nonblocking) == 0) {
 			std::string body = jsonBody ? jsonBody : "";
 			// the helper only accepts same-origin requests on trusted routes -- pretend to be the dock.
-			std::string req = std::string(method) + " " + path + " HTTP/1.1\r\n" + "Host: " + kHelperHost + "\r\n" + "Origin: " + Origin(port) + "\r\n";
+			std::string req = std::string(method) + " " + path + " HTTP/1.1\r\n" + "Host: " + kHelperHost + ":" + std::to_string(port) + "\r\n" + "Origin: " + Origin(port) + "\r\n";
 			if (!body.empty()) {
 				req += "Content-Type: application/json\r\n";
 				req += "Content-Length: " + std::to_string(body.size()) + "\r\n";

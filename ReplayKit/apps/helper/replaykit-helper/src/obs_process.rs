@@ -219,17 +219,32 @@ pub fn run_restart(pid_text: &str, window_text: &str, started_text: &str, ticket
         && matches_target(pid, window, started_ft)
     {
         if !close_and_wait(pid, window) {
-            log::write(&format!(
-                "OBS did not close normally. Forcing exit for the requested restart (PID {pid})."
-            ));
-            if !win32::force_terminate_and_wait(pid, OBS_EXIT_FORCE_WAIT_MS as u32) {
-                log_restart_stopped("OBS did not exit after forced termination.");
-                3
-            } else if relaunch(&path, filetime_to_system_time(started_ft)) {
-                0
+            // re-verify the process identity before forcing termination to prevent PID-reuse kills
+            if !matches_target(pid, window, started_ft) {
+                if win32::wait_for_process_exit(pid, 0) {
+                    if relaunch(&path, filetime_to_system_time(started_ft)) {
+                        0
+                    } else {
+                        log_restart_stopped(&format!("OBS could not be started from '{}'.", path.display()));
+                        2
+                    }
+                } else {
+                    log_restart_stopped("OBS PID no longer matched the original process.");
+                    3
+                }
             } else {
-                log_restart_stopped(&format!("OBS could not be started from '{}'.", path.display()));
-                2
+                log::write(&format!(
+                    "OBS did not close normally. Forcing exit for the requested restart (PID {pid})."
+                ));
+                if !win32::force_terminate_and_wait(pid, OBS_EXIT_FORCE_WAIT_MS as u32) {
+                    log_restart_stopped("OBS did not exit after forced termination.");
+                    3
+                } else if relaunch(&path, filetime_to_system_time(started_ft)) {
+                    0
+                } else {
+                    log_restart_stopped(&format!("OBS could not be started from '{}'.", path.display()));
+                    2
+                }
             }
         } else if relaunch(&path, filetime_to_system_time(started_ft)) {
             0

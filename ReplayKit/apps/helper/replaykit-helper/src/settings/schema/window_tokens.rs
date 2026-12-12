@@ -47,28 +47,8 @@ pub fn test_blocked_game_window_exe(exe_name: &str) -> bool {
     if exe.is_empty() {
         return true;
     }
-    const BLOCKED: &[&str] = &[
-        "applicationframehost.exe",
-        "discord.exe",
-        "discordcanary.exe",
-        "discorddevelopment.exe",
-        "discordptb.exe",
-        "discordsystemhelper.exe",
-        "explorer.exe",
-        "lockapp.exe",
-        "obs.exe",
-        "obs32.exe",
-        "obs64.exe",
-        "searchapp.exe",
-        "searchhost.exe",
-        "shellexperiencehost.exe",
-        "startmenuexperiencehost.exe",
-        "systemsettings.exe",
-        "textinputhost.exe",
-        "time.exe",
-        "video.ui.exe",
-    ];
-    BLOCKED.contains(&exe.as_str()) || exe == SHARE_WINDOW_EXE_NAME.to_ascii_lowercase()
+    BLOCKED_GAME_WINDOW_EXES.contains(&exe.as_str())
+        || exe == SHARE_WINDOW_EXE_NAME.to_ascii_lowercase()
 }
 
 pub(super) fn exe_filename_re() -> &'static Regex {
@@ -81,7 +61,7 @@ pub fn convert_from_obs_window_token(token: &str) -> Result<Option<Value>, Strin
     if raw.is_empty() {
         return Ok(None);
     }
-    if raw.len() > 512 || has_control_char(raw) {
+    if raw.len() > LIMIT_SCREENSHARE_GAME_WINDOW_MAX_LENGTH as usize || has_control_char(raw) {
         return Err(locales::message("settings.invalidGameWindowToken", &[]));
     }
     let parts: Vec<&str> = raw.splitn(3, ':').collect();

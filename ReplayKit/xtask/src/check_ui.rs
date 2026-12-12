@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use regex::Regex;
+use replaykit_shared::schema_data;
 
 use crate::layout::{BuildLayout, collect_files_recursive, has_ext};
+
+const MAX_INCLUDE_DEPTH: usize = 4;
 
 fn extract_inline_scripts(html: &str) -> Result<Vec<(usize, String)>, String> {
     let mut out = Vec::new();
@@ -61,9 +64,16 @@ fn verify_includes(
     partials_dir: &Path,
     include_re: &Regex,
     visiting: &mut HashSet<String>,
+    depth: usize,
 ) -> Result<(), String> {
     for cap in include_re.captures_iter(html) {
         let name = cap.get(1).unwrap().as_str();
+        if depth >= MAX_INCLUDE_DEPTH {
+            return Err(format!(
+                "{}: <!--#include {name}--> exceeds max nesting depth of {MAX_INCLUDE_DEPTH}",
+                file.display()
+            ));
+        }
         let target = partials_dir.join(format!("_{name}.html"));
         if !target.is_file() {
             return Err(format!(
@@ -80,8 +90,58 @@ fn verify_includes(
         }
         let body = fs::read_to_string(&target)
             .map_err(|e| format!("Could not read {}: {e}", target.display()))?;
-        verify_includes(&target, &body, partials_dir, include_re, visiting)?;
+        verify_includes(&target, &body, partials_dir, include_re, visiting, depth + 1)?;
         visiting.remove(name);
+    }
+    Ok(())
+}
+
+fn verify_glyphs_and_limits(
+    file: &Path,
+    text: &str,
+    icons_dir: &Path,
+    limits: &serde_json::Value,
+    glyph_re: &Regex,
+    limit_re: &Regex,
+) -> Result<(), String> {
+    for cap in glyph_re.captures_iter(text) {
+        let name = cap.get(2).unwrap().as_str();
+        let path = if name.contains('/') {
+            icons_dir.join(format!("{}.svg", name.replace('/', "\\")))
+        } else {
+            icons_dir.join("glyph").join(format!("{name}.svg"))
+        };
+        let svg = fs::read_to_string(&path).map_err(|_| {
+            format!(
+                "{}: unresolved glyph {{{{glyph:{name}}}}} (missing {})",
+                file.display(),
+                path.display()
+            )
+        })?;
+        let valid = svg
+            .find('>')
+            .zip(svg.rfind("</svg>"))
+            .is_some_and(|(s, e)| s < e);
+        if !valid {
+            return Err(format!(
+                "{}: invalid SVG glyph {name} ({})",
+                file.display(),
+                path.display()
+            ));
+        }
+    }
+    for cap in limit_re.captures_iter(text) {
+        let key = cap.get(1).unwrap().as_str();
+        let ok = limits
+            .get(key)
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|m| m.contains_key("min") && m.contains_key("max"));
+        if !ok {
+            return Err(format!(
+                "{}: unknown data-limit=\"{key}\" (not a min/max range in setting_limits_json)",
+                file.display()
+            ));
+        }
     }
     Ok(())
 }
@@ -155,7 +215,11 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
     let ui_root = layout.kit_root.join("ui");
     let partials_dir = ui_root.join("partials");
     let setup_dir = layout.kit_root.join("apps/setup");
+    let icons_dir = layout.kit_root.join("resources/icons");
     let include_re = Regex::new(r"<!--#include ([a-z][a-z0-9-]{0,40})-->").unwrap();
+    let glyph_re = Regex::new(r"\{\{glyph(-quoted)?:((?:[a-z0-9-]+/)?[a-z0-9-]+)\}\}").unwrap();
+    let limit_re = Regex::new(r#"data-limit="([A-Za-z0-9_]+)""#).unwrap();
+    let limits = schema_data::setting_limits_json();
 
     let mut html_files: Vec<PathBuf> = collect_files_recursive(&ui_root)?
         .into_iter()
@@ -183,7 +247,8 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
             .map_err(|e| format!("Could not read {}: {e}", html_path.display()))?;
         include_count += include_re.find_iter(&text).count();
         let mut visiting = HashSet::new();
-        verify_includes(html_path, &text, &partials_dir, &include_re, &mut visiting)?;
+        verify_includes(html_path, &text, &partials_dir, &include_re, &mut visiting, 0)?;
+        verify_glyphs_and_limits(html_path, &text, &icons_dir, &limits, &glyph_re, &limit_re)?;
 
         let rel = html_path
             .strip_prefix(&layout.kit_root)
@@ -202,6 +267,7 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
     for js_path in &js_files {
         let code = fs::read_to_string(js_path)
             .map_err(|e| format!("Could not read {}: {e}", js_path.display()))?;
+        verify_glyphs_and_limits(js_path, &code, &icons_dir, &limits, &glyph_re, &limit_re)?;
         let rel = js_path
             .strip_prefix(&layout.kit_root)
             .unwrap_or(js_path)
@@ -250,21 +316,17 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
         return Err(lines.join("\n"));
     }
 
-    if let Some(node) = find_node() {
-        check_js_batch_with_node(&node, &scripts)?;
-        println!(
-            "Checked {} HTML files ({} includes) and {} JS scripts via Node.",
-            html_files.len(),
-            include_count,
-            scripts.len()
-        );
-    } else {
-        println!(
-            "Checked {} HTML files ({} includes); node.exe not found, skipped JS syntax parse.",
-            html_files.len(),
-            include_count
-        );
-    }
+    let node = find_node().ok_or_else(|| {
+        "node.exe is required for `cargo xtask check-ui` JS syntax verification (fail-closed)."
+            .to_string()
+    })?;
+    check_js_batch_with_node(&node, &scripts)?;
+    println!(
+        "Checked {} HTML files ({} includes) and {} JS scripts via Node.",
+        html_files.len(),
+        include_count,
+        scripts.len()
+    );
     Ok(())
 }
 

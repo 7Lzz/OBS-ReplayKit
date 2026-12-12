@@ -2979,9 +2979,33 @@
     "source": "885d8fed7778d64a",
     "text": "Fontes do editor inválidas."
   },
+  "editor.badLayerEmpty": {
+    "source": "f17e8e7dbbbfd1f3",
+    "text": "a lista de camadas está vazia"
+  },
   "editor.badLayerError": {
     "source": "8cf513ebb4050610",
     "text": "Camada inválida: {error}"
+  },
+  "editor.badLayerInvalidField": {
+    "source": "8e669d6f3dc82fc7",
+    "text": "um valor da camada é inválido"
+  },
+  "editor.badLayerNotReadable": {
+    "source": "14d2816ac967dbd7",
+    "text": "não foi possível ler a camada"
+  },
+  "editor.badLayerTooMany": {
+    "source": "1aec89b59b73d045",
+    "text": "camadas demais"
+  },
+  "editor.badLayerTooShort": {
+    "source": "13817d7e7bb89c12",
+    "text": "a camada é curta demais"
+  },
+  "editor.badLayerUnknownKind": {
+    "source": "3da2632f421b1991",
+    "text": "tipo de camada desconhecido"
   },
   "editor.badPresets": {
     "source": "87633b8caf4c4c33",
@@ -3018,6 +3042,10 @@
   "editor.badVideoLookError": {
     "source": "1ea995696f2aa08a",
     "text": "Aparência de vídeo inválida: {error}"
+  },
+  "editor.badVideoLookInvalid": {
+    "source": "35849ef6ff3fc0e7",
+    "text": "um ou mais valores são inválidos"
   },
   "editor.birthdayCake": {
     "source": "b226c5f682a5db53",
@@ -3122,6 +3150,10 @@
   "editor.clipLengthCouldNotBeRead": {
     "source": "6b588bcfb96e7552",
     "text": "Não foi possível ler a duração do clipe."
+  },
+  "editor.clipTooShortToRender": {
+    "source": "d31fdc9e31846c84",
+    "text": "Selecione pelo menos 0,5 segundo para renderizar."
   },
   "editor.closeThePanel": {
     "source": "1b70f85cf11ab8cc",
@@ -3895,6 +3927,10 @@
     "source": "05b7834b6881ac51",
     "text": "Olhos de coração"
   },
+  "editor.height": {
+    "source": "646ef0fbcbc58edf",
+    "text": "Altura"
+  },
   "editor.highVoltage": {
     "source": "a29ccf0b79369fb8",
     "text": "Alta tensão"
@@ -4423,6 +4459,10 @@
     "source": "1b0933758fa84fd3",
     "text": "Nenhum adesivo corresponde a isso."
   },
+  "editor.noWaveform": {
+    "source": "19077ddc4c3febb9",
+    "text": "Nenhuma forma de onda disponível."
+  },
   "editor.notAnMp4WithAReadable": {
     "source": "d14939c726656509",
     "text": "Não é um mp4 com uma caixa moov legível"
@@ -4678,6 +4718,10 @@
   "editor.resetThisAudioToDefault": {
     "source": "ff9c452a26030859",
     "text": "Redefinir este áudio para o padrão"
+  },
+  "editor.resetThisLayerToDefault": {
+    "source": "fb08f9142c1c4565",
+    "text": "Redefinir esta camada para o padrão"
   },
   "editor.resetToDefault": {
     "source": "1a96583e1f7078fc",
@@ -5167,6 +5211,10 @@
     "source": "9bd7c7d48e049bbe",
     "text": "O GIF demorou demais para ser exportado."
   },
+  "editor.theLayerWentBackToDefault": {
+    "source": "840614f91d8e074e",
+    "text": "A camada voltou ao padrão. Desfazer a restaura."
+  },
   "editor.theLookOfThisVideo": {
     "source": "5df78e83c57aedec",
     "text": "o visual deste vídeo"
@@ -5391,6 +5439,14 @@
     "source": "dca6c6c0185e2fea",
     "text": "Alternar tela cheia"
   },
+  "editor.tooManyAudioImports": {
+    "source": "0d5236a6bf7ddba3",
+    "text": "Um clipe pode ter no máximo {max} arquivos de áudio importados."
+  },
+  "editor.tooManyAudioSegments": {
+    "source": "13c21415502c6bf7",
+    "text": "Um clipe pode ter no máximo {max} trechos de áudio."
+  },
   "editor.tooManyEditorSources": {
     "source": "760a87be29fc35d8",
     "text": "Fontes demais no editor. Salve suas edições e abra o editor de novo."
@@ -5403,9 +5459,17 @@
     "source": "af4468f1a5194434",
     "text": "Há predefinições demais. Exclua algumas primeiro."
   },
+  "editor.tooManySubtitleRows": {
+    "source": "399dcf8c03315c34",
+    "text": "Um clipe pode ter no máximo {max} faixas de legenda."
+  },
   "editor.tooManySubtitles": {
     "source": "e4dec3dca173da94",
     "text": "Legendas demais"
+  },
+  "editor.tooManyVideoPieces": {
+    "source": "86f6123e0d2aa862",
+    "text": "O vídeo pode ter no máximo {max} trechos."
   },
   "editor.top": {
     "source": "27644f0497fd9849",
@@ -5535,6 +5599,10 @@
     "source": "fe644d585b2f7491",
     "text": "Predefinições de vídeo"
   },
+  "editor.videoSizeUnknown": {
+    "source": "e07a8c307399bf59",
+    "text": "Não foi possível ler as dimensões do vídeo."
+  },
   "editor.videoSpeed": {
     "source": "7fb0bbb0d57e488a",
     "text": "Velocidade do vídeo"
@@ -5559,6 +5627,10 @@
     "source": "3034a18f12081b87",
     "text": "Aguarde um momento ou ative Corte com precisão de quadro."
   },
+  "editor.waitUntilChangesFinish": {
+    "source": "2c1fd2e4360f8dac",
+    "text": "Aguarde a edição atual terminar."
+  },
   "editor.waitUntilTheAudioHasBeen": {
     "source": "2675419915fcf036",
     "text": "Aguarde até que o áudio seja adicionado"
@@ -5574,6 +5646,14 @@
   "editor.widescreen": {
     "source": "1f30d6d4e794705f",
     "text": "Tela larga"
+  },
+  "editor.width": {
+    "source": "3a0ccd6c46877a87",
+    "text": "Largura"
+  },
+  "editor.widthHeightAndRotation": {
+    "source": "85a275e9be759511",
+    "text": "{width}% × {height}% · {rotation}°"
   },
   "editor.windowsDefault": {
     "source": "ae0e6b2e37c1d3d5",
@@ -5694,6 +5774,14 @@
   "helper.expectedSrcAndState1Or": {
     "source": "8a065c6b75d7531e",
     "text": "Esperado src e state (1 ou 0)."
+  },
+  "helper.failedToOpenLogFolder": {
+    "source": "066e20fdb205f37e",
+    "text": "Não foi possível abrir a pasta de logs."
+  },
+  "helper.failedToOpenNotificationLink": {
+    "source": "87ec234e340b5ee1",
+    "text": "Não foi possível abrir o link."
   },
   "helper.helperAcceptLoopFailed": {
     "source": "c74363cfd3f86728",
@@ -6515,6 +6603,10 @@
     "source": "40cfcace937f87cc",
     "text": "Alterar foto de perfil"
   },
+  "settings.changingLanguageRequiresObsRestart": {
+    "source": "de490f05d9c44a2c",
+    "text": "Alterar o idioma exige reiniciar o OBS."
+  },
   "settings.checkForObsUpdates": {
     "source": "5907dde391682655",
     "text": "Verificar atualizações do OBS"
@@ -6810,10 +6902,6 @@
   "settings.couldNotPrepareGameCaptureError": {
     "source": "72dde85c544887f1",
     "text": "Não foi possível preparar a Captura de jogo: {error}"
-  },
-  "settings.couldNotPrepareTheSelectedObs": {
-    "source": "2bca2c73a5885c9b",
-    "text": "Não foi possível preparar o tema selecionado do OBS."
   },
   "settings.couldNotPrepareWindowCaptureError": {
     "source": "c93c972c1a4b6277",
@@ -8899,6 +8987,10 @@
     "source": "a7e3368539a46fa5",
     "text": "Não foi possível baixar de novo o arquivo de instalação do ReplayKit: {error}"
   },
+  "settings.setupFileDownloadHint": {
+    "source": "859929c3c6cfca7a",
+    "text": "Verifique se OBSReplayKit.exe está disponível ou confira sua conexão com a internet ({reason})."
+  },
   "settings.setupFileGithubUnreachable": {
     "source": "b451fc634d8f1585",
     "text": "Não foi possível baixar de novo o arquivo de instalação do ReplayKit: o GitHub não pôde ser acessado ({error}). Verifique a conexão e tente de novo, ou execute uma vez o OBSReplayKit.exe mais recente do GitHub."
@@ -9543,6 +9635,10 @@
     "source": "9fa56c2b44efa14a",
     "text": "Comportamento da janela"
   },
+  "settings.windowsErrorCode": {
+    "source": "cd6901a02d995cd3",
+    "text": "Erro do Windows {code}"
+  },
   "settings.windowsOs": {
     "source": "823d6f28ea1d81e1",
     "text": "Sistema Windows"
@@ -9755,10 +9851,6 @@
     "source": "a7d43b1dcafa8add",
     "text": "Não foi possível criar a janela de desinstalação."
   },
-  "setup.couldNotStartObsThemePreparation": {
-    "source": "352722e3d9911e66",
-    "text": "Não foi possível iniciar a preparação do tema do OBS."
-  },
   "setup.createsTheClipFolders": {
     "source": "4255177f94e7e30a",
     "text": "Cria as pastas de clipes."
@@ -9815,9 +9907,25 @@
     "source": "3a97cdc3147593cd",
     "text": "O download excede o limite de tamanho."
   },
+  "setup.downloadHttpStatusError": {
+    "source": "12b1d7a6eaacfa26",
+    "text": "Falha no download (HTTP {status})."
+  },
+  "setup.downloadRequestFailed": {
+    "source": "713aad6d4e955028",
+    "text": "A solicitação de download falhou."
+  },
   "setup.downloadSizeDoesNotMatchThe": {
     "source": "8897d80917db2e31",
     "text": "O tamanho do download não corresponde aos metadados da versão."
+  },
+  "setup.downloadTimedOut": {
+    "source": "fa5a5bf4c91b950d",
+    "text": "O tempo limite do download expirou."
+  },
+  "setup.downloadTooManyRedirects": {
+    "source": "9b94012e863b4024",
+    "text": "Redirecionamentos demais durante o download."
   },
   "setup.downloadUrlIsNotTrusted": {
     "source": "5635662d4a2c75c9",
@@ -10034,10 +10142,6 @@
   "setup.obsStudioWasUninstalledToo": {
     "source": "df15d941c6265ab8",
     "text": "O OBS Studio também foi desinstalado."
-  },
-  "setup.obsThemePreparationTimedOut": {
-    "source": "4ba35eba6805b4f7",
-    "text": "O tempo para preparar o tema do OBS esgotou."
   },
   "setup.obsVersionNeeded": {
     "source": "7c539494daa8d5db",
@@ -11514,6 +11618,14 @@
   "update.nameInstalled": {
     "source": "020edde2e971403f",
     "text": "{name} (instalada)"
+  },
+  "update.networkRequestFailed": {
+    "source": "a1f10cd25b9387a9",
+    "text": "A solicitação de rede falhou."
+  },
+  "update.networkResponseTooLarge": {
+    "source": "ddb2e261d93f6f8f",
+    "text": "A resposta do servidor foi grande demais."
   },
   "update.noGithubReleaseHasBeenPublished": {
     "source": "3be6f52c2b0d589c",

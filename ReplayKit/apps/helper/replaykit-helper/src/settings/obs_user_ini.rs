@@ -34,10 +34,7 @@ pub fn set(section: &str, key: &str, value: &str) -> io::Result<()> {
         obs_ini::set(&text, section, key, value)
     };
     if next != text {
-        if let Some(parent) = ini.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        fs::write(&ini, next.as_bytes())?;
+        replaykit_shared::win32_common::write_file_atomic(&ini, next.as_bytes())?;
     }
     Ok(())
 }

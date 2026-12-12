@@ -239,12 +239,13 @@
     vertical-align: top;
   }
   /* every piece wears its tag at its own start, the same spot on audio, video and layers, and the tag scrolls away with the piece instead of staying in view */
-  .tl-seg, .tl-vseg, .tl-cue.tl-layer { container: track-piece / inline-size; }
+  .tl-seg, .tl-vseg, .tl-cue { container: track-piece / inline-size; }
   .tl-seg > .tl-chip, .tl-vseg > .tl-chip, .tl-cue.tl-layer > .tl-chip { position: absolute; z-index: 1; left: 16px; top: 50%; transform: translateY(-50%); margin: 0; box-sizing: border-box; min-width: 0; max-width: max(0px, calc(100% - 24px)); }
   @container track-piece (max-width: 84px) {
     :is(.tl-seg, .tl-vseg, .tl-cue.tl-layer) > .tl-chip { left: 50%; width: 16px; max-width: calc(100% - 4px); padding: 2px; gap: 0; transform: translate(-50%, -50%); }
     .tl-chip-label { display: none; }
   }
+  @container track-piece (max-width: 26px) { .tl-cue.is-unsure::before { display: none; } }
   @container track-piece (max-width: 20px) { .tl-chip { display: none; } }
   @container track-piece (max-width: 44px) { .is-selected > .tl-chip { display: none; } }
   :is(.tl-vseg, .tl-layer).is-linked:not(.is-selected) > .tl-chip, .tl-seg.is-linked > .tl-chip { background: rgba(var(--link-rgb), .85); }
@@ -252,24 +253,26 @@
   .tl-subs[hidden] { display: none; }
   .tl-marquee { position: absolute; top: 2px; bottom: 2px; z-index: 6; border: 1px solid var(--selected2); border-radius: 4px; background: rgba(var(--accent-rgb), .18); pointer-events: none; }
   .tl-chip.tl-subchip { cursor: pointer; pointer-events: auto; }
-  .tl-subrow { position: relative; height: var(--tl-track-h); margin: 0 0 3px; border-radius: 6px; }
-  .tl-chip.tl-subchip { position: absolute; z-index: 5; left: 8px; top: 6px; margin: 0; max-width: calc(100% - 32px); }
+  .tl-subrow { position: relative; height: var(--tl-track-h); margin: 0 0 3px; border-radius: 5px; }
+  .tl-chip.tl-subchip { position: absolute; z-index: 5; left: 8px; top: 50%; transform: translateY(-50%); margin: 0; max-width: calc(100% - 32px); }
   .tl-cue {
-    position: absolute; top: 3px; bottom: 3px; z-index: 2; box-sizing: border-box; min-width: 4px; padding: 0 8px;
-    border-radius: 4px; border: 2px solid rgba(224, 165, 55, .7); background: rgba(224, 165, 55, .2);
-    color: #fff; font-size: 11px; line-height: calc(var(--tl-track-h) - 8px); cursor: grab; touch-action: none; overflow: hidden;
+    position: absolute; top: 0; bottom: 0; z-index: 2; box-sizing: border-box; min-width: 4px; padding: 0;
+    border-radius: 5px; border: 2px solid color-mix(in srgb, var(--warning) 70%, transparent); background: color-mix(in srgb, var(--warning) 20%, transparent);
+    color: var(--text); font-size: 11px; line-height: calc(var(--tl-track-h, 40px) - 4px); cursor: grab; touch-action: none; overflow: visible;
   }
-  .tl-cue:hover { border-color: rgba(224, 165, 55, 1); }
+  .tl-cue:hover { border-color: var(--warning); }
   .tl-cue.is-selected { z-index: 3; border-color: rgba(var(--text-rgb), .95); box-shadow: 0 1px 6px rgba(0, 0, 0, .38); }
-  /* a cue the speech engine was unsure of, until its text is edited or kept: orange, with a mark at its start */
-  .tl-cue.is-unsure { border-color: rgba(255, 159, 67, .9); background: rgba(255, 159, 67, .28); padding-left: 22px; }
-  .tl-cue.is-unsure:hover { border-color: rgb(255, 159, 67); }
-  .tl-cue.is-unsure::before { content: "!"; position: absolute; left: 4px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: rgb(255, 159, 67); color: #1a1a1a; font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; pointer-events: none; }
+  .tl-cue.is-dragging { cursor: grabbing; z-index: 4; }
+  /* a cue the speech engine was unsure of, until its text is edited or kept: warning tint, with a mark at its start */
+  .tl-cue.is-unsure { border-color: color-mix(in srgb, var(--warning) 90%, transparent); background: color-mix(in srgb, var(--warning) 28%, transparent); }
+  .tl-cue.is-unsure:hover { border-color: var(--warning); }
+  .tl-cue.is-unsure::before { content: "!"; position: absolute; left: 4px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--warning); color: var(--window-solid, var(--bg_window)); font-size: 10px; font-weight: 800; line-height: 14px; text-align: center; pointer-events: none; }
   .tl-cue.is-unsure.is-selected { border-color: rgba(var(--text-rgb), .95); }
-  /* a layer is a block like a subtitle, in a cool colour of its own, alone in its row */
+  .tl-cue.is-unsure.is-selected::before { left: 13px; }
+  /* a layer is a block like a subtitle, in a cool accent of its own, alone in its row */
   .tl-layers[hidden] { display: none; }
-  .tl-cue.tl-layer { border-color: rgba(120, 140, 255, .75); background: rgba(120, 140, 255, .22); }
-  .tl-cue.tl-layer:hover { border-color: rgba(120, 140, 255, 1); }
+  .tl-cue.tl-layer { border-color: color-mix(in srgb, var(--selected2) 75%, transparent); background: color-mix(in srgb, var(--selected2) 22%, transparent); }
+  .tl-cue.tl-layer:hover { border-color: var(--selected2); }
   .tl-cue.tl-layer.is-selected { border-color: rgba(var(--text-rgb), .95); }
   .tl-chip.tl-layerchip { max-width: 40%; }
   /* a layer carries its own tag, so the tag goes where the layer goes instead of standing at the start of its row */
@@ -284,10 +287,12 @@
   .tl-subrow.tl-layerrow.is-video { border-radius: 5px; }
   /* the matching linked track keeps its clip colour */
   :is(.tl-seg, .tl-vseg, .tl-layer).is-linked.is-grouped { border-color: rgb(var(--link-rgb)) !important; box-shadow: 0 0 0 1px rgba(var(--link-rgb), .55); }
-  .tl-cue.tl-layer.is-clip { top: 0; bottom: 0; padding: 0; border-radius: 5px; border-color: var(--tl-video-line, rgba(var(--text-rgb), .3)); background-color: transparent; overflow: visible; }
+  .tl-cue.tl-layer.is-clip { border-color: var(--tl-video-line, rgba(var(--text-rgb), .3)); background-color: transparent; }
   .tl-cue.tl-layer.is-clip:hover { border-color: rgba(var(--text-rgb), .55); }
   .tl-cue.tl-layer.is-clip.is-selected { border-color: rgba(var(--text-rgb), .95); }
   .tl-subrow.tl-layerrow.is-drop-target::before { outline: 2px dashed var(--selected2); outline-offset: -2px; }
+  .tl-subrow.tl-layerrow.is-reorder-above::before { box-shadow: inset 0 2px 0 0 var(--selected2); }
+  .tl-subrow.tl-layerrow.is-reorder-below::before { box-shadow: inset 0 -2px 0 0 var(--selected2); }
   .tl-box .btn.tl-wide { width: 100%; height: 32px; margin-top: 12px; --hover_grow: 1.01; --press_shrink: .99; }
   .tl-box .btn.tl-wide + .btn.tl-wide { margin-top: 8px; }
   /* the layers on the preview sit over the picture, under the subtitles, each placed by its centre */
@@ -303,20 +308,42 @@
   .lay-overlay.is-dragging .lay-item { cursor: grabbing; }
   /* the overlay is inside the editor, whose rules for its videos lay them over the whole preview, so a clip here is put back in its box with more weight */
   .lay-overlay .lay-media { position: relative; display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
-  .lay-item::after { content: ""; position: absolute; inset: -2px; border: 1px dashed transparent; border-radius: 2px; pointer-events: none; transition: border-color 120ms linear; }
-  .lay-item:hover::after, .lay-item.is-selected::after { border-color: rgba(255, 255, 255, .7); }
-  .lay-item .lay-grip, .lay-item .lay-rot { opacity: 0; }
-  .lay-item:hover .lay-grip, .lay-item.is-selected .lay-grip, .lay-item:hover .lay-rot, .lay-item.is-selected .lay-rot { opacity: 1; }
+  .lay-overlay .lay-item.is-sized .lay-media { height: 100%; object-fit: fill; }
+  .lay-item::after { content: ""; position: absolute; inset: -3px; border: 1px dashed transparent; border-radius: 2px; pointer-events: none; transition: border-color 120ms linear; }
+  .lay-item:hover::after { border-color: rgba(255, 255, 255, .45); }
+  .main-picture-handles.is-selected::after { border-color: rgba(255, 255, 255, .78); }
+  .main-picture-handles .lay-grip, .main-picture-handles .lay-rot { opacity: 1; }
+  /* unclipped handle box sitting over the output frame so full-size and edge-aligned layers never clip their grips or rotation handle */
+  .lay-chrome { position: absolute; z-index: 5; pointer-events: none; overflow: visible; }
+  .lay-chrome[hidden] { display: none; }
+  .lay-handles { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+  .lay-handles[hidden] { display: none; }
+  .lay-handles::after { content: ""; position: absolute; inset: -3px; border: 1px dashed rgba(255, 255, 255, .78); border-radius: 2px; pointer-events: none; }
+  .lay-handles .lay-grip, .lay-handles .lay-edge, .lay-handles .lay-rot { opacity: 1; pointer-events: auto; }
+  .lay-handles .lay-grip { z-index: 3; }
+  .lay-edge { position: absolute; z-index: 2; box-sizing: border-box; border-radius: 3px; border: 1px solid rgb(var(--accent-rgb)); background: var(--grey7); transform: translate(-50%, -50%); touch-action: none; }
+  .lay-edge[data-edge="n"], .lay-edge[data-edge="s"] { left: 50%; width: clamp(8px, 34%, 18px); height: 6px; cursor: ns-resize; }
+  .lay-edge[data-edge="n"] { top: -3px; }
+  .lay-edge[data-edge="s"] { top: calc(100% + 3px); }
+  .lay-edge[data-edge="w"], .lay-edge[data-edge="e"] { top: 50%; width: 6px; height: clamp(8px, 34%, 18px); cursor: ew-resize; }
+  .lay-edge[data-edge="w"] { left: -3px; }
+  .lay-edge[data-edge="e"] { left: calc(100% + 3px); }
+  .lay-handles.is-narrow .lay-edge[data-edge="n"], .lay-handles.is-narrow .lay-edge[data-edge="s"] { display: none; }
+  .lay-handles.is-short .lay-edge[data-edge="w"], .lay-handles.is-short .lay-edge[data-edge="e"] { display: none; }
+  #trim-veil .trim-video-wrap:is(:fullscreen, .rk-fs) :is(.lay-chrome, .main-picture-handles) { display: none; }
   /* the size and turn label of the main picture sits right after its handles and goes when the page hides them */
   .main-picture-handles[hidden] + .rk-readout { display: none; }
-  .tl-cue-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; user-select: none; }
+  .tl-cue-text { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; user-select: none; }
+  .tl-cue.is-selected .tl-cue-text { padding: 0 13px; }
+  .tl-cue.is-unsure .tl-cue-text { padding-left: 22px; }
+  .tl-cue.is-unsure.is-selected .tl-cue-text { padding-left: 31px; }
   .tl-chip svg { width: 12px; height: 12px; fill: currentColor; flex: 0 0 auto; }
   .tl-chip-label { overflow: hidden; text-overflow: ellipsis; }
   .tl-h { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; z-index: 4; }
   .tl-h.l { left: -2px; }
   .tl-h.r { right: -2px; }
   /* the grips of the track that is selected are the grips of the cut on the video row: a bright cap at each end with the same short stroke in it */
-  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h,
+  :is(.tl-seg, .tl-cue).is-selected .tl-h,
   .tl-vseg.is-capped-l .tl-h.l, .tl-vseg.is-capped-r .tl-h.r {
     top: -2px;
     bottom: -2px;
@@ -324,13 +351,10 @@
     background: var(--text) url(/icons/ui/trim-grip.svg) center / 100% 100% no-repeat;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 1px 6px rgba(0, 0, 0, .45);
   }
-  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h.l,
+  :is(.tl-seg, .tl-cue).is-selected .tl-h.l,
   .tl-vseg.is-capped-l .tl-h.l { border-radius: 5px 0 0 5px; }
-  :is(.tl-seg, .tl-layer:where(.is-clip)).is-selected .tl-h.r,
+  :is(.tl-seg, .tl-cue).is-selected .tl-h.r,
   .tl-vseg.is-capped-r .tl-h.r { border-radius: 0 5px 5px 0; }
-  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h { top: -2px; bottom: -2px; width: min(10px, 40%); background: var(--text) url(/icons/ui/trim-grip.svg) center / 100% 100% no-repeat; }
-  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h.l { border-radius: 4px 0 0 4px; }
-  .tl-cue.is-selected:where(:not(.is-clip)) .tl-h.r { border-radius: 0 4px 4px 0; }
   .tl-dim {
     position: absolute;
     top: 0;
@@ -415,7 +439,9 @@
   .tl-source { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
   .tl-box[hidden], .tl-box .trim-mode-row[hidden] { display: none; }
   .tl-field { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .tl-field[hidden] { display: none; }
   .tl-box > .tl-field:first-child { margin-top: 2px; }
+  .tl-box > .tl-field[hidden] + .tl-field { margin-top: 2px; }
   .tl-field-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
   .tl-label { flex: 1 1 auto; min-width: 0; color: var(--text_muted); font-size: 12px; line-height: 1.25; }
   .tl-field-line { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; column-gap: 12px; }

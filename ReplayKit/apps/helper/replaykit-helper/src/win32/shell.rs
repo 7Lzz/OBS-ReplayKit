@@ -231,13 +231,17 @@ pub fn clipboard_set_text(text: &str) -> bool {
         let _ = EmptyClipboard();
         let ok = if let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, byte_len) {
             let ptr = GlobalLock(hmem);
-            if !ptr.is_null() {
+            let transferred = if !ptr.is_null() {
                 std::ptr::copy_nonoverlapping(wide.as_ptr() as *const u8, ptr as *mut u8, byte_len);
                 let _ = GlobalUnlock(hmem);
                 SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))).is_ok()
             } else {
                 false
+            };
+            if !transferred {
+                let _ = windows::Win32::Foundation::GlobalFree(Some(hmem));
             }
+            transferred
         } else {
             false
         };
@@ -290,7 +294,7 @@ pub fn clipboard_set_file_drop(paths: &[PathBuf]) -> bool {
         let _ = EmptyClipboard();
         let ok = if let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total) {
             let ptr = GlobalLock(hmem) as *mut u8;
-            if !ptr.is_null() {
+            let transferred = if !ptr.is_null() {
                 let df = DROPFILES {
                     pFiles: header_size as u32,
                     pt: POINT { x: 0, y: 0 },
@@ -307,7 +311,11 @@ pub fn clipboard_set_file_drop(paths: &[PathBuf]) -> bool {
                 SetClipboardData(CF_HDROP, Some(HANDLE(hmem.0))).is_ok()
             } else {
                 false
+            };
+            if !transferred {
+                let _ = windows::Win32::Foundation::GlobalFree(Some(hmem));
             }
+            transferred
         } else {
             false
         };

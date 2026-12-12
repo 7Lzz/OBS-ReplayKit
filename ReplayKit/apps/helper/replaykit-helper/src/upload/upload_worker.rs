@@ -145,7 +145,9 @@ fn upload_file_to_s3_with_progress(
         .and_then(|s| s.to_str())
         .unwrap_or("clip.mp4")
         .replace(['"', '\r', '\n'], "");
-    let file_len = fs::metadata(file_path)
+    let mut fs_file = File::open(file_path).map_err(|e| S3UploadError::Fatal(e.to_string()))?;
+    let file_len = fs_file
+        .metadata()
         .map_err(|e| S3UploadError::Fatal(e.to_string()))?
         .len();
 
@@ -226,10 +228,11 @@ fn upload_file_to_s3_with_progress(
         }
     }
 
+    // WinHTTP requires WINHTTP_IGNORE_REQUEST_TOTAL_LENGTH (0) when total length exceeds u32::MAX; the explicit Content-Length header carries the 64-bit length
     let dw_total = if total_len <= u32::MAX as u64 {
         total_len as u32
     } else {
-        u32::MAX
+        0
     };
     if unsafe { WinHttpSendRequest(req.0, None, None, 0, dw_total, 0) }.is_err() {
         if cancel.load(Ordering::Relaxed) {
@@ -271,17 +274,17 @@ fn upload_file_to_s3_with_progress(
 
     write_all(&head_bytes)?;
 
-    let mut fs_file = File::open(file_path).map_err(|e| S3UploadError::Fatal(e.to_string()))?;
     let mut buf = vec![0u8; 1024 * 1024];
     let mut sent = 0u64;
     let mut last_pct = -1i32;
     let mut last_at = Instant::now() - Duration::from_secs(1);
-    loop {
+    while sent < file_len {
         if cancel.load(Ordering::Relaxed) {
             return Err(S3UploadError::Cancelled);
         }
+        let want = (file_len - sent).min(buf.len() as u64) as usize;
         let n = fs_file
-            .read(&mut buf)
+            .read(&mut buf[..want])
             .map_err(|e| S3UploadError::Transient(e.to_string()))?;
         if n == 0 {
             break;
@@ -298,6 +301,11 @@ fn upload_file_to_s3_with_progress(
             last_at = Instant::now();
             write_status(request_id, progress_base, progress_span, "uploading", "uploading", mapped, "", None);
         }
+    }
+    if sent != file_len {
+        return Err(S3UploadError::Transient(format!(
+            "source file length changed during upload ({sent}/{file_len} bytes)"
+        )));
     }
 
     write_all(&tail_bytes)?;

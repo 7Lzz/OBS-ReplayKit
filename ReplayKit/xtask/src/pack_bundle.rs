@@ -13,24 +13,26 @@ use crate::layout::{
 use crate::process_host;
 use crate::zip_util::{ZipPreset, create_zip_with_preset};
 
-// per-user runtime files that can turn up in the working tree and must never ship, whichever folder they land in
-const PRIVATE_NAMES: &[&str] = &[
-    "auth.dat",
-    "auth_cookies.txt",
+// additional non-state secrets/cookies that must never ship; state files are derived from replaykit_shared::values
+const EXTRA_PRIVATE_NAMES: &[&str] = &[
+    v::STATE_LAYOUT_STREAMABLE_CREDENTIALS_FILE,
+    v::STATE_LAYOUT_STREAMABLE_LEGACY_COOKIE_FILE,
+    v::STATE_LAYOUT_ROLE_HOST_STOPPED_FILE,
+    v::STATE_LAYOUT_UPDATE_PENDING_FILE,
     "cookies.txt",
-    "helper_config.json",
-    "clips_db.json",
-    "clips_index.json",
-    "edit_drafts.json",
-    "deleted_history.json",
-    "profile_picture.png",
-    "game_mappings.json",
-    "notifications.json",
-    "window_state.ini",
-    "hotkey_capture_signal.json",
     "auth.jar",
     ".env",
 ];
+
+fn is_private_state_name(name: &str) -> bool {
+    if EXTRA_PRIVATE_NAMES.iter().any(|p| p.eq_ignore_ascii_case(name)) {
+        return true;
+    }
+    // replaykit_settings.json ships as an empty starter from config/ via copy_file_to_dir (outside tree copies)
+    v::STATE_OLD_PLACES
+        .iter()
+        .any(|(file, _)| !file.eq_ignore_ascii_case(v::STATE_LAYOUT_SETTINGS_FILE) && file.eq_ignore_ascii_case(name))
+}
 
 fn is_excluded_file(full_path: &Path, kit_root: &Path) -> bool {
     let name = full_path
@@ -47,7 +49,7 @@ fn is_excluded_file(full_path: &Path, kit_root: &Path) -> bool {
     {
         return true;
     }
-    if PRIVATE_NAMES.iter().any(|p| p.eq_ignore_ascii_case(name)) {
+    if is_private_state_name(name) {
         return true;
     }
     let name_lower = name.to_ascii_lowercase();
@@ -57,7 +59,11 @@ fn is_excluded_file(full_path: &Path, kit_root: &Path) -> bool {
     let path_lower = normalize_path(full_path)
         .to_string_lossy()
         .to_ascii_lowercase();
-    if path_lower.contains("\\themes-user\\") || path_lower.contains("\\game-icons\\") {
+    let user_data_seg = format!("\\{}\\", v::STATE_LAYOUT_FOLDER.to_ascii_lowercase());
+    if path_lower.contains(&user_data_seg)
+        || path_lower.contains("\\themes-user\\")
+        || path_lower.contains("\\game-icons\\")
+    {
         return true;
     }
     let user_icons = format!(
@@ -357,4 +363,77 @@ pub fn run(layout: &BuildLayout, bundle_zip: Option<&Path>, release_mode: bool) 
     let _ = remove_work_dir(&layout.cache, &zip_stage_dir);
     let _ = remove_work_dir(&layout.cache, &stage_dir);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_bundle_and_gitignore_cover_all_state_files() {
+        let kit_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let repo_root = kit_root.parent().unwrap();
+        let gitignore = fs::read_to_string(repo_root.join(".gitignore"))
+            .expect("read .gitignore");
+        let lines: Vec<&str> = gitignore
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+
+        let gitignore_covers = |name: &str| -> bool {
+            let lower = name.to_ascii_lowercase();
+            lines.iter().any(|pat| {
+                let p = pat.trim_end_matches('/').to_ascii_lowercase();
+                if let Some(prefix) = p.strip_suffix('*') {
+                    lower.starts_with(prefix)
+                } else {
+                    p == lower
+                }
+            })
+        };
+
+        assert!(
+            gitignore_covers(v::STATE_LAYOUT_FOLDER),
+            ".gitignore must ignore {}/",
+            v::STATE_LAYOUT_FOLDER
+        );
+        assert!(is_excluded_file(
+            &kit_root.join(v::STATE_LAYOUT_FOLDER).join("anything.json"),
+            &kit_root
+        ));
+
+        for &(file, _) in v::STATE_OLD_PLACES {
+            if file.eq_ignore_ascii_case(v::STATE_LAYOUT_SETTINGS_FILE) {
+                continue;
+            }
+            assert!(
+                is_excluded_file(&kit_root.join("config").join(file), &kit_root),
+                "pack_bundle must exclude state file {file}"
+            );
+            assert!(
+                gitignore_covers(file),
+                ".gitignore must cover state file {file}"
+            );
+        }
+
+        for extra in [
+            v::STATE_LAYOUT_ROLE_HOST_STOPPED_FILE,
+            v::STATE_LAYOUT_UPDATE_PENDING_FILE,
+            v::STATE_LAYOUT_STREAMABLE_CREDENTIALS_FILE,
+            v::STATE_LAYOUT_STREAMABLE_LEGACY_COOKIE_FILE,
+        ] {
+            assert!(
+                is_excluded_file(&kit_root.join("config").join(extra), &kit_root),
+                "pack_bundle must exclude {extra}"
+            );
+            assert!(
+                gitignore_covers(extra),
+                ".gitignore must cover {extra}"
+            );
+        }
+    }
 }

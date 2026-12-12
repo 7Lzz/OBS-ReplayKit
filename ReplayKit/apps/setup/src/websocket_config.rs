@@ -29,7 +29,10 @@ pub fn turn_server_off(mut log: Option<&mut dyn FnMut(&str)>) -> Result<bool, Se
         return Ok(true);
     }
     obj.insert("server_enabled".into(), json!(false));
-    fs::write(&path, serde_json::to_string_pretty(&cfg)?)?;
+    replaykit_shared::win32_common::write_file_atomic(
+        &path,
+        serde_json::to_string_pretty(&cfg)?.as_bytes(),
+    )?;
     if let Some(ref mut l) = log {
         l("obs-websocket server turned off");
     }

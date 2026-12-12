@@ -139,17 +139,21 @@ fn size_of_folder(dir: &Path) -> i64 {
 }
 
 fn refresh_folder_sizes(fresh: bool) -> (i64, i64) {
-    let mut g = size_cache().lock().unwrap();
-    if !fresh
-        && let Some(at) = g.at
-        && at.elapsed() < Duration::from_secs(60)
-    {
-        return (g.temp_bytes, g.thumb_bytes);
+    if !fresh {
+        let g = size_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = g.at
+            && at.elapsed() < Duration::from_secs(60)
+        {
+            return (g.temp_bytes, g.thumb_bytes);
+        }
     }
-    g.temp_bytes = size_of_files(&leftover_files()) + file_util::clip_cache_total_bytes();
-    g.thumb_bytes = size_of_folder(&constants::thumb_dir());
+    let temp_bytes = size_of_files(&leftover_files()) + file_util::clip_cache_total_bytes();
+    let thumb_bytes = size_of_folder(&constants::thumb_dir());
+    let mut g = size_cache().lock().unwrap_or_else(|e| e.into_inner());
+    g.temp_bytes = temp_bytes;
+    g.thumb_bytes = thumb_bytes;
     g.at = Some(Instant::now());
-    (g.temp_bytes, g.thumb_bytes)
+    (temp_bytes, thumb_bytes)
 }
 
 fn has_active_job() -> bool {
@@ -424,13 +428,14 @@ fn marker_cache() -> &'static Mutex<HashMap<String, VerifiedMarker>> {
 }
 
 fn verify_marker(selected: &SelectedClip, fresh: bool) -> Result<CompressMarker, String> {
-    let mut cache = marker_cache().lock().unwrap();
     let key = selected.path.full.to_string_lossy().to_ascii_lowercase();
-    if !fresh
-        && let Some(cached) = cache.get(&key)
-        && cached.version == selected.version
-    {
-        return Ok(cached.marker.clone());
+    if !fresh {
+        let cache = marker_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = cache.get(&key)
+            && cached.version == selected.version
+        {
+            return Ok(cached.marker.clone());
+        }
     }
     let marker = compression::get_compress_marker(&selected.path.full);
     if !marker.ok {
@@ -439,6 +444,7 @@ fn verify_marker(selected: &SelectedClip, fresh: bool) -> Result<CompressMarker,
     if file_util::file_version(&selected.path.full).as_deref() != Some(&selected.version) {
         return Err(locales::message("storage.theClipChangedWhileItsCompression", &[]));
     }
+    let mut cache = marker_cache().lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= 256 {
         cache.clear();
     }

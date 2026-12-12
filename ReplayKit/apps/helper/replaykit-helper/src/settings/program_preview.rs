@@ -20,7 +20,33 @@ const FIRST_FRAME_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(4);
 const BOUNDARY: &str = "rkframe";
 
+const MAX_STREAM_VIEWERS: usize = 8;
+
 static VIEWERS: AtomicUsize = AtomicUsize::new(0);
+static STREAM_VIEWERS: AtomicUsize = AtomicUsize::new(0);
+
+struct StreamViewerGuard;
+impl Drop for StreamViewerGuard {
+    fn drop(&mut self) {
+        STREAM_VIEWERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_stream_viewer() -> Option<StreamViewerGuard> {
+    let mut cur = STREAM_VIEWERS.load(Ordering::Acquire);
+    while cur < MAX_STREAM_VIEWERS {
+        match STREAM_VIEWERS.compare_exchange_weak(
+            cur,
+            cur + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return Some(StreamViewerGuard),
+            Err(next) => cur = next,
+        }
+    }
+    None
+}
 
 struct View {
     handle: HANDLE,
@@ -44,7 +70,8 @@ impl View {
             .collect();
         unsafe {
             let handle = OpenFileMappingW(FILE_MAP_READ.0, false, PCWSTR(name.as_ptr())).ok()?;
-            let base = MapViewOfFile(handle, FILE_MAP_READ, 0, 0, 0);
+            // pass exact expected byte size so Windows refuses an undersized mapping instead of allowing OOB reads
+            let base = MapViewOfFile(handle, FILE_MAP_READ, 0, 0, PROGRAM_PREVIEW_MAPPING_BYTES as usize);
             if base.Value.is_null() {
                 let _ = CloseHandle(handle);
                 return None;
@@ -135,6 +162,10 @@ fn write_part<W: Write>(out: &mut W, jpeg: &[u8]) -> std::io::Result<()> {
 }
 
 fn send_stream(r: &mut RouteRequest<'_>) {
+    let Some(_guard) = try_acquire_stream_viewer() else {
+        response::send_plain(r.stream, 503, "Too many preview streams.");
+        return;
+    };
     VIEWERS.fetch_add(1, Ordering::SeqCst);
     stream_frames(r);
     if VIEWERS.fetch_sub(1, Ordering::SeqCst) == 1 {
@@ -185,10 +216,18 @@ fn stream_frames(r: &mut RouteRequest<'_>) {
 pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
     match r.path() {
         "/program-preview.jpg" => {
+            if r.method() != "GET" {
+                response::send_plain(r.stream, 405, "GET required");
+                return Some(false);
+            }
             send_still(r);
             Some(false)
         }
         "/program-preview.mjpg" => {
+            if r.method() != "GET" {
+                response::send_plain(r.stream, 405, "GET required");
+                return Some(false);
+            }
             send_stream(r);
             Some(false)
         }

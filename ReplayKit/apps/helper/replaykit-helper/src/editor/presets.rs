@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-const MAX_PRESETS: usize = 100;
+const MAX_PRESETS: usize = limits::PRESETS_MAX;
 const MAX_DATA_BYTES: usize = 16 * 1024;
 const KINDS: &[&str] = &["subtitle", "video"];
 

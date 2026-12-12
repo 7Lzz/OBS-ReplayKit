@@ -43,13 +43,7 @@
           <div class="modal render-modal" id="render-modal" role="dialog" aria-modal="true" aria-labelledby="render-title">
             <h2 id="render-title" data-i18n="editor.renderSettings"></h2>
             <div class="render-label" id="render-res-label" data-i18n="editor.resolution"></div>
-            <div class="render-choices" id="render-heights" role="radiogroup" aria-labelledby="render-res-label">
-              <button type="button" class="render-choice" role="radio" data-height="0" data-i18n="editor.original"></button>
-              <button type="button" class="render-choice" role="radio" data-height="720">720p</button>
-              <button type="button" class="render-choice" role="radio" data-height="1080">1080p</button>
-              <button type="button" class="render-choice" role="radio" data-height="1440">1440p</button>
-              <button type="button" class="render-choice" role="radio" data-height="2160">4K</button>
-            </div>
+            <div class="render-choices" id="render-heights" role="radiogroup" aria-labelledby="render-res-label"></div>
             <div class="render-pair">
               <div>
                 <div class="render-label" data-i18n="common.frameRate"></div>
@@ -89,6 +83,7 @@
           <div class="lay-overlay" id="trim-layer-overlay" hidden aria-hidden="true"></div>
           <div class="sub-overlay" id="trim-sub-overlay" hidden aria-hidden="true" translate="no"></div>
           </div>
+          <div class="lay-chrome" id="trim-layer-chrome" hidden aria-hidden="true"></div>
           <div class="lay-item is-selected main-picture-handles" id="main-picture-handles" hidden>
             <i class="sub-grip lay-grip" data-corner="nw"></i><i class="sub-grip lay-grip" data-corner="ne"></i>
             <i class="sub-grip lay-grip" data-corner="sw"></i><i class="sub-grip lay-grip" data-corner="se"></i>
@@ -200,7 +195,9 @@
 // the editor runs in a scope of its own and hangs everything it puts on the window, the document or the veils of the clips page off one signal, so the clips page can unload it whole once it sits closed and the collector can take all of it
 window.__rkEditorApi = (function () {
   const EDITOR_SIGNAL = window.__rkEditorScope.signal;
-  // trim modal -- ffmpeg stream-copy via post /trim. dual-handle range: two <input type="range"> elements share the same track. css makes the inputs pointer-events:none and only the thumbs recieve clicks, so the two handles never block each other and the underlying highlight bar reflects the selected window.
+  // trim modal -- ffmpeg stream-copy via post /trim. dual-handle range: two <input type="range">
+  // elements share the same track; css makes the inputs pointer-events:none so only the thumbs
+  // receive clicks and the highlight bar reflects the selected window.
   const trimProcessingCancel = document.getElementById("trim-processing-cancel");
   const trimClipName     = document.getElementById("trim-clip-name");
   const trimVideoWrap    = document.querySelector(".trim-video-wrap");
@@ -290,10 +287,17 @@ window.__rkEditorApi = (function () {
     if (!(scale > 0)) return;
     const output = trimVideoWrap.querySelector(".editor-output");
     const picture = trimVideoWrap.querySelector(".editor-picture");
+    const chrome = document.getElementById("trim-layer-chrome");
     output.style.width = cropW * scale + "px";
     output.style.height = cropH * scale + "px";
     output.style.left = (trimVideoWrap.clientWidth - cropW * scale) / 2 + "px";
     output.style.top = (trimVideoWrap.clientHeight - cropH * scale) / 2 + "px";
+    if (chrome) {
+      chrome.style.width = output.style.width;
+      chrome.style.height = output.style.height;
+      chrome.style.left = output.style.left;
+      chrome.style.top = output.style.top;
+    }
     picture.style.width = sourceW * scale + "px";
     picture.style.height = sourceH * scale + "px";
     picture.style.left = (cropW - sourceW) * scale / 2 + "px";
@@ -374,6 +378,7 @@ window.__rkEditorApi = (function () {
       subOverlay: document.getElementById("trim-sub-overlay"),
       layers: document.getElementById("tl-layers"),
       layerOverlay: document.getElementById("trim-layer-overlay"),
+      layerChrome: document.getElementById("trim-layer-chrome"),
       vbar: document.getElementById("tl-vbar"),
       hbar: document.getElementById("tl-hbar"),
     },
@@ -408,11 +413,30 @@ window.__rkEditorApi = (function () {
     onSubtitles: () => { if (editorTools) editorTools.refresh(); if (editorFx) editorFx.refresh(); },
     // the tabs on the right: which one of the video is open, and what is selected
     videoPane: () => (editorFx ? editorFx.pane() : "general"),
-    onSelectKind: (kind) => { if (editorFx) editorFx.selected(kind); },
+    onSelectKind: (kind) => {
+      if (kind !== "video" && mainHandles && !mainHandles.hidden) {
+        mainHandles.hidden = true;
+        trimVideo.dispatchEvent(new Event("rkframe"));
+      }
+      if (editorFx) editorFx.selected(kind);
+    },
     onPanel: () => { if (editorFx) editorFx.refresh(); },
-    onHistoryRestore: () => { if (editorTools) editorTools.cancelPendingHistory(); },
+    onHistoryRestore: () => {
+      if (editorTools) editorTools.cancelPendingHistory();
+      if (editorFx) editorFx.cancelPendingHistory();
+    },
+    onEscape: () => {
+      if (mainHandles && !mainHandles.hidden) {
+        mainHandles.hidden = true;
+        trimVideo.dispatchEvent(new Event("rkframe"));
+        return true;
+      }
+      return false;
+    },
     onFx: () => { if (editorFx) editorFx.changed(); syncTrimReencodeLock(); },
     onFrame: () => updateEditorFrame(),
+    frameAspect: () => { const frame = editorFrameSize(); return frame.h > 0 ? frame.w / frame.h : 16 / 9; },
+    drawShape: (id, color, maxSide) => (window.RKEditorTools && RKEditorTools.drawShape ? RKEditorTools.drawShape(id, color, maxSide) : null),
     // where a subtitle breaks into lines, shared by the preview and the saved copy so both break it the same way
     layoutSubtitle: (text, style) => { const frame = editorFrameSize(); return RKEditorTools.layoutText(text, style, frame.w / frame.h); },
     subtitleAspect: () => { const frame = editorFrameSize(); return frame.w + "x" + frame.h; },
@@ -459,6 +483,7 @@ window.__rkEditorApi = (function () {
       else applyVolume(trimVideo);
       trimLanes.applyMaster();
     },
+    onBusy: () => updateTrimUi(),
     notify: (text, kind, title) => {
       if (kind === "bad") {
         showToast(escapeHtml(text), "bad", title);
@@ -476,12 +501,14 @@ window.__rkEditorApi = (function () {
     helper: HELPER,
     // the card of a subtitle steps aside while its presets show
     onSubtitlePane: () => { if (editorTools) editorTools.refresh(); },
+    onBusy: () => updateTrimUi(),
     notify: (text, kind, title) => {
       if (kind === "bad") { showToast(escapeHtml(text), "bad", title); return; }
       showToast(escapeHtml(text), "info");
       scheduleToastHide(3500);
     },
   });
+  window.__rkEditorBusy = () => trimLanes.busy() || !!(editorTools && editorTools.busy()) || !!(editorFx && editorFx.savingPresets());
   // the slide of the right panel when its last card goes. the cards are hidden by the modules that own them, so the card that went is copied as it was and stands in for it until the slide is over; a card that comes back meanwhile ends it at once
   (() => {
     const side = document.querySelector("#trim-veil .editor-side");
@@ -581,7 +608,9 @@ window.__rkEditorApi = (function () {
   let trimSnapSkipped = false;
   let trimThumbnailRequestSeq = 0;
   let trimScrub = null;
-  // last time trimVideo actually advanced while it should have been playing -- a range request that fails mid-scrub doesnt reliably fire a JS-visible error on an already-loading video, it just stops advancing and sits on its last decoded frame since <video> never retries a failed range request on its own, so its watched on a timer below rather than off network events.
+  // last time trimVideo actually advanced while playing -- a failed mid-scrub range request
+  // doesnt reliably fire a JS error on an already-loading video, so a timer watches for stalls
+  // rather than relying on network events.
   let trimLastProgressAt = 0;
   let trimStallRecovering = false;
   const trimSnapFetchCache = new Map();
@@ -607,44 +636,53 @@ window.__rkEditorApi = (function () {
     trimLanes.refresh();
   }
 
-  // capture the same source video into small canvases instead of requesting a second set of video streams. the helper limits simultaneous file previews, and keeping this on trimVideo lets the editor stay responsive on a large clip folder.
+  // capture the same source video into small canvases instead of requesting a second set of video streams.
+  // the helper limits simultaneous file previews, and keeping this on trimVideo keeps large folders responsive.
   function captureTrimFrame(canvas, time, requestSeq) {
     return new Promise((resolve) => {
       let settled = false;
       let timer = 0;
+      const draw = () => {
+        let captured = false;
+        if (requestSeq === trimThumbnailRequestSeq && trimVideo.readyState >= 2) {
+          try {
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(trimVideo, 0, 0, canvas.width, canvas.height);
+            captured = true;
+          } catch (_) {}
+        }
+        resolve(captured);
+      };
       const finish = () => {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
         trimVideo.removeEventListener("seeked", finish);
-        requestAnimationFrame(() => {
-          let captured = false;
-          if (requestSeq === trimThumbnailRequestSeq && trimVideo.readyState >= 2) {
-            try {
-              const ctx = canvas.getContext("2d");
-              ctx.drawImage(trimVideo, 0, 0, canvas.width, canvas.height);
-              captured = true;
-            } catch (_) {}
-          }
-          resolve(captured);
-        });
+        // requestAnimationFrame pauses while hidden, so draw on a timer when the dock tab is hidden
+        if (document.hidden) setTimeout(draw, 0);
+        else requestAnimationFrame(draw);
       };
+      if (Math.abs((trimVideo.currentTime || 0) - time) < 0.001 && trimVideo.readyState >= 2) {
+        finish();
+        return;
+      }
       trimVideo.addEventListener("seeked", finish, { once: true });
-      // a cold range request for a long local recording can take longer than the old 700ms limit. wait long enough for a decodable frame, then keep a real thumbnail fallback rather than leaving a gray canvas behind.
+      // a cold range request for a long local recording can take longer than the old 700ms limit.
       timer = setTimeout(finish, 1500);
       try { trimVideo.currentTime = time; } catch (_) { finish(); }
     });
   }
 
-  // the frames of the film strip as the helper made them ahead of time and keeps them: one picture holding all of them, which takes a fraction of the time that seeking the video for every frame does, and nothing at all the next time the clip is opened. null when the helper has none or cannot make one, and the frames are then captured from the video as they always were
+  // pre-built timeline filmstrip sprite from the helper: one image holding all frames so opening
+  // avoids per-frame video seeks; returns null if unavailable so captureTrimFrame runs as fallback.
   async function loadHelperFilmstrip(clip, requestSeq) {
     if (!clip || !clip.name) return null;
     const deadline = Date.now() + 15000;
     let info = null;
     while (Date.now() < deadline) {
-      if (requestSeq !== trimThumbnailRequestSeq || !trimSourceClip) return null;
+      if (EDITOR_SIGNAL.aborted || requestSeq !== trimThumbnailRequestSeq || !trimSourceClip) return null;
       try {
-        const res = await fetch(HELPER + "/clip-filmstrip?name=" + encodeURIComponent(clip.name) + "&t=" + Date.now(), { cache: "no-store" });
+        const res = await fetch(HELPER + "/clip-filmstrip?name=" + encodeURIComponent(clip.name) + "&t=" + Date.now(), { cache: "no-store", signal: EDITOR_SIGNAL });
         info = await res.json();
       } catch (_) { return null; }
       if (!info || !info.ok || info.error) return null;
@@ -723,6 +761,7 @@ window.__rkEditorApi = (function () {
   function canEditTimeline() {
     return trimVeil.classList.contains("is-open") && !trimVeil.inert &&
       !trimSaving && !trimRenaming && !trimDraftLeaving &&
+      !editorExit.classList.contains("is-open") &&
       !renderVeil.classList.contains("is-open") && !popupVeil.classList.contains("is-open") &&
       !document.querySelector(".ed-lib-veil:not([hidden])");
   }
@@ -1194,15 +1233,24 @@ window.__rkEditorApi = (function () {
       if (trimOutsideStart) trimOutsideStart.style.width = "0%";
       if (trimOutsideEnd) trimOutsideEnd.style.width = "0%";
     }
-    const valid = trimDuration() >= TRIM_MIN_SECONDS;
-    const importing = trimLanes.busy();
-    const free = !trimSaving && !trimRenaming && !importing;
+    const hasOutput = !trimLanes.hasOutput || trimLanes.hasOutput();
+    const valid = hasOutput && trimDuration() >= TRIM_MIN_SECONDS;
+    const lanesBusy = trimLanes.busy();
+    const toolsBusy = !!(editorTools && editorTools.busy());
+    const busy = lanesBusy || toolsBusy;
+    const free = !trimSaving && !trimRenaming && !busy;
     trimRender.disabled = !valid || !free;
     screenshotBtn.disabled = !valid || !free;
     document.getElementById("trim-rename").disabled = !free;
     document.querySelector("#editor-aspect .combo-button").disabled = !free;
-    if (importing) trimRender.dataset.tooltip = RK_M("editor.waitUntilTheAudioHasBeen");
-    else delete trimRender.dataset.tooltip;
+    if (busy) {
+      const audioOnly = lanesBusy && !(trimLanes.hasShapePending && trimLanes.hasShapePending()) && !toolsBusy;
+      trimRender.dataset.tooltip = audioOnly ? RK_M("editor.waitUntilTheAudioHasBeen") : RK_M("editor.waitUntilChangesFinish");
+    } else if (!valid) {
+      trimRender.dataset.tooltip = RK_M("editor.clipTooShortToRender");
+    } else {
+      delete trimRender.dataset.tooltip;
+    }
     if (window.__rkPublishQuickActions) window.__rkPublishQuickActions();
   }
 
@@ -1243,6 +1291,10 @@ window.__rkEditorApi = (function () {
   }
 
   function syncTrimFullscreenIcon() {
+    if (isTrimFullscreen() && mainHandles && !mainHandles.hidden) {
+      mainHandles.hidden = true;
+      trimVideo.dispatchEvent(new Event("rkframe"));
+    }
     placeTrimControls();
     if (!trimFullscreenIcon) return;
     trimFullscreenIcon.innerHTML = isTrimFullscreen() ? ICON.FULLSCREEN_EXIT : ICON.FULLSCREEN;
@@ -1258,7 +1310,8 @@ window.__rkEditorApi = (function () {
     // the processing veil stays up until the timeline and any saved draft are ready
     setPopupOpen(trimProcessingVeil, true);
     trimVeil.classList.add("is-measuring");
-    // a grid cards hover-preview video is tracked independently of trimVideo and nothing here used to stop it -- if the pointer was still over a card when Edit was clicked, that cards <video> kept streaming right alongside trimVideo, uncoordinated and sometimes hitting the same file; the old single-threaded helper mostly hid this, but the multithreaded one can actually run both requests at once, which was driving the intermittent stuck-preview freeze.
+    // stop any card hover-preview video before opening the editor so it does not compete
+    // with trimVideo on the helper preview slots for the same clip file.
     if (activePreview) {
       abortVideoLoad(activePreview);
       activePreview = null;
@@ -1297,7 +1350,7 @@ window.__rkEditorApi = (function () {
     // wait for metadata so we know the real duration before sizing the sliders. the /file endpoint serves range requests, so preload metadata is cheap (a few kb of moov atom, not the whole clip). v=mtime cache-busts; matches the per-card preview url.
     const failOpen = (message) => {
       if (signal.aborted) return;
-      closeTrimModal();
+      closeTrimModal(true);
       showToast(escapeHtml(message), "bad", RK_M("common.editor"));
       scheduleToastHide(TOAST_ERROR_MS);
     };
@@ -1316,7 +1369,8 @@ window.__rkEditorApi = (function () {
       updateTrimUi();
       updateSeekFill();
       syncTrimTimeDisplay();
-      // the preview frames, the audio tracks with their waveforms and the keyframes are all prepared while the loading screen is up, and the editor shows once every one of them is in -- otherwise the timeline fills in piece by piece in front of the user, which is what this screen exists to hide. each part guards itself against a clip that was closed or replaced meanwhile.
+      // preview frames, audio waveforms, and keyframes prepare behind the loading veil
+      // so the timeline appears complete; each stage checks the abort signal on completion.
       trimProcessingStage.textContent = RK_M("editor.buildingThePreview");
       const filmstripPromise = buildTrimFilmstrip(clip, dur, (done, total) => {
         trimProcessingStage.textContent = RK_M("editor.buildingThePreviewDoneTotal", { done: done, total: total });
@@ -1383,9 +1437,11 @@ window.__rkEditorApi = (function () {
     trimVideo.currentTime = 0;
   }
 
-  function closeTrimModal() {
+  function closeTrimModal(force = false) {
     // a save in progress keeps the editor up, and the save closes it when the file is written
     if (trimSaving || trimRenaming || trimDraftLeaving) return false;
+    if (!force && (trimLanes.busy() || (editorTools && editorTools.busy()))) return false;
+    if (window.closeColorDialog) window.closeColorDialog(false);
     cancelEditorLoading();
     trimSession?.abort();
     trimSession = null;
@@ -1563,6 +1619,9 @@ window.__rkEditorApi = (function () {
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    if (mainHandles && !mainHandles.hidden && !isTrimFullscreen() && (mainPicture.contains(e.target) || mainHandles.contains(e.target))) {
+      trimLanes.resetMainPicture();
+    }
   };
   trimVideo.addEventListener("dblclick", blockTrimFullscreenDblclick, true);
   trimVideoWrap.addEventListener("dblclick", blockTrimFullscreenDblclick, true);
@@ -1581,7 +1640,8 @@ window.__rkEditorApi = (function () {
     });
   }
 
-  // recovers a preview stuck on a frame because the range request it was waiting on failed and nothing retried it -- reloads at the same position instead of leaving the user stuck until they close and reopen the whole modal. guarded by trimStallRecovering so an error event and the watchdog below cant both fire a recovery for the same stall.
+  // recovers a preview stuck on a frame after a failed range request by reloading at the same time.
+  // guarded by trimStallRecovering so error events and the timer watchdog cannot overlap.
   function recoverStalledTrimPreview() {
     if (trimStallRecovering || !trimSourceClip || !trimSession) return;
     trimStallRecovering = true;
@@ -1631,13 +1691,16 @@ window.__rkEditorApi = (function () {
     const span = playSpan();
     if (span.end - span.start <= 0) return;
     e.preventDefault();
-    const delta = e.key === "ArrowRight" ? replayKitSettings.editorSeekStep : -replayKitSettings.editorSeekStep;
+    const step = replayKitSettings.editorSeekStep * trimLanes.videoSpeed();
+    const delta = e.key === "ArrowRight" ? step : -step;
     // a single keypress has nothing to race, unlike a drag scrub -- no pause needed, so playback just keeps going
     trimPreviewActive = false;
     const target = Math.max(span.start, Math.min(span.end, trimVideo.currentTime + delta));
     trimVideo.currentTime = target;
     trimSeek.value = String(target);
     updateSeekFill();
+    updateTrimPlayhead();
+    syncTrimTimeDisplay();
     if (target >= getPlayBounds().end && !trimVideo.paused) {
       trimVideo.pause();
       trimPreviewActive = false;
@@ -1662,6 +1725,20 @@ window.__rkEditorApi = (function () {
   async function exitEditor(keep) {
     if (trimSaving || trimRenaming || trimDraftLeaving) return;
     closeExitMenu();
+    if (keep && trimLanes.hasShapePending && trimLanes.hasShapePending()) {
+      trimDraftLeaving = true;
+      trimVeil.inert = true;
+      try { await trimLanes.flushShapePending(); }
+      finally {
+        trimVeil.inert = false;
+        trimDraftLeaving = false;
+      }
+    }
+    if (keep && (trimLanes.busy() || (editorTools && editorTools.busy()))) {
+      showToast(RK_M("editor.waitUntilChangesFinish"), "info");
+      scheduleToastHide(TOAST_ERROR_MS);
+      return;
+    }
     if (!keep && trimSourceClip) {
       const name = trimSourceClip.name;
       trimDraftArmed = false;
@@ -1682,11 +1759,11 @@ window.__rkEditorApi = (function () {
         return;
       }
       trimDraftArmed = false;
-      closeTrimModal();
+      closeTrimModal(true);
       tellTrimDraftKept();
       return;
     }
-    closeTrimModal();
+    closeTrimModal(true);
   }
   editorExitBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1735,12 +1812,21 @@ window.__rkEditorApi = (function () {
     input.select();
     let settled = false;
     const back = () => rkFlip(flipTargets, () => { input.replaceWith(nameSpan); extSpan.remove(); });
-    async function commit() {
+    async function commit(viaEnter) {
       if (settled) return;
+      const next = window.RKNameInput ? RKNameInput.clean(input.value) : input.value.trim();
+      if (!next || next + ext === clip.name || trimSourceClip !== clip) { settled = true; back(); return; }
+      const problem = window.RKNameInput ? RKNameInput.problem(next) : "";
+      if (problem) {
+        if (window.RKNameInput) RKNameInput.reject(input, problem);
+        else { showToast(escapeHtml(problem), "info"); scheduleToastHide(TOAST_ERROR_MS); }
+        if (viaEnter && input.isConnected) { input.focus(); input.select(); return; }
+        settled = true;
+        back();
+        return;
+      }
       settled = true;
-      const next = input.value.trim();
       back();
-      if (!next || next + ext === clip.name || trimSourceClip !== clip) return;
       keepTrimDraft();
       trimRenaming = true;
       updateTrimUi();
@@ -1769,17 +1855,18 @@ window.__rkEditorApi = (function () {
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.isComposing) return;
-      if (e.key === "Enter") { e.preventDefault(); commit(); }
+      if (e.key === "Enter") { e.preventDefault(); commit(true); }
       if (e.key === "Escape") { e.preventDefault(); settled = true; back(); }
     });
-    input.addEventListener("blur", commit);
+    input.addEventListener("blur", () => commit(false));
   }
   document.getElementById("trim-rename").addEventListener("click", startClipRename);
-  trimProcessingCancel.addEventListener("click", closeTrimModal, { signal: EDITOR_SIGNAL });
+  trimProcessingCancel.addEventListener("click", () => closeTrimModal(true), { signal: EDITOR_SIGNAL });
   trimProcessingVeil.addEventListener("mousedown", (e) => {
-    if (e.target === trimProcessingVeil) closeTrimModal();
+    if (e.target === trimProcessingVeil) closeTrimModal(true);
   }, { signal: EDITOR_SIGNAL });
-  // escape backs out of the editor (or its loading screen) from anywhere on the page, not only when focus sits inside it -- capture phase so the theater view behind it does not also close on the same key; a press that already left fullscreen (the embedded stand-in clears its element and prevents default first) is not a second press for the editor
+  // escape backs out of the editor (or loading veil) in capture phase so theater behind it does not
+  // close on the same press; leaving fullscreen consumes escape first.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     // a rename in progress, of a preset or of the clip, puts the old name back on escape instead
@@ -1788,9 +1875,10 @@ window.__rkEditorApi = (function () {
     if (document.fullscreenElement || document.webkitFullscreenElement) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    // the render settings and the exit menu close first, then the editor
+    // the render settings, the exit menu and the main picture handles close first, then the editor
     if (renderVeil.classList.contains("is-open")) { closeRenderSettings(); return; }
     if (editorExit.classList.contains("is-open")) { closeExitMenu(); return; }
+    if (mainHandles && !mainHandles.hidden) { mainHandles.hidden = true; trimVideo.dispatchEvent(new Event("rkframe")); return; }
     exitEditor(true);
   }, { capture: true, signal: EDITOR_SIGNAL });
 
@@ -2086,7 +2174,7 @@ window.__rkEditorApi = (function () {
 
   // single submit helper -- both buttons funnel thru here with a diffrent mode.
   async function submitTrim(mode, render) {
-    if (trimSaving || trimRenaming || trimDraftLeaving || !trimSourceClip || trimDuration() < TRIM_MIN_SECONDS) return;
+    if (trimSaving || trimRenaming || trimDraftLeaving || !trimSourceClip || (trimLanes.hasOutput && !trimLanes.hasOutput()) || trimDuration() < TRIM_MIN_SECONDS) return;
     const sourceName = trimSourceClip.name;
     const screenshot = mode === "screenshot";
     const videoPlan = trimLanes.videoPlan(screenshot);
@@ -2101,9 +2189,16 @@ window.__rkEditorApi = (function () {
       scheduleToastHide(TOAST_ERROR_MS);
       return;
     }
-    // audio that is still being added is not in a row yet, so the copy would be made without it and nothing would say so
-    if (trimLanes.busy()) {
-      showToast(RK_M("editor.waitUntilTheAudioHasBeen2"), "bad", RK_M("editor.audioIsStillLoading"));
+    // edits still finishing (audio imports, shape uploads, voiceover, speech) must settle before rendering
+    const lanesBusy = trimLanes.busy();
+    const toolsBusy = !!(editorTools && editorTools.busy());
+    if (lanesBusy || toolsBusy) {
+      const audioOnly = lanesBusy && !(trimLanes.hasShapePending && trimLanes.hasShapePending()) && !toolsBusy;
+      showToast(
+        audioOnly ? RK_M("editor.waitUntilTheAudioHasBeen2") : RK_M("editor.waitUntilChangesFinish"),
+        "bad",
+        audioOnly ? RK_M("editor.audioIsStillLoading") : RK_M("common.editor")
+      );
       scheduleToastHide(TOAST_ERROR_MS);
       return;
     }
@@ -2178,7 +2273,7 @@ window.__rkEditorApi = (function () {
         trimDraftTimer = 0;
       }
       forgetDraft(sourceName);
-      closeTrimModal();
+      closeTrimModal(true);
       // under this name there is another file now, and a favorite that was read earlier still describes the old one
       if (mode === "overwrite" && isFavorite(sourceName)) refreshFavoriteClips();
       const msg = mode === "overwrite"
@@ -2212,10 +2307,33 @@ window.__rkEditorApi = (function () {
     if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
   }, { capture: true, signal: EDITOR_SIGNAL }));
   // the render settings: the size of the picture by its short side, the frame rate and the bitrate, each Original to keep what the video has, and whether the render replaces the clip. what was picked stays for the next render while the editor is loaded
+  const renderHeightsBox = document.getElementById("render-heights");
+  (window.RK_EDITOR_LIMITS.renderHeights || [0, 720, 1080, 1440, 2160]).forEach((height) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "render-choice";
+    btn.setAttribute("role", "radio");
+    btn.dataset.height = String(height);
+    btn.textContent = height === 0 ? RK_M("editor.original") : height === 2160 ? "4K" : height + "p";
+    renderHeightsBox.appendChild(btn);
+  });
   const renderFps = RKCombo.bind(document.getElementById("render-fps"), () => paintRenderSettings(), { menuKeys:true, signal:EDITOR_SIGNAL });
   const renderBitrate = RKCombo.bind(document.getElementById("render-bitrate"), () => paintRenderSettings(), { menuKeys:true, signal:EDITOR_SIGNAL });
   renderFps.setOptions(window.RK_EDITOR_LIMITS.renderFps.map((rate) => ({ value: String(rate), label: rate ? rate + " FPS" : RK_M("editor.original") })));
-  renderBitrate.setOptions([["0", RK_M("editor.autoBitrate"), RK_M("editor.theSameQualityAsTheClip")], ["5", RK_M("editor.n5Mbps")], ["10", RK_M("editor.n10Mbps")], ["15", RK_M("editor.n15Mbps")], ["20", RK_M("editor.n20Mbps")], ["30", RK_M("editor.n30Mbps")], ["50", RK_M("editor.n50Mbps")]].map(([value, label, description]) => ({ value, label, description:description || "" })));
+  const BITRATE_LABELS = {
+    0: RK_M("editor.autoBitrate"),
+    5: RK_M("editor.n5Mbps"),
+    10: RK_M("editor.n10Mbps"),
+    15: RK_M("editor.n15Mbps"),
+    20: RK_M("editor.n20Mbps"),
+    30: RK_M("editor.n30Mbps"),
+    50: RK_M("editor.n50Mbps"),
+  };
+  renderBitrate.setOptions((window.RK_EDITOR_LIMITS.renderBitratesMbps || [0, 5, 10, 15, 20, 30, 50]).map((mbps) => ({
+    value: String(mbps),
+    label: BITRATE_LABELS[mbps] || (mbps + " Mbps"),
+    description: mbps === 0 ? RK_M("editor.theSameQualityAsTheClip") : "",
+  })));
   renderFps.value = "0";
   renderBitrate.value = "0";
   let renderHeight = 0;
@@ -2264,13 +2382,16 @@ window.__rkEditorApi = (function () {
   trimLanes.bindMainPicture(mainPicture, mainHandles);
   mainPicture.addEventListener("click", () => {
     if (!trimSourceClip || trimSaving || isTrimFullscreen()) return;
+    trimLanes.selectVideo();
     mainHandles.hidden = false;
     trimVideo.dispatchEvent(new Event("rkframe"));
   }, {signal:EDITOR_SIGNAL});
   document.addEventListener("pointerdown", event => {
-    if (!mainPicture.contains(event.target) && !mainHandles.contains(event.target)) mainHandles.hidden = true;
+    if (!mainPicture.contains(event.target) && !mainHandles.contains(event.target) && !mainHandles.hidden) {
+      mainHandles.hidden = true;
+      trimVideo.dispatchEvent(new Event("rkframe"));
+    }
   }, {signal:EDITOR_SIGNAL});
-  mainHandles.addEventListener("dblclick", () => trimLanes.resetMainPicture(), {signal:EDITOR_SIGNAL});
   trimRender.addEventListener("click", openRenderSettings);
   screenshotBtn.addEventListener("click", () => submitTrim("screenshot"));
   aspectControl = RKCombo.bind(document.getElementById("editor-aspect"), (value) => trimLanes.aspect(value === sourceEditorFrame().value ? "original" : value), { menuKeys:true, signal:EDITOR_SIGNAL, footer:blackBarsRow() });

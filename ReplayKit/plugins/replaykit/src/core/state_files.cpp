@@ -3,7 +3,9 @@
 #include "core/state_files.hpp"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QStandardPaths>
 
 #include "core/shared_values.hpp"
@@ -37,6 +39,14 @@ QString StateFilePath(const QString &name)
 	}
 	QDir().mkpath(folder);
 	return current;
+}
+
+QJsonObject ReadSettingsFileJson()
+{
+	QFile file(StateFilePath(QString::fromLatin1(kSettingsFile)));
+	if (!file.open(QIODevice::ReadOnly) || file.size() > kSettingsFileMaxBytes)
+		return {};
+	return QJsonDocument::fromJson(file.readAll()).object();
 }
 
 QString TempRootPath()

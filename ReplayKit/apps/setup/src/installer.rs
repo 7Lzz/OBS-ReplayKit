@@ -39,18 +39,15 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read};
+use std::io;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 // scene path inside %appdata%\obs-studio\ transformed on fresh installs and patched on runtime updates -- when it already exists, the full installer uses that live file as the transform input so user-added filters and source state survive reinstall/repair installs.
 const USER_SCENE_REL: &str = r"basic\scenes\Untitled.json";
 const RUNTIME_VERSION_FILE: &str = "version.json";
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 const FILE_FLAG_WRITE_THROUGH: u32 = 0x80000000;
 
 fn read_text_file(path: &Path) -> io::Result<String> {
@@ -148,7 +145,7 @@ fn install_file(src: &Path, rel: &str, dst: &Path, prefs: &Preferences) -> Resul
         let (content, user_scene) = install_text_source(src, rel, dst)?;
         let rewritten = path_rewrite::rewrite_user_paths(&content, &config::get().username);
         let transformed = transform::apply_preferences(rel, &rewritten, prefs, user_scene)?;
-        write_with_retry(|| fs::write(dst, transformed.as_bytes()))?;
+        write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(dst, transformed.as_bytes()))?;
     } else {
         write_with_retry(|| {
             fs::copy(src, dst)?;
@@ -209,7 +206,8 @@ pub fn mark_setup_wizard_pending(log: &mut dyn FnMut(&str)) {
             "{}\n",
             serde_json::to_string_pretty(&Value::Object(obj)).map_err(|e| e.to_string())?
         );
-        fs::write(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+        replaykit_shared::win32_common::write_file_atomic(&path, text.as_bytes())
+            .map_err(|e| e.to_string())?;
         log("first-run setup wizard armed");
         Ok(())
     })();
@@ -223,61 +221,36 @@ pub fn cache_setup_executable(log: &mut dyn FnMut(&str)) -> bool {
     setup_cache::provision(Some(log))
 }
 
+// prepares the selected OBS theme (.ovt, user.ini, rk-theme.css) directly in-process via replaykit_shared::theme_engine so elevated setup never spawns the helper executable
 pub fn prepare_obs_theme(log: &mut dyn FnMut(&str)) -> Result<(), SetupError> {
-    let helper = config::helper_exe();
-    let runtime_src = get_runtime_assets_dir()?;
-    let helper_src = runtime_src.join(REPLAYKIT_FOLDER_HELPER_EXE);
-    verify_file(&helper_src, &helper)?;
-    if let (Some(src_dir), Some(dst_dir)) = (helper_src.parent(), helper.parent()) {
-        verify_file(
-            &src_dir.join("replaykit_helper.dll"),
-            &dst_dir.join("replaykit_helper.dll"),
-        )?;
-    }
-
-    let mut cmd = Command::new(&helper);
-    cmd.arg("--prepare-theme")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW);
-    if let Some(dir) = helper.parent() {
-        cmd.current_dir(dir);
-    }
-    let mut child = cmd.spawn().map_err(|_| {
+    let settings_path = prefs::runtime_settings_file();
+    let settings = if settings_path.is_file() && !win32::is_reparse_point(&settings_path) {
+        fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}))
+    } else {
+        json!({})
+    };
+    let obs_dir = config::obs_config();
+    let dock_dir = config::replaykit_config().join(REPLAYKIT_FOLDER_DOCK_FOLDER);
+    let user_themes_dir = config::replaykit_config().join("themes-user");
+    let light_label = setup_locale::message("settings.themeLight", &[]);
+    replaykit_shared::theme_engine::prepare_for_launch_in(
+        &settings,
+        obs_dir,
+        &dock_dir,
+        &user_themes_dir,
+        &light_label,
+    )
+    .map_err(|e| {
+        log(&format!("warn: prepare_obs_theme failed: {e}"));
         SetupError::plain(setup_locale::message(
-            "setup.couldNotStartObsThemePreparation",
+            "settings.theSelectedObsThemeCouldNot",
             &[],
         ))
     })?;
-    let stderr_pipe = child.stderr.take();
-    let err_h = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut s) = stderr_pipe {
-            let _ = Read::read_to_end(&mut s, &mut buf);
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let deadline = Instant::now() + Duration::from_millis(15000);
-    let status = loop {
-        match child.try_wait()? {
-            Some(st) => break st,
-            None => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(SetupError::plain(setup_locale::message(
-                        "setup.obsThemePreparationTimedOut",
-                        &[],
-                    )));
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
-    };
-    let err_text = err_h.join().unwrap_or_default();
-    if status.code() != Some(0) {
-        return Err(SetupError::plain(err_text.trim()));
-    }
     log("OBS theme prepared before launch");
     Ok(())
 }
@@ -491,6 +464,13 @@ fn migrate_legacy_streamable_state(log: &mut dyn FnMut(&str)) -> Result<(), Setu
     if !can_remove {
         return Ok(());
     }
+    if win32::is_reparse_point(&old_dir) {
+        log(&format!(
+            "warn: skipped removing legacy directory link: {}",
+            dir_rel.replace('\\', "/")
+        ));
+        return Ok(());
+    }
     match fs::remove_dir_all(&old_dir) {
         Ok(()) => log(&format!(
             "removed legacy directory: {}",
@@ -509,7 +489,7 @@ pub fn cleanup_replaykit_legacy_files(log: &mut dyn FnMut(&str)) -> i32 {
     let mut removed = 0i32;
     for rel in runtime_delete_rels() {
         let target = config::obs_config().join(&rel);
-        if target.is_file() {
+        if target.is_file() && !win32::is_reparse_point(&target) {
             match fs::remove_file(&target) {
                 Ok(()) => {
                     removed += 1;
@@ -558,17 +538,111 @@ pub fn cleanup_replaykit_legacy_files(log: &mut dyn FnMut(&str)) -> i32 {
     removed
 }
 
-// restore user-owned clip state after an uninstall/reinstall that kept settings.
+// recursively restores files from a preserved backup subtree without clobbering existing live files or traversing reparse points
+fn restore_tree_missing(src: &Path, dst: &Path, restored: &mut i32, log: &mut dyn FnMut(&str)) {
+    if !src.is_dir() || win32::is_reparse_point(src) || win32::is_reparse_point(dst) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let from = entry.path();
+        if win32::is_reparse_point(&from) {
+            continue;
+        }
+        let Some(name) = from.file_name() else { continue };
+        let to = dst.join(name);
+        if from.is_dir() {
+            restore_tree_missing(&from, &to, restored, log);
+        } else if from.is_file() && !to.exists() {
+            let res = (|| -> io::Result<()> {
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::copy(&from, &to)?;
+                Ok(())
+            })();
+            match res {
+                Ok(()) => *restored += 1,
+                Err(e) => log(&format!(
+                    "warn: could not restore {}: {e}",
+                    name.to_string_lossy()
+                )),
+            }
+        }
+    }
+}
+
+// restore user-owned state (user-data/, icons/user/, themes-user/, and legacy flat clip state) after an uninstall/reinstall that kept settings.
 pub fn restore_replaykit_user_state(log: &mut dyn FnMut(&str)) -> i32 {
     let mut restored = 0i32;
     let cache_dir = &config::get().replaykit_user_state_cache;
+    if !cache_dir.is_dir() || win32::is_reparse_point(cache_dir) {
+        return 0;
+    }
+    let rk_root = config::replaykit_config();
+
+    // restore preserved user-data/ files (skipping regenerated runtime caches and files already present)
+    let cached_user_data = cache_dir.join(STATE_LAYOUT_FOLDER);
+    if cached_user_data.is_dir() && !win32::is_reparse_point(&cached_user_data)
+        && let Ok(entries) = fs::read_dir(&cached_user_data)
+    {
+        for entry in entries.flatten() {
+            let source = entry.path();
+            if !source.is_file() || win32::is_reparse_point(&source) {
+                continue;
+            }
+            let Some(file) = source.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if state_layout::is_regenerated(file)
+                || state_layout::resolve(rk_root, file).is_file()
+            {
+                continue;
+            }
+            let target = state_layout::path_for(rk_root, file);
+            let res = (|| -> io::Result<()> {
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::copy(&source, &target)?;
+                Ok(())
+            })();
+            match res {
+                Ok(()) => {
+                    restored += 1;
+                    log(&format!("restored state: {file}"));
+                }
+                Err(e) => log(&format!("warn: could not restore state {file}: {e}")),
+            }
+        }
+    }
+
+    // restore preserved user icons and custom themes
+    restore_tree_missing(
+        &cache_dir.join("icons").join("user"),
+        &rk_root.join("icons").join("user"),
+        &mut restored,
+        log,
+    );
+    restore_tree_missing(
+        &cache_dir.join("themes-user"),
+        &rk_root.join("themes-user"),
+        &mut restored,
+        log,
+    );
+
+    // backward compatibility for older uninstallers that saved only flat clip state files at cache root
     for &file in cleanup::REPLAYKIT_RUNTIME_STATE_FILES {
         let source = cache_dir.join(file);
-        // a file that is still in the old place counts as present: it is the real one and gets moved
-        if !source.is_file() || state_layout::resolve(config::replaykit_config(), file).is_file() {
+        if !source.is_file()
+            || win32::is_reparse_point(&source)
+            || state_layout::resolve(rk_root, file).is_file()
+        {
             continue;
         }
-        let target = state_layout::path_for(config::replaykit_config(), file);
+        let target = state_layout::path_for(rk_root, file);
         let res = (|| -> io::Result<()> {
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
@@ -687,7 +761,7 @@ pub fn apply_scene_patches(log: &mut dyn FnMut(&str)) -> Result<i32, SetupError>
 
     if patched > 0 {
         let text = format!("{}\n", serde_json::to_string_pretty(&data)?);
-        write_with_retry(|| fs::write(&scene_path, text.as_bytes()))?;
+        write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(&scene_path, text.as_bytes()))?;
     }
     Ok(patched)
 }
@@ -704,7 +778,7 @@ fn update_controls_dock_url(log: &mut dyn FnMut(&str)) -> bool {
         if current == updated {
             return Ok(());
         }
-        write_with_retry(|| fs::write(&path, updated.as_bytes()))?;
+        write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(&path, updated.as_bytes()))?;
         log("updated Controls dock URL");
         Ok(())
     })();
@@ -1093,7 +1167,7 @@ fn retire_replaykit_script(log: &mut dyn FnMut(&str)) -> Result<i32, SetupError>
             continue;
         }
         let text = format!("{}\n", serde_json::to_string_pretty(&data)?);
-        write_with_retry(|| fs::write(&scene_path, text.as_bytes()))?;
+        write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(&scene_path, text.as_bytes()))?;
         retired += 1;
     }
     Ok(retired)
@@ -1269,7 +1343,7 @@ fn point_monitoring_at_share_cable(log: &mut dyn FnMut(&str)) -> bool {
         if current == updated {
             return Ok(());
         }
-        write_with_retry(|| fs::write(&basic_ini, updated.as_bytes()))?;
+        write_with_retry(|| replaykit_shared::win32_common::write_file_atomic(&basic_ini, updated.as_bytes()))?;
         log("OBS monitoring device set to OBS Stream Audio");
         Ok(())
     })();

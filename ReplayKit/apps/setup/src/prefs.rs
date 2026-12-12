@@ -122,12 +122,12 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    // written as bom-less utf-8, which is what every reader of this file expects
+    // written as bom-less utf-8 atomically, which is what every reader of this file expects
     pub fn save(&self) -> std::io::Result<()> {
         let dir = prefs_dir();
         fs::create_dir_all(&dir)?;
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        fs::write(prefs_file(), text.as_bytes())
+        replaykit_shared::win32_common::write_file_atomic(&prefs_file(), text.as_bytes())
     }
 }
 
@@ -254,7 +254,11 @@ fn coerce_overlay_position(value: Option<&Value>) -> Map<String, Value> {
         let (Some(x), Some(y)) = (try_to_f64(point.get("x")), try_to_f64(point.get("y"))) else {
             continue;
         };
-        if !x.is_finite() || !y.is_finite() || !(-1.0..=2.0).contains(&x) || !(-1.0..=2.0).contains(&y) {
+        if !x.is_finite()
+            || !y.is_finite()
+            || !(LIMIT_OVERLAY_POSITION_MIN..=LIMIT_OVERLAY_POSITION_MAX).contains(&x)
+            || !(LIMIT_OVERLAY_POSITION_MIN..=LIMIT_OVERLAY_POSITION_MAX).contains(&y)
+        {
             continue;
         }
         result.insert(style.into(), json!({ "x": x, "y": y }));
@@ -285,21 +289,27 @@ fn coerce_game_overrides(value: Option<&Value>) -> Vec<HashMap<String, String>> 
         return result;
     };
     let mut seen = HashSet::new();
-    for item in items.iter().take(32) {
+    for item in items.iter().take(LIMIT_SCREENSHARE_GAME_OVERRIDES_MAX) {
         let Some(map) = item.as_object() else { continue };
         let token_src = map
             .get("token")
             .filter(|v| !v.is_null() && !value_as_string(Some(v)).is_empty())
             .or_else(|| map.get("value"));
-        let token = clean_override_text(token_src, 512);
-        let exe_name = clean_override_text(map.get("exeName"), 96);
-        if token.is_empty() || exe_name.is_empty() || !exe_name.to_ascii_lowercase().ends_with(".exe") {
+        let token = clean_override_text(token_src, LIMIT_SCREENSHARE_GAME_WINDOW_MAX_LENGTH as usize);
+        let exe_name = clean_override_text(map.get("exeName"), LIMIT_GAME_WINDOW_EXE_MAX);
+        if token.is_empty()
+            || exe_name.is_empty()
+            || !exe_name.to_ascii_lowercase().ends_with(".exe")
+            || BLOCKED_GAME_WINDOW_EXES
+                .iter()
+                .any(|b| b.eq_ignore_ascii_case(&exe_name))
+        {
             continue;
         }
         if !seen.insert(token.clone()) {
             continue;
         }
-        let label = clean_override_text(map.get("label"), 256);
+        let label = clean_override_text(map.get("label"), LIMIT_GAME_WINDOW_LABEL_MAX);
         let mut entry = HashMap::new();
         entry.insert("token".into(), token.clone());
         entry.insert("value".into(), token);
@@ -308,8 +318,8 @@ fn coerce_game_overrides(value: Option<&Value>) -> Vec<HashMap<String, String>> 
             if !label.is_empty() { label } else { format!("[{exe_name}]") },
         );
         entry.insert("exeName".into(), exe_name);
-        let title = clean_override_text(map.get("title"), 160);
-        let class_name = clean_override_text(map.get("className"), 120);
+        let title = clean_override_text(map.get("title"), LIMIT_GAME_WINDOW_TITLE_MAX);
+        let class_name = clean_override_text(map.get("className"), LIMIT_GAME_WINDOW_CLASS_MAX);
         if !title.is_empty() {
             entry.insert("title".into(), title);
         }
@@ -463,7 +473,7 @@ pub fn load_prefs(clean_install: bool) -> Preferences {
     }
 
     let mut share_mode = get_str("share_mode", DEFAULT_SHARE_MODE);
-    if share_mode == "share_bridge" {
+    if share_mode == "share_bridge" || share_mode == "virtual_camera_legacy" {
         share_mode = DEFAULT_SHARE_MODE.into();
     }
     if !ALLOWED_SHARE_MODES.contains(&share_mode.as_str()) {
@@ -474,7 +484,7 @@ pub fn load_prefs(clean_install: bool) -> Preferences {
     }
 
     let mut discord_output_mode = get_str("discord_output_mode", DEFAULT_DISCORD_OUTPUT_MODE);
-    if discord_output_mode == "share_bridge" {
+    if discord_output_mode == "share_bridge" || discord_output_mode == "virtual_camera_legacy" {
         discord_output_mode = DEFAULT_DISCORD_OUTPUT_MODE.into();
     }
     if !ALLOWED_DISCORD_OUTPUT_MODES.contains(&discord_output_mode.as_str()) {
@@ -517,8 +527,13 @@ pub fn load_prefs(clean_install: bool) -> Preferences {
     }
     let screenshare_game_overrides = coerce_game_overrides(data.get("screenshare_game_overrides"));
 
+    let mut recording_preset = get_str("recording_preset", DEFAULT_RECORDING_PRESET);
+    if !LIMIT_RECORDING_PRESETS.contains(&recording_preset.as_str()) {
+        recording_preset = DEFAULT_RECORDING_PRESET.into();
+    }
+
     Preferences {
-        recording_preset: get_str("recording_preset", DEFAULT_RECORDING_PRESET),
+        recording_preset,
         input_overlay_enabled,
         overlay_style,
         bongo_mode,

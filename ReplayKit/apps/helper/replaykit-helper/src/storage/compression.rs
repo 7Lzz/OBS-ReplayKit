@@ -7,7 +7,7 @@ use crate::shared::windows_env::{
     VIDEO_TOOLS_FFPROBE_SHA256, sha256_file_hex, video_tool_valid,
 };
 use crate::state::{constants, state};
-use crate::storage::compression_output::{self, kill_child_pid};
+use crate::storage::compression_output::{self, ChildKiller, DoneGuard};
 use crate::storage::compression_profile;
 use crate::storage::file_util;
 use crate::win32;
@@ -341,17 +341,19 @@ pub fn test_hw_encoder_available(ffmpeg_path: &str, encoder: &str) -> bool {
             return false;
         }
     };
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
+    let killer_out = killer.clone();
+    let killer_err = killer.clone();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let out_handle = std::thread::spawn(move || {
         stdout
-            .map(|r| compression_output::read_bounded_for_child(r, pid))
+            .map(|r| compression_output::read_bounded_for_child(r, killer_out))
             .unwrap_or_default()
     });
     let err_handle = std::thread::spawn(move || {
         stderr
-            .map(|r| compression_output::read_bounded_for_child(r, pid))
+            .map(|r| compression_output::read_bounded_for_child(r, killer_err))
             .unwrap_or_default()
     });
     let deadline = Instant::now() + Duration::from_millis(5000);
@@ -507,8 +509,9 @@ pub fn invoke_native_capture(
         .spawn()
         .map_err(|e| e.to_string())?;
 
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
     let done = Arc::new(AtomicBool::new(false));
+    let _done_guard = DoneGuard(done.clone());
     let timed_out = Arc::new(AtomicBool::new(false));
     let cancelled = Arc::new(AtomicBool::new(false));
 
@@ -516,18 +519,19 @@ pub fn invoke_native_capture(
     let timed_w = timed_out.clone();
     let canc_w = cancelled.clone();
     let cancel_ext = cancel.cloned();
+    let killer_w = killer.clone();
     let watchdog = std::thread::spawn(move || {
         let start = Instant::now();
         let limit = Duration::from_millis(timeout_ms);
-        while !done_w.load(Ordering::Relaxed) {
+        while !done_w.load(Ordering::Acquire) {
             if cancel_ext.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
                 canc_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             if start.elapsed() >= limit {
                 timed_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -568,10 +572,11 @@ pub fn invoke_native_capture(
         }
     }
 
-    let status = child.wait().map_err(|e| e.to_string())?;
-    done.store(true, Ordering::Relaxed);
+    let status_res = child.wait().map_err(|e| e.to_string());
+    done.store(true, Ordering::Release);
     let _ = watchdog.join();
     let stderr_text = stderr_thread.join().unwrap_or_default();
+    let status = status_res?;
 
     if cancelled.load(Ordering::Relaxed) || cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
         return Err("Cancelled".into());
@@ -608,8 +613,9 @@ pub fn invoke_native_progress(
         cmd.current_dir(wd);
     }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
     let done = Arc::new(AtomicBool::new(false));
+    let _done_guard = DoneGuard(done.clone());
     let timed_out = Arc::new(AtomicBool::new(false));
     let cancelled = Arc::new(AtomicBool::new(false));
 
@@ -617,18 +623,19 @@ pub fn invoke_native_progress(
     let timed_w = timed_out.clone();
     let canc_w = cancelled.clone();
     let cancel_ext = cancel.cloned();
+    let killer_w = killer.clone();
     let watchdog = std::thread::spawn(move || {
         let start = Instant::now();
         let limit = Duration::from_millis(timeout_ms);
-        while !done_w.load(Ordering::Relaxed) {
+        while !done_w.load(Ordering::Acquire) {
             if cancel_ext.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
                 canc_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             if start.elapsed() >= limit {
                 timed_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -658,10 +665,11 @@ pub fn invoke_native_progress(
         }
     }
 
-    let status = child.wait().map_err(|e| e.to_string())?;
-    done.store(true, Ordering::Relaxed);
+    let status_res = child.wait().map_err(|e| e.to_string());
+    done.store(true, Ordering::Release);
     let _ = watchdog.join();
     let err_text = stderr_thread.join().unwrap_or_default();
+    let status = status_res?;
 
     if cancelled.load(Ordering::Relaxed) || cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
         return Err("Cancelled".into());
@@ -767,11 +775,13 @@ fn read_compress_comment(ffprobe: &str, path: &Path) -> Option<String> {
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
+    let killer_out = killer.clone();
+    let killer_err = killer.clone();
     let stdout = child.stdout.take()?;
     let stderr = child.stderr.take()?;
-    let out_h = std::thread::spawn(move || compression_output::read_bounded_for_child(stdout, pid));
-    let err_h = std::thread::spawn(move || compression_output::read_bounded_for_child(stderr, pid));
+    let out_h = std::thread::spawn(move || compression_output::read_bounded_for_child(stdout, killer_out));
+    let err_h = std::thread::spawn(move || compression_output::read_bounded_for_child(stderr, killer_err));
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut timed_out = false;
     let code = loop {
@@ -906,8 +916,9 @@ pub fn compress_video_for_target(
                     &[("pass", pass.to_string()), ("code", "-1".into())],
                 )
             })?;
-        let pid = child.id();
-        let done = AtomicBool::new(false);
+        let killer = ChildKiller::from_child(&child);
+        let done = Arc::new(AtomicBool::new(false));
+        let _done_guard = DoneGuard(done.clone());
         let timed_out = AtomicBool::new(false);
         let start = Instant::now();
         let stderr_pipe = child.stderr.take();
@@ -916,16 +927,21 @@ pub fn compress_video_for_target(
         let mut last_pct = -1;
 
         let stderr = std::thread::scope(|scope| {
-            let watchdog = scope.spawn(|| {
+            let done_w = done.clone();
+            let killer_w = killer.clone();
+            let killer_err = killer.clone();
+            let timed_ref = &timed_out;
+            let cancel_ref = cancel;
+            let watchdog = scope.spawn(move || {
                 let limit = Duration::from_secs(7200);
-                while !done.load(Ordering::Relaxed) {
-                    if cancel.load(Ordering::Relaxed) {
-                        kill_child_pid(pid);
+                while !done_w.load(Ordering::Acquire) {
+                    if cancel_ref.load(Ordering::Relaxed) {
+                        killer_w.kill();
                         break;
                     }
                     if start.elapsed() >= limit {
-                        timed_out.store(true, Ordering::Relaxed);
-                        kill_child_pid(pid);
+                        timed_ref.store(true, Ordering::Relaxed);
+                        killer_w.kill();
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(25));
@@ -933,7 +949,7 @@ pub fn compress_video_for_target(
             });
             let stderr_thread = scope.spawn(move || {
                 stderr_pipe
-                    .map(|r| crate::storage::compression_output::read_bounded_for_child(r, pid).text)
+                    .map(|r| crate::storage::compression_output::read_bounded_for_child(r, killer_err).text)
                     .unwrap_or_default()
             });
 

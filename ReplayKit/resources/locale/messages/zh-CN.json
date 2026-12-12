@@ -2977,9 +2977,33 @@
     "source": "885d8fed7778d64a",
     "text": "无效的编辑器源。"
   },
+  "editor.badLayerEmpty": {
+    "source": "f17e8e7dbbbfd1f3",
+    "text": "图层列表为空"
+  },
   "editor.badLayerError": {
     "source": "8cf513ebb4050610",
     "text": "图层无效：{error}"
+  },
+  "editor.badLayerInvalidField": {
+    "source": "8e669d6f3dc82fc7",
+    "text": "图层参数无效"
+  },
+  "editor.badLayerNotReadable": {
+    "source": "14d2816ac967dbd7",
+    "text": "无法读取该图层"
+  },
+  "editor.badLayerTooMany": {
+    "source": "1aec89b59b73d045",
+    "text": "图层数量过多"
+  },
+  "editor.badLayerTooShort": {
+    "source": "13817d7e7bb89c12",
+    "text": "图层时长过短"
+  },
+  "editor.badLayerUnknownKind": {
+    "source": "3da2632f421b1991",
+    "text": "未知的图层类型"
   },
   "editor.badPresets": {
     "source": "87633b8caf4c4c33",
@@ -3016,6 +3040,10 @@
   "editor.badVideoLookError": {
     "source": "1ea995696f2aa08a",
     "text": "视频效果无效：{error}"
+  },
+  "editor.badVideoLookInvalid": {
+    "source": "35849ef6ff3fc0e7",
+    "text": "存在无效的参数值"
   },
   "editor.birthdayCake": {
     "source": "b226c5f682a5db53",
@@ -3120,6 +3148,10 @@
   "editor.clipLengthCouldNotBeRead": {
     "source": "6b588bcfb96e7552",
     "text": "无法读取剪辑的时长。"
+  },
+  "editor.clipTooShortToRender": {
+    "source": "d31fdc9e31846c84",
+    "text": "请至少选择 0.5 秒后再渲染。"
   },
   "editor.closeThePanel": {
     "source": "1b70f85cf11ab8cc",
@@ -3893,6 +3925,10 @@
     "source": "05b7834b6881ac51",
     "text": "心形眼"
   },
+  "editor.height": {
+    "source": "646ef0fbcbc58edf",
+    "text": "高度"
+  },
   "editor.highVoltage": {
     "source": "a29ccf0b79369fb8",
     "text": "高压"
@@ -4421,6 +4457,10 @@
     "source": "1b0933758fa84fd3",
     "text": "没有匹配的贴纸。"
   },
+  "editor.noWaveform": {
+    "source": "19077ddc4c3febb9",
+    "text": "无法获取波形数据。"
+  },
   "editor.notAnMp4WithAReadable": {
     "source": "d14939c726656509",
     "text": "不是包含可读 moov 盒的 mp4"
@@ -4676,6 +4716,10 @@
   "editor.resetThisAudioToDefault": {
     "source": "ff9c452a26030859",
     "text": "将此音频重置为默认"
+  },
+  "editor.resetThisLayerToDefault": {
+    "source": "fb08f9142c1c4565",
+    "text": "将此图层重置为默认"
   },
   "editor.resetToDefault": {
     "source": "1a96583e1f7078fc",
@@ -5165,6 +5209,10 @@
     "source": "9bd7c7d48e049bbe",
     "text": "导出 GIF 耗时过长。"
   },
+  "editor.theLayerWentBackToDefault": {
+    "source": "840614f91d8e074e",
+    "text": "图层已恢复为默认。撤销可以还原。"
+  },
   "editor.theLookOfThisVideo": {
     "source": "5df78e83c57aedec",
     "text": "此视频的外观"
@@ -5389,6 +5437,14 @@
     "source": "dca6c6c0185e2fea",
     "text": "切换全屏"
   },
+  "editor.tooManyAudioImports": {
+    "source": "0d5236a6bf7ddba3",
+    "text": "单个剪辑最多可导入 {max} 个音频文件。"
+  },
+  "editor.tooManyAudioSegments": {
+    "source": "13c21415502c6bf7",
+    "text": "单个剪辑最多可包含 {max} 个音频片段。"
+  },
   "editor.tooManyEditorSources": {
     "source": "760a87be29fc35d8",
     "text": "编辑器中的素材过多。请保存编辑后重新打开编辑器。"
@@ -5401,9 +5457,17 @@
     "source": "af4468f1a5194434",
     "text": "预设过多。请先删除一些。"
   },
+  "editor.tooManySubtitleRows": {
+    "source": "399dcf8c03315c34",
+    "text": "单个剪辑最多可包含 {max} 条字幕轨道。"
+  },
   "editor.tooManySubtitles": {
     "source": "e4dec3dca173da94",
     "text": "字幕过多"
+  },
+  "editor.tooManyVideoPieces": {
+    "source": "86f6123e0d2aa862",
+    "text": "视频轨道最多可包含 {max} 个片段。"
   },
   "editor.top": {
     "source": "27644f0497fd9849",
@@ -5533,6 +5597,10 @@
     "source": "fe644d585b2f7491",
     "text": "视频预设"
   },
+  "editor.videoSizeUnknown": {
+    "source": "e07a8c307399bf59",
+    "text": "无法读取视频尺寸。"
+  },
   "editor.videoSpeed": {
     "source": "7fb0bbb0d57e488a",
     "text": "视频速度"
@@ -5557,6 +5625,10 @@
     "source": "3034a18f12081b87",
     "text": "请稍候，或开启“逐帧精确”。"
   },
+  "editor.waitUntilChangesFinish": {
+    "source": "2c1fd2e4360f8dac",
+    "text": "请等待当前编辑完成。"
+  },
   "editor.waitUntilTheAudioHasBeen": {
     "source": "2675419915fcf036",
     "text": "等待音频添加完成"
@@ -5572,6 +5644,14 @@
   "editor.widescreen": {
     "source": "1f30d6d4e794705f",
     "text": "宽屏"
+  },
+  "editor.width": {
+    "source": "3a0ccd6c46877a87",
+    "text": "宽度"
+  },
+  "editor.widthHeightAndRotation": {
+    "source": "85a275e9be759511",
+    "text": "{width}% × {height}% · {rotation}°"
   },
   "editor.windowsDefault": {
     "source": "ae0e6b2e37c1d3d5",
@@ -5692,6 +5772,14 @@
   "helper.expectedSrcAndState1Or": {
     "source": "8a065c6b75d7531e",
     "text": "参数应为 src 和 state（1 或 0）。"
+  },
+  "helper.failedToOpenLogFolder": {
+    "source": "066e20fdb205f37e",
+    "text": "无法打开日志文件夹。"
+  },
+  "helper.failedToOpenNotificationLink": {
+    "source": "87ec234e340b5ee1",
+    "text": "无法打开该链接。"
   },
   "helper.helperAcceptLoopFailed": {
     "source": "c74363cfd3f86728",
@@ -6511,6 +6599,10 @@
     "source": "40cfcace937f87cc",
     "text": "更改头像"
   },
+  "settings.changingLanguageRequiresObsRestart": {
+    "source": "de490f05d9c44a2c",
+    "text": "更改语言需要重启 OBS。"
+  },
   "settings.checkForObsUpdates": {
     "source": "5907dde391682655",
     "text": "检查 OBS 更新"
@@ -6806,10 +6898,6 @@
   "settings.couldNotPrepareGameCaptureError": {
     "source": "72dde85c544887f1",
     "text": "无法准备游戏采集：{error}"
-  },
-  "settings.couldNotPrepareTheSelectedObs": {
-    "source": "2bca2c73a5885c9b",
-    "text": "无法准备所选的 OBS 主题。"
   },
   "settings.couldNotPrepareWindowCaptureError": {
     "source": "c93c972c1a4b6277",
@@ -8895,6 +8983,10 @@
     "source": "a7e3368539a46fa5",
     "text": "无法重新下载 ReplayKit 安装文件：{error}"
   },
+  "settings.setupFileDownloadHint": {
+    "source": "859929c3c6cfca7a",
+    "text": "请确保 OBSReplayKit.exe 可用或检查网络连接 ({reason})。"
+  },
   "settings.setupFileGithubUnreachable": {
     "source": "b451fc634d8f1585",
     "text": "无法重新下载 ReplayKit 安装文件：无法连接到 GitHub（{error}）。请检查网络后重试，或从 GitHub 运行一次最新的 OBSReplayKit.exe。"
@@ -9537,6 +9629,10 @@
     "source": "9fa56c2b44efa14a",
     "text": "窗口行为"
   },
+  "settings.windowsErrorCode": {
+    "source": "cd6901a02d995cd3",
+    "text": "Windows 错误 {code}"
+  },
   "settings.windowsOs": {
     "source": "823d6f28ea1d81e1",
     "text": "Windows 系统"
@@ -9749,10 +9845,6 @@
     "source": "a7d43b1dcafa8add",
     "text": "无法创建卸载窗口。"
   },
-  "setup.couldNotStartObsThemePreparation": {
-    "source": "352722e3d9911e66",
-    "text": "无法开始准备 OBS 主题。"
-  },
   "setup.createsTheClipFolders": {
     "source": "4255177f94e7e30a",
     "text": "创建片段文件夹。"
@@ -9809,9 +9901,25 @@
     "source": "3a97cdc3147593cd",
     "text": "下载内容超出大小限制。"
   },
+  "setup.downloadHttpStatusError": {
+    "source": "12b1d7a6eaacfa26",
+    "text": "下载失败 (HTTP {status})。"
+  },
+  "setup.downloadRequestFailed": {
+    "source": "713aad6d4e955028",
+    "text": "下载请求失败。"
+  },
   "setup.downloadSizeDoesNotMatchThe": {
     "source": "8897d80917db2e31",
     "text": "下载大小与发布信息不符。"
+  },
+  "setup.downloadTimedOut": {
+    "source": "fa5a5bf4c91b950d",
+    "text": "下载超时。"
+  },
+  "setup.downloadTooManyRedirects": {
+    "source": "9b94012e863b4024",
+    "text": "下载时重定向次数过多。"
   },
   "setup.downloadUrlIsNotTrusted": {
     "source": "5635662d4a2c75c9",
@@ -10028,10 +10136,6 @@
   "setup.obsStudioWasUninstalledToo": {
     "source": "df15d941c6265ab8",
     "text": "OBS Studio 也已被卸载。"
-  },
-  "setup.obsThemePreparationTimedOut": {
-    "source": "4ba35eba6805b4f7",
-    "text": "OBS 主题准备超时。"
   },
   "setup.obsVersionNeeded": {
     "source": "7c539494daa8d5db",
@@ -11496,6 +11600,14 @@
   "update.nameInstalled": {
     "source": "020edde2e971403f",
     "text": "{name}（已安装）"
+  },
+  "update.networkRequestFailed": {
+    "source": "a1f10cd25b9387a9",
+    "text": "网络请求失败。"
+  },
+  "update.networkResponseTooLarge": {
+    "source": "ddb2e261d93f6f8f",
+    "text": "服务器响应过大。"
   },
   "update.noGithubReleaseHasBeenPublished": {
     "source": "3be6f52c2b0d589c",

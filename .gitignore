@@ -26,19 +26,25 @@ ReplayKit/apps/helper/obj/
 /ReplayKit/ui/pages/helper-endpoint.js
 
 # runtime state the installer and helper write into the users appdata; ignored in case a live folder is ever copied into the repo, so credentials, cookies and per-user paths can never be committed
+user-data/
 helper_config.json
 clips_db.json
 game_mappings.json
 ReplayKit/resources/game-icons/
 clips_index.json
+clips_index.json.error.txt
 compression_history.json
 edit_drafts.json
+editor_presets.json
 deleted_history.json
+defaults_applied.json
 profile_picture.png
 share_cover_*
 notifications.json
 window_state.ini
 hotkey_capture_signal.json
+role_host_stopped.txt
+update_pending.json
 auth.dat
 auth.jar
 auth_cookies.txt

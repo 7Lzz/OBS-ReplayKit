@@ -1,5 +1,6 @@
 // pictures and gifs the editor lays over the video: a shape or a sticker the page drew and sent as png, or a gif, png or jpeg from the picker. each is kept as it came, by a hash of its bytes, in the clip cache where the saved copy reads it; only those three formats are taken, told apart by their first bytes rather than their names
-use crate::editor::audio_imports::{self, Sha1};
+use crate::clips::util::Sha1;
+use crate::editor::{audio_imports, limits};
 use crate::http::{HttpRequest, connection};
 use crate::locales;
 use crate::log;
@@ -12,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
 pub const UPLOAD_PATH: &str = "/import-media/upload";
-const MAX_BYTES: i64 = 50 * 1024 * 1024;
+const MAX_BYTES: i64 = limits::MEDIA_IMPORT_MAX_BYTES;
 const EXTENSIONS: &[&str] = &[".png", ".gif", ".jpg"];
 
 fn root_dir() -> PathBuf {
@@ -108,6 +109,9 @@ pub fn from_path(path_str: &str) -> Value {
         return fail(&name, locales::message("editor.fileCannotBeUsed", &[]));
     }
     let path = Path::new(path_str);
+    if file_util::is_reparse_point(path) {
+        return fail(&name, locales::message("editor.fileCannotBeUsed", &[]));
+    }
     if !path.is_file() {
         return fail(&name, locales::message("editor.fileWasNotFound", &[]));
     }
@@ -125,13 +129,23 @@ pub fn from_path(path_str: &str) -> Value {
     if len > MAX_BYTES {
         return fail(&name, locales::message("editor.fileLargerThan50Mb", &[]));
     }
+    let mut too_large = false;
     match receive(&name, |out| {
         let mut buf = [0u8; 65536];
         let mut hasher = Sha1::new();
+        let mut copied: i64 = 0;
         loop {
             let n = input.read(&mut buf)?;
             if n == 0 {
                 break;
+            }
+            copied = copied.saturating_add(n as i64);
+            if copied > MAX_BYTES {
+                too_large = true;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "media exceeds maximum size",
+                ));
             }
             out.write_all(&buf[..n])?;
             hasher.update(&buf[..n]);
@@ -139,6 +153,7 @@ pub fn from_path(path_str: &str) -> Value {
         Ok(hasher.finalize_hex16())
     }) {
         Ok(v) => v,
+        Err(_) if too_large => fail(&name, locales::message("editor.fileLargerThan50Mb", &[])),
         Err(e) => {
             log::write(&format!("MediaImports: {name}: {e}"));
             fail(&name, locales::message("editor.fileCouldNotBeOpened", &[]))

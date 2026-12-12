@@ -1,5 +1,6 @@
 // loopback TCP listener and fixed worker thread pool for the helper HTTP server
-use crate::http::{connection, events};
+use crate::http::request::HttpRequest;
+use crate::http::{connection, events, response};
 use crate::log;
 use crate::parent_watchdog;
 use crate::state::{constants, state};
@@ -20,8 +21,110 @@ use windows::Win32::Networking::WinSock::{
 
 const MAX_WAITING_CONNECTIONS: usize = 256;
 const REPLY_POOL_THREADS: usize = 4;
+const DISPATCH_POOL_THREADS: usize = 8;
+const MAX_STREAM_THREADS: usize = 48;
+const MAX_RENDER_THREADS: usize = 8;
 
 static QUEUED_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_STREAM_THREADS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_RENDER_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+struct RenderSlotGuard;
+impl Drop for RenderSlotGuard {
+    fn drop(&mut self) {
+        ACTIVE_RENDER_THREADS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_render_slot() -> Option<RenderSlotGuard> {
+    let mut cur = ACTIVE_RENDER_THREADS.load(Ordering::Acquire);
+    while cur < MAX_RENDER_THREADS {
+        match ACTIVE_RENDER_THREADS.compare_exchange_weak(
+            cur,
+            cur + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return Some(RenderSlotGuard),
+            Err(next) => cur = next,
+        }
+    }
+    None
+}
+
+struct StreamSlotGuard;
+impl Drop for StreamSlotGuard {
+    fn drop(&mut self) {
+        ACTIVE_STREAM_THREADS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn try_acquire_stream_slot() -> Option<StreamSlotGuard> {
+    let mut cur = ACTIVE_STREAM_THREADS.load(Ordering::Acquire);
+    while cur < MAX_STREAM_THREADS {
+        match ACTIVE_STREAM_THREADS.compare_exchange_weak(
+            cur,
+            cur + 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => return Some(StreamSlotGuard),
+            Err(next) => cur = next,
+        }
+    }
+    None
+}
+
+// spawns a bounded long-lived streaming thread for a freshly classified socket
+fn spawn_stream_connection(mut stream: TcpStream, port: u16) {
+    let Some(slot) = try_acquire_stream_slot() else {
+        response::send_plain(&mut stream, 503, "Too many active streams");
+        return;
+    };
+    let res = std::thread::Builder::new()
+        .name("http-stream".into())
+        .spawn(move || {
+            let _slot = slot;
+            connection::handle_connection_lane(stream, port, true);
+        });
+    if res.is_err() {
+        log::write("http-stream thread spawn failed");
+    }
+}
+
+// hands off a streaming request that arrived on a main worker (split first packet or keep-alive reuse) without pinning main_pool
+pub fn spawn_stream_request(mut writer: TcpStream, mut req: HttpRequest, port: u16) {
+    let Some(slot) = try_acquire_stream_slot() else {
+        response::send_plain(&mut writer, 503, "Too many active streams");
+        return;
+    };
+    let res = std::thread::Builder::new()
+        .name("http-stream".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = connection::dispatch_request(&mut writer, &mut req, port);
+        });
+    if res.is_err() {
+        log::write("http-stream handoff thread spawn failed");
+    }
+}
+
+// hands off a long-running synchronous render (/trim) off main_pool so multi-minute encodes never starve API requests
+pub fn spawn_render_request(mut writer: TcpStream, mut req: HttpRequest, port: u16) {
+    let Some(slot) = try_acquire_render_slot() else {
+        response::send_plain(&mut writer, 503, "Too many active renders");
+        return;
+    };
+    let res = std::thread::Builder::new()
+        .name("http-render".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = connection::dispatch_request(&mut writer, &mut req, port);
+        });
+    if res.is_err() {
+        log::write("http-render handoff thread spawn failed");
+    }
+}
 
 // lets kept-alive connections yield cleanly instead of pinning a worker while burst traffic is queued
 pub fn has_queued_work() -> bool {
@@ -39,7 +142,10 @@ struct WorkerPool {
 }
 
 impl WorkerPool {
-    fn new(name: &'static str, threads: usize, track_global: bool) -> Self {
+    fn new_with_handler<F>(name: &'static str, threads: usize, track_global: bool, handler: F) -> Self
+    where
+        F: Fn(TcpStream, u16) + Send + Sync + 'static,
+    {
         let state = Arc::new((
             Mutex::new(QueueState {
                 queue: VecDeque::with_capacity(64),
@@ -47,9 +153,11 @@ impl WorkerPool {
             }),
             Condvar::new(),
         ));
+        let handler = Arc::new(handler);
         let count = threads.max(1);
         for idx in 0..count {
             let shared = Arc::clone(&state);
+            let h = Arc::clone(&handler);
             let _ = std::thread::Builder::new()
                 .name(format!("{name}-{idx}"))
                 .spawn(move || {
@@ -70,7 +178,7 @@ impl WorkerPool {
                             popped
                         };
                         if let Some((stream, port)) = item {
-                            connection::handle_connection(stream, port);
+                            h(stream, port);
                         }
                     }
                 });
@@ -79,6 +187,12 @@ impl WorkerPool {
             state,
             track_global,
         }
+    }
+
+    fn new(name: &'static str, threads: usize, track_global: bool) -> Self {
+        Self::new_with_handler(name, threads, track_global, |stream, port| {
+            connection::handle_connection(stream, port);
+        })
     }
 
     fn submit(&self, stream: TcpStream, port: u16) {
@@ -250,9 +364,22 @@ fn run_accept_loop_with_stop(
     enforce_parent: bool,
     stop: Option<&std::sync::atomic::AtomicBool>,
 ) -> io::Result<()> {
-    let main_pool = WorkerPool::new("http-worker", constants::max_connection_threads(), true);
+    let main_pool = Arc::new(WorkerPool::new("http-worker", constants::max_connection_threads(), true));
     // plugin replies must never wait behind main workers blocked on OBS IPC
-    let reply_pool = WorkerPool::new("http-reply", REPLY_POOL_THREADS, false);
+    let reply_pool = Arc::new(WorkerPool::new("http-reply", REPLY_POOL_THREADS, false));
+    // classify connections off the single accept thread so a silent speculative socket never stalls accept()
+    let main_ref = Arc::clone(&main_pool);
+    let reply_ref = Arc::clone(&reply_pool);
+    let dispatch_pool = WorkerPool::new_with_handler(
+        "http-dispatch",
+        DISPATCH_POOL_THREADS,
+        false,
+        move |stream, p| match classify_connection(&stream) {
+            RouteLane::Normal => main_ref.submit(stream, p),
+            RouteLane::Reply => reply_ref.submit(stream, p),
+            RouteLane::LongLivedStream => spawn_stream_connection(stream, p),
+        },
+    );
     let mut idle_tick = Instant::now();
     while !state().is_shutdown() && !stop.is_some_and(|s| s.load(Ordering::Acquire)) {
         if enforce_parent && !parent_watchdog::check_alive() {
@@ -269,20 +396,13 @@ fn run_accept_loop_with_stop(
         match listener.accept() {
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
-                match classify_connection(&stream) {
-                    RouteLane::Normal => main_pool.submit(stream, port),
-                    RouteLane::Reply => reply_pool.submit(stream, port),
-                    RouteLane::LongLivedStream => {
-                        let _ = std::thread::Builder::new()
-                            .name("http-stream".into())
-                            .spawn(move || connection::handle_connection(stream, port));
-                    }
-                }
+                dispatch_pool.submit(stream, port);
             }
             Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => {
+                dispatch_pool.close();
                 main_pool.close();
                 reply_pool.close();
                 events::notify_shutdown();
@@ -290,6 +410,7 @@ fn run_accept_loop_with_stop(
             }
         }
     }
+    dispatch_pool.close();
     main_pool.close();
     reply_pool.close();
     events::notify_shutdown();

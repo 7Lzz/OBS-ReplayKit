@@ -414,7 +414,7 @@
   // driver actions stay unavailable until the settings response supplies its state.
   let shareAudioInstalled = null;
 
-  const compressionByPreset = {
+  const compressionByPreset = SETTING_LIMITS.compressionByPreset || {
     performance:"lower_gpu",
     balanced:"balanced",
     quality:"smaller_files",
@@ -976,7 +976,7 @@
   }
 
   // the shell drops a view that has been out of sight for a while, and changes not saved yet or a save on its way would go with it
-  window.__rkCanUnload = () => !dirty && !saveInFlight && !restartPending;
+  window.__rkCanUnload = () => !dirty && !saveInFlight && !restartPending && !autoSaveTimer && !overlayPreviewTouched && !leaving;
 
   // record is an edit made here, which saves itself; a refresh of what was saved is not, and neither is a save that failed, which waits for the next edit
   function markDirty(record = true) {
@@ -1310,7 +1310,7 @@
     const total = (parts && (parts[1] !== undefined || parts[2] !== undefined))
       ? (parseInt(parts[1] || "0", 10) * 60) + parseInt(parts[2] || "0", 10)
       : parseInt(raw, 10);
-    return Number.isFinite(total) ? Math.max(REPLAY_SECONDS_MIN, Math.min(REPLAY_SECONDS_MAX, total)) : 90;
+    return Number.isFinite(total) ? Math.max(REPLAY_SECONDS_MIN, Math.min(REPLAY_SECONDS_MAX, total)) : SETTING_DEFAULTS.replaySeconds;
   }
 
   function replaySecondsLabel(value) {
@@ -1328,32 +1328,32 @@
 
   function clampOverlayOpacity(value) {
     const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayOpacity.min, Math.min(SETTING_LIMITS.overlayOpacity.max, n)) : 100;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayOpacity.min, Math.min(SETTING_LIMITS.overlayOpacity.max, n)) : SETTING_DEFAULTS.overlayOpacity;
   }
 
   function clampAudioVolume(value) {
     const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.desktopAudioVolume.min, Math.min(SETTING_LIMITS.desktopAudioVolume.max, n)) : 100;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.desktopAudioVolume.min, Math.min(SETTING_LIMITS.desktopAudioVolume.max, n)) : SETTING_DEFAULTS.desktopAudioVolume;
   }
 
   function clampOverlayScale(value) {
     const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayScale.min, Math.min(SETTING_LIMITS.overlayScale.max, n)) : 100;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayScale.min, Math.min(SETTING_LIMITS.overlayScale.max, n)) : SETTING_DEFAULTS.overlayScale;
   }
 
   function clampHueShift(value) {
     const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayHueShift.min, Math.min(SETTING_LIMITS.overlayHueShift.max, n)) : 0;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayHueShift.min, Math.min(SETTING_LIMITS.overlayHueShift.max, n)) : SETTING_DEFAULTS.overlayHueShift;
   }
 
   function clampOverlayRotation(value) {
     const n = parseInt(value, 10);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayRotation.min, Math.min(SETTING_LIMITS.overlayRotation.max, n)) : 0;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.overlayRotation.min, Math.min(SETTING_LIMITS.overlayRotation.max, n)) : SETTING_DEFAULTS.overlayRotation;
   }
 
   function clampSwitchDelay(value) {
     const n = parseFloat(value);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.screenshareSwitchDelaySeconds.min, Math.min(SETTING_LIMITS.screenshareSwitchDelaySeconds.max, n)) : 1;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.screenshareSwitchDelaySeconds.min, Math.min(SETTING_LIMITS.screenshareSwitchDelaySeconds.max, n)) : SETTING_DEFAULTS.screenshareSwitchDelaySeconds;
   }
 
   // colour maths + the floating picker now come from the shared _color-picker partial (window.RKColor / window.openColorDialog)
@@ -1362,7 +1362,7 @@
 
   function clampMotionBlurStrength(value) {
     const n = parseFloat(value);
-    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.motionBlurStrength.min, Math.min(SETTING_LIMITS.motionBlurStrength.max, n)) : 0.075;
+    return Number.isFinite(n) ? Math.max(SETTING_LIMITS.motionBlurStrength.min, Math.min(SETTING_LIMITS.motionBlurStrength.max, n)) : SETTING_DEFAULTS.motionBlurStrength;
   }
 
   function setSliderFill(slider, value, min, max) {
@@ -1401,7 +1401,7 @@
   function syncSwitchDelayControl(value) {
     const delay = clampSwitchDelay(value);
     els.screenshareSwitchDelay.value = String(delay);
-    setSliderFill(els.screenshareSwitchDelay, delay, 0.05, 5);
+    setSliderFill(els.screenshareSwitchDelay, delay, SETTING_LIMITS.screenshareSwitchDelaySeconds.min, SETTING_LIMITS.screenshareSwitchDelaySeconds.max);
     els.screenshareSwitchDelayValue.value = delay.toFixed(2);
   }
 
@@ -1680,7 +1680,7 @@
     const speed = Math.max(SETTING_LIMITS.bongoSpeed.min, Math.min(SETTING_LIMITS.bongoSpeed.max, Number(state.bongoSpeed ?? DEFAULT_BONGO_SPEED) || DEFAULT_BONGO_SPEED));
     els.bongoSpeed.value = String(speed);
     els.bongoSpeedValue.value = speed.toFixed(1) + "x";
-    setSliderFill(els.bongoSpeed, speed, 0.1, 3);
+    setSliderFill(els.bongoSpeed, speed, SETTING_LIMITS.bongoSpeed.min, SETTING_LIMITS.bongoSpeed.max);
     refreshFieldResetState("bongoSpeed", DEFAULT_BONGO_SPEED);
   }
 
@@ -1942,7 +1942,9 @@
     els.editorAutoplay.checked = !!state.editorAutoplay;
     els.editorLoopPreview.checked = !!state.editorLoopPreview;
     setComboValue(els.editorSeekStep, String(settingOr("editorSeekStep")), false);
-    setComboValue(els.gifFrameDelay, ["2", "3", "4", "5", "10"].includes(String(state.gifFrameDelay)) ? String(state.gifFrameDelay) : "3", false);
+    const validGifDelays = SETTING_LIMITS.gifFrameDelays || ["2", "3", "4", "5", "10"];
+    const defaultGifDelay = String(SETTING_DEFAULTS.gifFrameDelay);
+    setComboValue(els.gifFrameDelay, validGifDelays.includes(String(state.gifFrameDelay)) ? String(state.gifFrameDelay) : defaultGifDelay, false);
     els.editorWheelZoom.checked = !!settingOr("editorWheelZoom");
     setComboValue(els.editorZoomScaling, state.editorZoomScaling === "sharp" ? "sharp" : "smooth", false);
     setComboValue(els.clipAntialiasing, state.clipAntialiasing === "msaa" || state.clipAntialiasing === "fxaa" ? state.clipAntialiasing : "none", false);
@@ -2050,15 +2052,17 @@
     state.trimGpuEncode = els.trimGpuEncode.checked;
     state.editorAutoplay = els.editorAutoplay.checked;
     state.editorLoopPreview = els.editorLoopPreview.checked;
-    state.editorSeekStep = parseInt(comboValue(els.editorSeekStep), 10) || 5;
-    state.gifFrameDelay = [2, 3, 4, 5, 10].includes(parseInt(comboValue(els.gifFrameDelay), 10)) ? parseInt(comboValue(els.gifFrameDelay), 10) : 3;
+    state.editorSeekStep = parseInt(comboValue(els.editorSeekStep), 10) || SETTING_DEFAULTS.editorSeekStep;
+    const validGifDelaysNum = (SETTING_LIMITS.gifFrameDelays || ["2", "3", "4", "5", "10"]).map((v) => parseInt(v, 10));
+    const chosenGifDelay = parseInt(comboValue(els.gifFrameDelay), 10);
+    state.gifFrameDelay = validGifDelaysNum.includes(chosenGifDelay) ? chosenGifDelay : SETTING_DEFAULTS.gifFrameDelay;
     state.editorWheelZoom = els.editorWheelZoom.checked;
     state.editorZoomScaling = comboValue(els.editorZoomScaling) === "sharp" ? "sharp" : "smooth";
     state.clipAntialiasing = ["msaa", "fxaa"].includes(comboValue(els.clipAntialiasing)) ? comboValue(els.clipAntialiasing) : "none";
     state.showCodecTags = els.showCodecTags.checked;
     state.gameRecognition = els.gameRecognition.checked;
     state.discordRichPresence = els.discordRichPresence.checked;
-    state.cardDateFormat = ["relative", "datetime", "short"].includes(comboValue(els.cardDateFormat)) ? comboValue(els.cardDateFormat) : "date";
+    state.cardDateFormat = ["relative", "datetime", "short"].includes(comboValue(els.cardDateFormat)) ? comboValue(els.cardDateFormat) : SETTING_DEFAULTS.cardDateFormat;
     state.uiFont = comboValue(els.uiFont);
     state.language = comboValue(els.language);
     state.debugLoggingEnabled = els.debugLoggingEnabled.checked;
@@ -2718,7 +2722,7 @@
     });
   }
 
-  // Leave without saving drops what is not saved yet (the changes that wait for Restart OBS, or a save that failed): state back to the last saved snapshot, repaint, clear dirty, and reset the in-page overlay preview (drag position + its undo history).
+  // leave without saving drops what is not saved yet (the changes that wait for Restart OBS, or a save that failed): state back to the last saved snapshot, repaint, clear dirty, and reset the in-page overlay preview (drag position + its undo history).
   function revertLocalEdits() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = 0;
@@ -3192,6 +3196,7 @@
     combo.addEventListener("combochange", () => { readUi(); syncShareCoverRows(); markDirty(); });
   });
   els.shareCoverVideoSound.addEventListener("change", () => { readUi(); syncShareCoverRows(); markDirty(); });
+  if (SETTING_LIMITS.shareCoverTextMaxLength) els.shareCoverText.maxLength = SETTING_LIMITS.shareCoverTextMaxLength;
   els.shareCoverText.addEventListener("input", () => { readUi(); syncShareCoverRows(); markDirty(); });
   [
     [els.shareCoverTextColor, els.shareCoverTextColorValue, "share_cover_text_color", "resetShareCoverTextColor"],

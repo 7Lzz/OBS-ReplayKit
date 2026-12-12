@@ -51,7 +51,10 @@ pub fn finish_obs_file(path: &Path, discord_closed_at_save: bool) {
 }
 
 pub fn remove_silent_discord(path: &Path, ffmpeg: &Path, discord_closed_at_save: bool) -> bool {
-    if !discord_closed_at_save || !ffmpeg.is_file() {
+    if !discord_closed_at_save
+        || !ffmpeg.is_file()
+        || crate::editor::job_coordinator::is_path_busy(path)
+    {
         return false;
     }
     let Ok(orig) = clip_files::OriginalFileSnapshot::from_path(path) else {
@@ -63,6 +66,11 @@ pub fn remove_silent_discord(path: &Path, ffmpeg: &Path, discord_closed_at_save:
 
     let mut temp_path: Option<std::path::PathBuf> = None;
     let ready = (|| -> bool {
+        // guard against concurrent file replacements while probing and remuxing, and release before replace_keeping_dates
+        let _reader = clip_files::read_source_guard(path);
+        if crate::editor::job_coordinator::is_path_busy(path) {
+            return false;
+        }
         // hold a read-shared handle across inspection and stream copy so no writer can modify the file in place
         let Ok(mut source) = OpenOptions::new()
             .read(true)

@@ -50,6 +50,15 @@
   var DWELL_WANDER_PX = 8;
   var MAX_PARTS = EDITOR_LIMITS.combinedTracks;
   var MAX_LANES = EDITOR_LIMITS.audioRows;
+  var SUB_ROWS_MAX = EDITOR_LIMITS.subtitleRowsMax || 50;
+  var SUB_CUES_MAX = EDITOR_LIMITS.subtitleCuesMax || 2000;
+  var VIDEO_PIECES_MAX = EDITOR_LIMITS.videoPiecesMax || 64;
+  var VIDEO_OTHER_CLIPS_MAX = EDITOR_LIMITS.videoOtherClipsMax || 8;
+  var AUDIO_IMPORTS_MAX = EDITOR_LIMITS.audioImportsMax || 32;
+  var AUDIO_SEGMENTS_MAX = EDITOR_LIMITS.audioSegmentsMax || 200;
+  var AUDIO_VOLUME_MAX = EDITOR_LIMITS.audioVolumeMax || 4;
+  var AUDIO_FADE_MAX = EDITOR_LIMITS.audioFadeMax || 3600;
+  var LAYER_ASPECT = EDITOR_LIMITS.layerAspect || { min: 0.01, max: 100 };
   // audio files brought in from outside the clip are numbered from here, above any audio stream a clip can have
   var IMPORT_BASE = EDITOR_LIMITS.importBase;
   // a bigger file is turned away here without being sent
@@ -127,6 +136,10 @@
     var vt = { on: false, T: 0, playing: false, ended: false, since: 0, timer: 0, piece: "", dirty: true, fired: 0 };
     var drag = null;
     var cancelLayerDrag = null;
+    var activeLayerDragId = "";
+    var layerHandles = null;
+    var shapePending = {};
+    var layerPreviewUrls = {};
     var dragEvents = new AbortController();
     if (EDITOR_SIGNAL) EDITOR_SIGNAL.addEventListener("abort", function () { dragEvents.abort(); }, { once: true });
     var menu = null;
@@ -141,8 +154,9 @@
     var filmCanvas = null;
 
     function fresh() {
-      return { name: "", key: "", tracks: [], Dsrc: 0, vspeed: 1, vpitch: true, vlink: true, vsess: null, lanes: [], vsegs: [], subs: [], subRows: [], layers: [], fx: RKEditorFx.defaultFx(), nextId: 1, nextImport: 0, importing: 0, picking: false, peaks: {}, selected: "", clipboard: null, history: [], future: [], zoom: 1, extR: 0, initial: "", ready: false };
+      return { name: "", key: "", tracks: [], Dsrc: 0, vspeed: 1, vpitch: true, vlink: true, vsess: null, lanes: [], vsegs: [], subs: [], subRows: [], layers: [], layerSteps: {}, fx: RKEditorFx.defaultFx(), nextId: 1, nextImport: 0, importing: 0, picking: false, peaks: {}, selected: "", clipboard: null, history: [], future: [], zoom: 1, extR: 0, initial: "", ready: false };
     }
+    var pendingImports = [];
 
     // time. the pieces live on the timeline of the saved clip, which is the video divided by its speed; the host talks in seconds of the video
     function D() { return st.Dsrc / st.vspeed; }
@@ -291,6 +305,16 @@
       return v.length === 1 && !v[0].ref && Math.abs(vSpeed(v[0]) - st.vspeed) < EPSILON && Math.abs(v[0].at) < TOUCH && Math.abs(v[0].srcStart) < TOUCH && Math.abs(v[0].srcEnd - st.Dsrc) < TOUCH;
     }
 
+    function hasOutput() {
+      if (st.vsegs.length > 0) return true;
+      if (st.layers.some(function (l) { return l.opacity > 0; })) return true;
+      if (!eng.off && allSegs().some(function (h) {
+        var s = h.seg;
+        return !s.muted && s.volume > 0 && s.parts.some(function (p) { return p.gain > 0 && Math.min(p.srcEnd, srcDuration(p.src)) > p.srcStart; });
+      })) return true;
+      return false;
+    }
+
     // the part of the timeline that is the saved clip: the cut, which reaches past the video on a side when pieces of the video or of the audio do, unless the cut was drawn in from that side
     function windowT() {
       var b = boundsT();
@@ -314,9 +338,10 @@
           hi = Math.max(hi, s.at + (p.off + end - p.srcStart) / s.speed);
         });
       });
-      var start = b.start <= edge && isFinite(lo) ? lo : b.start;
+      if (!isFinite(lo) || !isFinite(hi)) return { start: 0, end: 0 };
+      var start = b.start <= edge ? lo : b.start;
       var end = b.end >= d - edge ? hi : Math.min(b.end, hi);
-      return { start: start, end: isFinite(end) ? Math.max(start, end) : b.end };
+      return { start: start, end: Math.max(start, end) };
     }
     // the saved clip is not the cut of the video as it was recorded, so it has to be put together piece by piece
     function videoEdited() {
@@ -361,7 +386,7 @@
     var readoutKeys = new WeakMap();
     var readoutResize = new ResizeObserver(function () {
       readoutKeys = new WeakMap();
-      placeLayerReadout();
+      paintLayerHandles();
       placeSubReadout();
     });
     if (EDITOR_SIGNAL) EDITOR_SIGNAL.addEventListener("abort", function () { readoutResize.disconnect(); });
@@ -406,12 +431,19 @@
         var box = handles.getBoundingClientRect();
         var start = {x:event.clientX,y:event.clientY,rx:box.left + box.width / 2,ry:box.top + box.height / 2,w:mainTransform.w};
         function move(e) { mainTransform.w = scaleFromPointer(start, e, PIC_SCALE.min, PIC_SCALE.max); paintMainPicture(); }
-        function up() {
+        function up(e) {
           window.removeEventListener("pointermove", move);
           window.removeEventListener("pointerup", up);
           window.removeEventListener("pointercancel", up);
+          cancelLayerDrag = null;
+          if (e && e.type === "pointercancel") {
+            mainTransform.w = start.w;
+            paintMainPicture();
+            return;
+          }
           if (mainTransform.w !== start.w) commit();
         }
+        cancelLayerDrag = function () { up({ type: "pointercancel" }); };
         window.addEventListener("pointermove", move, {signal:dragEvents.signal});
         window.addEventListener("pointerup", up, {signal:dragEvents.signal});
         window.addEventListener("pointercancel", up, {signal:dragEvents.signal});
@@ -420,7 +452,13 @@
 
     function snapshot() {
       var b = opts.getBounds();
-      return { selected: st.selected, lanes: clone(st.lanes), vsegs: clone(st.vsegs), subs: clone(st.subs), subRows: clone(st.subRows), layers: clone(st.layers), fx: clone(st.fx), aspect: st.aspect || "original", mainTransform: clone(mainTransform), start: b.start, end: b.end, vspeed: st.vspeed, vpitch: st.vpitch, vlink: st.vlink };
+      var layers = clone(st.layers);
+      // keep a layer's last uploaded ref and shape colour paired in history while a recolour upload is still running
+      layers.forEach(function (l) {
+        var pend = shapePending[l.id];
+        if (pend && l.shape) { l.shape.color = pend.prevColor; l.ref = pend.prevRef; }
+      });
+      return { selected: st.selected, lanes: clone(st.lanes), vsegs: clone(st.vsegs), subs: clone(st.subs), subRows: clone(st.subRows), layers: layers, fx: clone(st.fx), aspect: st.aspect || "original", mainTransform: clone(mainTransform), start: b.start, end: b.end, vspeed: st.vspeed, vpitch: st.vpitch, vlink: st.vlink };
     }
 
     // the state the editor opens in is where undo stops, taken once the cut has been snapped and before anything was touched
@@ -454,6 +492,7 @@
     // undo and redo pass keepSelection: they take back edits only, so what is selected and its panel stay as they are unless the step took that thing away
     function restoreSnap(snap, keepSelection) {
       if (opts.onHistoryRestore) opts.onHistoryRestore();
+      clearShapePending();
       selectedGap = null;
       var pps = pxPerSec();
       var playX = nowT() * pps + axisLeft() - dom.frame.scrollLeft;
@@ -473,12 +512,10 @@
         rotate:clamp(Number(snap.mainTransform?.rotate) || 0,-180,180)};
       paintMainPicture();
       st.aspect = ASPECTS.indexOf(snap.aspect) >= 0 ? snap.aspect : "original";
-      if (opts.onFrame) opts.onFrame();
       st.vpitch = snap.vpitch;
       st.vlink = snap.vlink;
       st.vspeed = snap.vspeed;
       vt.fxPiece = null;
-      if (opts.onFx) opts.onFx();
       if (speedChanged) afterSpeed(pps, playX);
       opts.setBounds(snap.start, snap.end);
       if (!keepSelection && typeof snap.selected === "string" && snap.selected !== st.selected) {
@@ -488,12 +525,23 @@
       if (st.selected !== "video" && !find(st.selected) && !findV(st.selected) && !findSub(st.selected) && !findLayer(st.selected)) st.selected = "";
       subPicked = keepSelection && st.selected ? subPicked.filter(function (id) { return findSub(id); }) : [];
       trackPicked = keepSelection && st.selected ? pickedTracks().slice(1) : [];
+      if (opts.onFrame) opts.onFrame();
+      if (opts.onFx) opts.onFx();
       changed();
       if (opts.onEdit) opts.onEdit();
     }
 
     function undo() {
-      if (drag || cancelLayerDrag || st.history.length < 2) return;
+      if (drag || cancelLayerDrag) return;
+      // commit live debounced edits (e.g. subtitle typing or slider drags) so undo steps back only that edit
+      var cur = snapshot();
+      var last = st.history[st.history.length - 1];
+      if (last && JSON.stringify({ ...last, selected: cur.selected }) !== JSON.stringify(cur)) {
+        st.history.push(cur);
+        if (st.history.length > MAX_HISTORY) st.history.shift();
+        st.future = [];
+      }
+      if (st.history.length < 2) return;
       st.future.push(st.history.pop());
       restoreSnap(st.history[st.history.length - 1], true);
     }
@@ -553,7 +601,27 @@
     }
     function isPicked(id) { return id === st.selected || subPicked.indexOf(id) >= 0; }
 
+    // commit any focused properties or subtitle input before selection moves so pending change events target the old item
+    function flushFocusedPropInput() {
+      var active = document.activeElement;
+      if (!active || active === document.body) return;
+      if ((active.tagName === "INPUT" || active.tagName === "TEXTAREA") &&
+          ((dom.props && dom.props.contains(active)) || (active.closest && active.closest(".ed-sub-edit")))) {
+        try { active.blur(); } catch (_) {}
+      }
+    }
+
+    function setSelectedOnly(id) {
+      if ((id || "") !== st.selected) flushFocusedPropInput();
+      selectedGap = null;
+      st.selected = id || "";
+      trackPicked = [];
+      trackPickedFor = st.selected;
+      subPicked = findSub(st.selected) ? [st.selected] : [];
+    }
+
     function pickSubs(ids, primary) {
+      flushFocusedPropInput();
       trackPicked = [];
       ids = ids.filter(function (id, i) { return findSub(id) && ids.indexOf(id) === i; });
       subPicked = ids;
@@ -600,6 +668,13 @@
         layerEls[lid].classList.toggle("is-grouped", !!group && !pickedIds.includes(lid) && lid === group);
       });
       Object.keys(layerViews).forEach(function (lid) { layerViews[lid].box.classList.toggle("is-selected", lid === st.selected); });
+      if (dom.subOverlay) {
+        dom.subOverlay.querySelectorAll(".sub-cue").forEach(function (node) {
+          node.classList.toggle("is-selected", isPicked(node.dataset.cue));
+        });
+        placeSubReadout();
+      }
+      paintLayerHandles();
       if (!dom.timeline) return;
       dom.timeline.classList.toggle("is-selected", videoSelected());
       paintHandles();
@@ -613,8 +688,8 @@
     var SUB_FONTS = window.RK_FONTS;
     if (!SUB_FONTS) throw new Error(RK_M("common.theFontListWasNotServed"));
     // sizes are pixels of a 1080p picture, so the look is the same at any size the clip is saved at
-    var SUB_RANGES = { size: [16, 200], borderWidth: [0, 20], radius: [0, 60], padX: [0, 80], padY: [0, 60], rotate: [-180, 180] };
-    var SUB_SHADOW = { offset: 6, blur: 12, alpha: 0.8 };
+    var SUB_RANGES = EDITOR_LIMITS.subtitleRanges || { size: [16, 200], borderWidth: [0, 20], radius: [0, 60], padX: [0, 80], padY: [0, 60], rotate: [-180, 180] };
+    var SUB_SHADOW = EDITOR_LIMITS.subtitleShadow || { offset: 6, blur: 12, alpha: 0.8 };
     var SUB_WORD_NAMES = { white: "#ffffff", yellow: "#ffe500", green: "#3ee07a", cyan: "#36d6ff", pink: "#ff4fa3" };
 
     function defaultRowStyle() {
@@ -779,6 +854,7 @@
       var block = el("div", "sub-cue");
       block.dataset.row = row.id;
       block.dataset.cue = cue.id;
+      block.classList.toggle("is-selected", isPicked(cue.id));
       block.style.textAlign = s.align;
       // turned about its own centre, clockwise in degrees like the saved copy
       var turn = s.rotate ? " rotate(" + s.rotate + "deg)" : "";
@@ -880,15 +956,18 @@
         if (l.words[on]) l.words[on].classList.add("is-on");
         l.on = on;
       });
+      box.querySelectorAll(".sub-cue").forEach(function (node) {
+        node.classList.toggle("is-selected", isPicked(node.dataset.cue));
+      });
       box.hidden = !parts.length;
       placeSubReadout();
     }
 
-    // the label of the subtitle under the pointer or being dragged, the one whose handles show; its size is the size of the row, in pixels of the 1080p picture
+    // the label of the subtitle under the pointer, being dragged, or selected; its size is the size of the row, in pixels of the 1080p picture
     var subReadout = null, subHover = "", subHeld = "";
     function placeSubReadout() {
       var box = dom.subOverlay;
-      var id = subHeld || subHover;
+      var id = subHeld || subHover || (findSub(st.selected) ? st.selected : "");
       var node = box && id ? box.querySelector('.sub-cue[data-cue="' + CSS.escape(id) + '"]') : null;
       var row = node && findRow(node.dataset.row);
       if (!row) { if (subReadout) hideReadout(subReadout); return; }
@@ -1007,6 +1086,7 @@
       var mode = edge ? (edge.classList.contains("l") ? "l" : "r") : "move";
       var startX = e.clientX;
       var origs = group.map(function (c) { return { cue: c, at: c.at, end: c.end, words: c.words ? clone(c.words) : null }; });
+      var skip = new Set(group.map(function (c) { return c.id; }));
       var first = Math.min.apply(null, origs.map(function (o) { return o.at; }));
       var last = Math.max.apply(null, origs.map(function (o) { return o.end; }));
       var moved = false;
@@ -1015,37 +1095,66 @@
         if (!pps) return;
         var dt = (ev.clientX - startX) / pps;
         if (!moved && Math.abs(ev.clientX - startX) < 3) return;
-        moved = true;
+        if (!moved) {
+          moved = true;
+          origs.forEach(function (o) { if (subEls[o.cue.id]) subEls[o.cue.id].classList.add("is-dragging"); });
+        }
         var maxT = Math.max(D(), timelineEnd());
+        var guide = -1;
         if (mode === "move") {
           // the whole pick moves by one amount, held so that none of it leaves the timeline
-          dt = clamp(dt, -first, Math.max(-first, maxT - last));
+          var loDt = -first, hiDt = Math.max(-first, maxT - last);
+          dt = clamp(dt, loDt, hiDt);
+          var sa = snapTo(first + dt, skip);
+          var sb = snapTo(last + dt, skip);
+          if (sa.hit >= 0 && (sb.hit < 0 || Math.abs(sa.t - (first + dt)) <= Math.abs(sb.t - (last + dt)))) { dt = clamp(sa.t - first, loDt, hiDt); guide = sa.hit; }
+          else if (sb.hit >= 0) { dt = clamp(sb.t - last, loDt, hiDt); guide = sb.hit; }
           origs.forEach(function (o) {
             o.cue.at = r3(o.at + dt);
             o.cue.end = r3(o.end + dt);
             if (o.words) o.cue.words = shiftWords(o.words, o.cue.at - o.at);
           });
         } else if (mode === "l") {
-          cue.at = r3(clamp(origs[0].at + dt, 0, origs[0].end - SUB_MIN));
+          var sl = snapTo(clamp(origs[0].at + dt, 0, origs[0].end - SUB_MIN), skip);
+          guide = sl.hit;
+          cue.at = r3(clamp(sl.t, 0, origs[0].end - SUB_MIN));
         } else {
-          cue.end = r3(clamp(origs[0].end + dt, origs[0].at + SUB_MIN, maxT));
+          var sr = snapTo(clamp(origs[0].end + dt, origs[0].at + SUB_MIN, maxT), skip);
+          guide = sr.hit;
+          cue.end = r3(clamp(sr.t, origs[0].at + SUB_MIN, maxT));
         }
+        setSnapGuide(guide);
         subsChanged();
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        cancelLayerDrag = null;
+        setSnapGuide(-1);
+        origs.forEach(function (o) { if (subEls[o.cue.id]) subEls[o.cue.id].classList.remove("is-dragging"); });
+        if (event && event.type === "pointercancel") {
+          if (moved) {
+            origs.forEach(function (o) {
+              o.cue.at = o.at;
+              o.cue.end = o.end;
+              if (o.words) o.cue.words = clone(o.words);
+            });
+            subsChanged();
+          }
+          return;
+        }
         if (!moved) {
           // a plain press on one cue of a pick keeps just that one
           if (group.length > 1) select(cue.id);
-          seekT(cue.at);
+          seekT(Math.max(cue.at, Math.min(nowT(), cue.end - 0.01)));
           return;
         }
         sortSubs();
         commit();
         subsChanged();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
@@ -1107,7 +1216,7 @@
       var box = dom.subOverlay.getBoundingClientRect();
       var r = node.getBoundingClientRect();
       if (!box.width || !box.height) return;
-      var start = { x: e.clientX, y: e.clientY, cx: r.left + r.width / 2 - box.left, cy: r.top + r.height / 2 - box.top, hw: r.width / 2, hh: r.height / 2 };
+      var start = { x: e.clientX, y: e.clientY, cx: r.left + r.width / 2 - box.left, cy: r.top + r.height / 2 - box.top, hw: r.width / 2, hh: r.height / 2, style: clone(row.style) };
       var cueId = node.dataset.cue;
       var moved = false;
       dom.subOverlay.classList.add("is-dragging");
@@ -1120,20 +1229,32 @@
           cx = snapPlace(cx, start.hw, box.width, box.width * 0.05, box.width * 0.95);
           cy = snapPlace(cy, start.hh, box.height, box.height * 0.07, box.height * 0.93);
         }
-        cx = clamp(cx, Math.min(start.hw, box.width / 2), Math.max(box.width - start.hw, box.width / 2));
-        cy = clamp(cy, Math.min(start.hh, box.height / 2), Math.max(box.height - start.hh, box.height / 2));
+        var minCx = start.hw < box.width / 2 ? start.hw : 0;
+        var maxCx = start.hw < box.width / 2 ? box.width - start.hw : box.width;
+        var minCy = start.hh < box.height / 2 ? start.hh : 0;
+        var maxCy = start.hh < box.height / 2 ? box.height - start.hh : box.height;
+        cx = clamp(cx, minCx, maxCx);
+        cy = clamp(cy, minCy, maxCy);
         row.style = cleanRowStyle(Object.assign({}, row.style, { x: cx / box.width, y: cy / box.height }));
         subsChanged();
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        cancelLayerDrag = null;
+        subHeld = "";
         dom.subOverlay.classList.remove("is-dragging");
+        if (event && event.type === "pointercancel") {
+          if (moved) { row.style = clone(start.style); subsChanged(); }
+          else placeSubReadout();
+          return;
+        }
         if (!moved) { if (findSub(cueId)) select(cueId); return; }
         commit();
         subsChanged();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
@@ -1145,7 +1266,7 @@
       var r = node.getBoundingClientRect();
       var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       var angleAt = function (x, y) { return Math.atan2(y - cy, x - cx) * 180 / Math.PI; };
-      var start = { angle: angleAt(e.clientX, e.clientY), rotate: row.style.rotate };
+      var start = { angle: angleAt(e.clientX, e.clientY), rotate: row.style.rotate, style: clone(row.style) };
       dom.subOverlay.classList.add("is-dragging");
       var move = function (ev) {
         var deg = start.rotate + angleAt(ev.clientX, ev.clientY) - start.angle;
@@ -1159,44 +1280,62 @@
         row.style = cleanRowStyle(Object.assign({}, row.style, { rotate: deg }));
         subsChanged();
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        cancelLayerDrag = null;
+        subHeld = "";
         dom.subOverlay.classList.remove("is-dragging");
-        if (row.style.rotate === start.rotate) return;
+        if (event && event.type === "pointercancel") {
+          row.style = clone(start.style);
+          subsChanged();
+          return;
+        }
+        if (row.style.rotate === start.rotate) { placeSubReadout(); return; }
         commit();
         subsChanged();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
     }
 
-    // a corner of a subtitle on the preview resizes it the way a corner of the overlay preview does: by how far the corner moved from where it was grabbed, both axes averaged so a diagonal pull feels even; the size is the size of the row, held to its range
-    function resizeSub(e, node, row, corner) {
+    // a corner of a subtitle on the preview resizes it from its centre, so pulling outward works the same at every rotation
+    function resizeSub(e, node, row) {
       var r = node.getBoundingClientRect();
       if (!r.width || !r.height) return;
-      var start = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, size: row.style.size, sx: corner.charAt(1) === "e" ? 1 : -1, sy: corner.charAt(0) === "s" ? 1 : -1 };
+      var rx = r.left + r.width / 2, ry = r.top + r.height / 2;
+      var initial = Math.hypot(e.clientX - rx, e.clientY - ry);
+      var start = { size: row.style.size, style: clone(row.style) };
       var range = SUB_RANGES.size;
       dom.subOverlay.classList.add("is-dragging");
       var move = function (ev) {
-        var dw = start.sx * (ev.clientX - start.x), dh = start.sy * (ev.clientY - start.y);
-        var factor = ((start.w + dw) / start.w + (start.h + dh) / start.h) / 2;
+        var next = Math.hypot(ev.clientX - rx, ev.clientY - ry);
+        var factor = initial > 0 ? next / initial : 1;
         var size = Math.round(clamp(start.size * factor, range[0], range[1]));
         if (size === row.style.size) return;
         row.style = cleanRowStyle(Object.assign({}, row.style, { size: size }));
         subsChanged();
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        cancelLayerDrag = null;
+        subHeld = "";
         dom.subOverlay.classList.remove("is-dragging");
-        if (row.style.size === start.size) return;
+        if (event && event.type === "pointercancel") {
+          row.style = clone(start.style);
+          subsChanged();
+          return;
+        }
+        if (row.style.size === start.size) { placeSubReadout(); return; }
         commit();
         subsChanged();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
@@ -1244,13 +1383,64 @@
       subsChanged();
     }
 
+    function canSplitSub(c, t) { return t > c.at + SUB_MIN && t < c.end - SUB_MIN; }
+
+    function canAddSubRow(addCues) {
+      if (st.subRows.length >= SUB_ROWS_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManySubtitleRows", { max: SUB_ROWS_MAX }));
+        return false;
+      }
+      if (st.subs.length + (addCues || 1) > SUB_CUES_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManySubtitles"));
+        return false;
+      }
+      return true;
+    }
+
+    function splitSub(cue, t) {
+      if (!canSplitSub(cue, t)) return null;
+      if (st.subs.length >= SUB_CUES_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManySubtitles"));
+        return null;
+      }
+      var right = clone(cue);
+      right.id = newId("C");
+      right.at = r3(t);
+      cue.end = r3(t);
+      if (wordsFit(cue)) {
+        var tokens = subTokens(cue.text);
+        var cut = 0;
+        while (cut < cue.words.length && (cue.words[cut][0] + cue.words[cut][1]) / 2 < t) cut++;
+        if (cut > 0 && cut < tokens.length) {
+          cue.text = tokens.slice(0, cut).join(" ");
+          cue.words = cue.words.slice(0, cut).map(function (w) { return [r3(clamp(w[0], cue.at, cue.end)), r3(clamp(w[1], cue.at, cue.end))]; });
+          right.text = tokens.slice(cut).join(" ");
+          right.words = right.words.slice(cut).map(function (w) { return [r3(clamp(w[0], right.at, right.end)), r3(clamp(w[1], right.at, right.end))]; });
+          delete cue.alts;
+          delete right.alts;
+        } else {
+          delete cue.words;
+          delete right.words;
+        }
+      } else {
+        delete cue.words;
+        delete right.words;
+      }
+      st.subs.push(right);
+      sortSubs();
+      return right;
+    }
+
     function removeRow(rowId) {
       st.subs = st.subs.filter(function (c) { return c.row !== rowId; });
-      if (/^C\d+$/.test(st.selected) && !findSub(st.selected)) st.selected = "";
+      subPicked = subPicked.filter(function (id) { return !!findSub(id); });
+      if (/^C\d+$/.test(st.selected) && !findSub(st.selected)) st.selected = subPicked[subPicked.length - 1] || "";
       dropEmptyRows();
       commit();
       subsChanged();
       paintSelection();
+      renderProps();
+      refreshToolbar();
     }
 
     function onSubContext(e) {
@@ -1261,10 +1451,20 @@
       var row = cue ? findRow(cue.row) : rowNode ? findRow(rowNode.dataset.row) : null;
       if (!row) return;
       if (cue) select(cue.id);
+      var t = rawTimeAtClient(e.clientX);
       var ri = st.subRows.indexOf(row);
       var items = [];
       if (cue) {
-        items.push({ label: RK_M("editor.mergeWithTheNextSubtitle"), icon: "editor/mix", disabled: !nextInRow(cue), action: function () { mergeNext(cue); } });
+        items.push(
+          { label: RK_M("editor.splitAtThePlayhead"), icon: "action/content-cut", key: "S", disabled: !canSplitSub(cue, nowT()), action: doSplit },
+          { label: RK_M("editor.duplicate"), icon: "action/duplicate", key: "Ctrl+D", action: doDuplicate },
+          { label: RK_M("editor.copy"), icon: "action/content-copy", key: "Ctrl+C", action: doCopy },
+          { label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard || st.clipboard.kind !== "subtitle", action: function () { doPaste(row.id, t); } },
+          "-",
+          { label: RK_M("editor.mergeWithTheNextSubtitle"), icon: "editor/mix", disabled: !nextInRow(cue), action: function () { mergeNext(cue); } }
+        );
+      } else {
+        items.push({ label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard || st.clipboard.kind !== "subtitle", action: function () { doPaste(row.id, t); } });
       }
       st.subRows.forEach(function (other) {
         if (other !== row) items.push({ label: RK_M("editor.mergeRowIntoName", { name: rowTitle(other) }), icon: "editor/mix", action: function () { mergeRows(row.id, other.id); } });
@@ -1323,10 +1523,34 @@
       return rows.length ? { rows: rows } : null;
     }
 
-    // layers: other clips of the folder, pictures and gifs laid over the video, each for a stretch of the timeline, in a row of its own; the last one is on top. a layer is placed by its centre and its width as fractions of the picture, keeps the shape of what it shows, and has an opacity. a clip layer plays its own file from src, muted, since its sound comes in as a row of audio
+    // layers: other clips, pictures, and gifs laid over the video, each in its own row (last on top).
+    // a layer is placed by its centre, width, and optional height as fractions of the picture;
+    // a clip layer plays its own file muted because its sound sits on a linked audio row.
     var LAYER_MIN = 0.2;
     var LAYER_MAX = EDITOR_LIMITS.layers;
-    var LAYER_RANGES = { w: [EDITOR_LIMITS.layerWidth.min, EDITOR_LIMITS.layerWidth.max], opacity: [0, 1] };
+    var LAYER_RANGES = { w: [EDITOR_LIMITS.layerWidth.min, EDITOR_LIMITS.layerWidth.max], h: [EDITOR_LIMITS.layerWidth.min, EDITOR_LIMITS.layerWidth.max], opacity: [0, 1] };
+
+    function frameAspect() {
+      var r = opts.frameAspect ? opts.frameAspect() : 0;
+      if (isFinite(r) && r > 0) return r;
+      if (dom.layerOverlay && dom.layerOverlay.clientWidth > 0 && dom.layerOverlay.clientHeight > 0) {
+        return dom.layerOverlay.clientWidth / dom.layerOverlay.clientHeight;
+      }
+      return 16 / 9;
+    }
+    function layerNaturalH(l) {
+      return clamp(l.w * (l.aspect || 0.5625) * frameAspect(), LAYER_RANGES.h[0], LAYER_RANGES.h[1]);
+    }
+    function layerEffectiveH(l) {
+      return l.h != null ? l.h : layerNaturalH(l);
+    }
+    function layerDefaultW(l) {
+      return l.defaultW != null ? l.defaultW : (l.kind === "clip" ? 1 : 0.25);
+    }
+    function resizeCursor(baseDeg, rotDeg) {
+      var idx = Math.round((((baseDeg + (rotDeg || 0)) % 180 + 180) % 180) / 45) % 4;
+      return ["ns-resize", "nesw-resize", "ew-resize", "nwse-resize"][idx];
+    }
 
     function findLayer(id) {
       if (!id) return null;
@@ -1345,12 +1569,21 @@
         var at = Number(l.at), end = Number(l.end);
         if (!isFinite(at) || !isFinite(end) || end - at < LAYER_MIN) return;
         var num = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? clamp(v, lo, hi) : d; };
+        var hRaw = l.h != null ? Number(l.h) : NaN;
+        var dwRaw = l.defaultW != null ? Number(l.defaultW) : NaN;
+        var shape = l.shape && typeof l.shape.id === "string" && /^[a-z0-9-]+$/.test(l.shape.id)
+          ? { id: l.shape.id, color: cleanColor(String(l.shape.color || "").slice(0, 7), "#ffffff") }
+          : null;
         out.push({
           id: typeof l.id === "string" && /^[EV]\d+$/.test(l.id) ? l.id : newId("E"),
           kind: l.kind, ref: l.ref, name: String(l.name || (l.kind === "clip" ? RK_M("common.clip") : RK_M("editor.image"))).slice(0, 80),
           at: r3(at), end: r3(end), src: r3(num(l.src, 0, 86400, 0)), dur: r3(num(l.dur, 0, 86400, 0)),
           speed: l.kind === "clip" && l.speed != null ? num(l.speed, SPEED_MIN, SPEED_MAX, 1) : 1, pitch: l.pitch !== false,
-          x: num(l.x, LAYER_POS.min, LAYER_POS.max, 0.5), y: num(l.y, LAYER_POS.min, LAYER_POS.max, 0.5), w: num(l.w, LAYER_RANGES.w[0], LAYER_RANGES.w[1], 1),
+          x: num(l.x, LAYER_POS.min, LAYER_POS.max, 0.5), y: num(l.y, LAYER_POS.min, LAYER_POS.max, 0.5),
+          w: num(l.w, LAYER_RANGES.w[0], LAYER_RANGES.w[1], 1),
+          h: isFinite(hRaw) ? clamp(hRaw, LAYER_RANGES.h[0], LAYER_RANGES.h[1]) : null,
+          defaultW: isFinite(dwRaw) ? clamp(dwRaw, LAYER_RANGES.w[0], LAYER_RANGES.w[1]) : null,
+          shape: shape,
           aspect: num(l.aspect, 0.01, 100, 0.5625), opacity: num(l.opacity, 0, 1, 1), gif: !!l.gif, rotate: Math.round(num(l.rotate, -180, 180, 0)),
           // the row the layer sits in, shared by the halves of a split; a clip has a look of its own like the video
           row: typeof l.row === "string" && /^[EV]\d+$/.test(l.row) ? l.row : "",
@@ -1438,7 +1671,8 @@
           if (node.firstChild.textContent !== l.name) node.firstChild.textContent = l.name;
           var tag = node.querySelector(".tl-chip-label");
           if (tag && tag.textContent !== l.name) tag.textContent = l.name;
-          var pic = l.kind === "clip" ? opts.helper + "/thumb/" + encodeURIComponent(l.ref) : layerSrc(l);
+          var preview = layerPreviewUrls[l.id];
+          var pic = l.kind === "clip" ? opts.helper + "/thumb/" + encodeURIComponent(l.ref) : (preview && l.shape && preview.color === l.shape.color ? preview.url : layerSrc(l));
           if (node._pic !== pic) {
             node._pic = pic;
             var url = "url(\"" + pic.replace(/"/g, "%22") + "\")";
@@ -1459,7 +1693,9 @@
       }
     }
 
-    // a gif on the preview shows the frame of the timeline rather than running by itself, so it stops with the clip and stands on the frame the saved copy has there; its frames are decoded one at a time as the playhead reaches them, and their times are read once when it opens. it loops the way ffmpeg loops it in the saved copy, and a frame without a delay is held a tenth of a second like browsers and ffmpeg hold it
+    // a gif on the preview follows the timeline clock rather than running freely so it pauses with the clip
+    // and lands on the frame ffmpeg will render; frames decode on demand and loop using each frame's delay
+    // (defaulting missing/short delays to 0.1s like browsers and ffmpeg).
     function gifFrames(url, canvas) {
       var g = { ready: false, dead: false, times: [], total: 0, dec: null, shown: -1, busy: false, want: 0 };
       var request = new AbortController();
@@ -1537,16 +1773,68 @@
         media.muted = true;
         media.playsInline = true;
         media.preload = "auto";
+        media.addEventListener("loadedmetadata", function () {
+          var live = findLayer(l.id);
+          if (live && media.videoWidth > 0 && media.videoHeight > 0) {
+            var realAspect = Math.round(clamp(media.videoHeight / media.videoWidth, LAYER_ASPECT.min, LAYER_ASPECT.max) * 10000) / 10000;
+            if (Math.abs(live.aspect - realAspect) > 0.005) {
+              live.aspect = realAspect;
+              paintLayers();
+              return;
+            }
+          }
+          readoutKeys = new WeakMap();
+          paintLayerHandles();
+        });
       } else {
         media = el("img", "lay-media");
         media.draggable = false;
         media.alt = "";
+        media.addEventListener("load", function () {
+          var live = findLayer(l.id);
+          if (live && media.naturalWidth > 0 && media.naturalHeight > 0) {
+            var realAspect = Math.round(clamp(media.naturalHeight / media.naturalWidth, LAYER_ASPECT.min, LAYER_ASPECT.max) * 10000) / 10000;
+            if (Math.abs(live.aspect - realAspect) > 0.005) {
+              live.aspect = realAspect;
+              paintLayers();
+              return;
+            }
+          }
+          readoutKeys = new WeakMap();
+          paintLayerHandles();
+        });
       }
-      if (!gif) media.src = layerSrc(l);
+      var preview = layerPreviewUrls[l.id];
+      if (!gif) media.src = preview && l.shape && preview.color === l.shape.color ? preview.url : layerSrc(l);
       box.appendChild(media);
-      ["nw", "ne", "sw", "se"].forEach(function (c) { var g = el("i", "sub-grip lay-grip"); g.dataset.corner = c; box.appendChild(g); });
-      box.appendChild(el("i", "sub-rot lay-rot"));
       return { box: box, media: media, ref: l.ref, gif: gif };
+    }
+
+    function buildLayerHandles() {
+      if (!dom.layerChrome || layerHandles) return;
+      var box = el("div", "lay-handles");
+      box.hidden = true;
+      ["nw", "ne", "sw", "se"].forEach(function (c) {
+        var g = el("i", "sub-grip lay-grip");
+        g.dataset.corner = c;
+        box.appendChild(g);
+      });
+      ["n", "s", "w", "e"].forEach(function (side) {
+        var ed = el("i", "lay-edge");
+        ed.dataset.edge = side;
+        box.appendChild(ed);
+      });
+      box.appendChild(el("i", "sub-rot lay-rot"));
+      dom.layerChrome.appendChild(box);
+      layerHandles = box;
+      box.addEventListener("pointerdown", function (e) {
+        var l = findLayer(box.dataset.layer);
+        if (l) onLayerPlaceDown(e, l);
+      });
+      box.addEventListener("pointerover", onLayerHover);
+      box.addEventListener("pointerout", onLayerHover);
+      box.addEventListener("click", function (e) { e.stopPropagation(); });
+      box.addEventListener("contextmenu", onLayerPreviewContext);
     }
 
     function destroyLayerView(view) {
@@ -1576,6 +1864,15 @@
         v.box.style.left = (l.x * 100) + "%";
         v.box.style.top = (l.y * 100) + "%";
         v.box.style.width = (l.w * 100) + "%";
+        if (l.h != null) {
+          v.box.classList.add("is-sized");
+          v.box.style.height = (l.h * 100) + "%";
+          v.box.style.aspectRatio = "";
+        } else {
+          v.box.classList.remove("is-sized");
+          v.box.style.height = "";
+          v.box.style.aspectRatio = String(1 / (l.aspect || 0.5625));
+        }
         v.box.style.opacity = String(l.opacity);
         v.box.style.transform = "translate(-50%, -50%) rotate(" + (l.rotate || 0) + "deg)";
         if (v.gif) { if (on) v.gif.show(t - l.at + (l.src || 0)); return; }
@@ -1600,30 +1897,80 @@
       });
       Object.keys(layerViews).forEach(function (id) { if (!live[id]) { destroyLayerView(layerViews[id]); delete layerViews[id]; } });
       host.hidden = !st.layers.length;
-      placeLayerReadout();
+      paintLayerHandles();
       // the playhead only moves a few times a second on its own, so a gif is kept on its frame every frame while the clip plays
       if (playing && !layerRaf && st.layers.some(function (l) { return l.kind === "media" && l.gif; })) layerRaf = requestAnimationFrame(function () { layerRaf = 0; paintLayers(); });
     }
     var layerRaf = 0;
 
-    // the label of the layer under the pointer, else of the selected one, the two whose handles show
+    // the unclipped handles and size readout for the active layer (dragged, selected, or hovered)
     var layerReadout = null, hoveredLayer = "";
+    function activeChromeLayer() {
+      var ids = [activeLayerDragId, st.selected, hoveredLayer];
+      for (var i = 0; i < ids.length; i++) {
+        var l = findLayer(ids[i]);
+        var v = l && layerViews[l.id];
+        if (v && !v.box.hidden) return l;
+      }
+      return null;
+    }
+    function paintLayerHandles() {
+      var l = activeChromeLayer();
+      if (dom.layerChrome && layerHandles) {
+        if (!l) {
+          layerHandles.hidden = true;
+          dom.layerChrome.hidden = true;
+          if (layerReadout) hideReadout(layerReadout);
+          return;
+        }
+        dom.layerChrome.hidden = false;
+        layerHandles.hidden = false;
+        layerHandles.dataset.layer = l.id;
+        layerHandles.style.left = (l.x * 100) + "%";
+        layerHandles.style.top = (l.y * 100) + "%";
+        layerHandles.style.width = (l.w * 100) + "%";
+        if (l.h != null) {
+          layerHandles.style.height = (l.h * 100) + "%";
+          layerHandles.style.aspectRatio = "";
+        } else {
+          layerHandles.style.height = "";
+          layerHandles.style.aspectRatio = String(1 / (l.aspect || 0.5625));
+        }
+        var rot = l.rotate || 0;
+        layerHandles.style.transform = "translate(-50%, -50%) rotate(" + rot + "deg)";
+        var bw = layerHandles.offsetWidth, bh = layerHandles.offsetHeight;
+        layerHandles.classList.toggle("is-narrow", bw > 0 && bw < 14);
+        layerHandles.classList.toggle("is-short", bh > 0 && bh < 14);
+        var cursors = { n: 0, s: 0, ne: 45, sw: 45, e: 90, w: 90, nw: 135, se: 135 };
+        layerHandles.querySelectorAll(".lay-grip, .lay-edge").forEach(function (g) {
+          var key = g.dataset.corner || g.dataset.edge;
+          if (cursors[key] != null) g.style.cursor = resizeCursor(cursors[key], rot);
+        });
+      }
+      placeLayerReadout();
+    }
     function placeLayerReadout() {
-      var host = dom.layerOverlay;
+      var host = dom.layerChrome || dom.layerOverlay;
       if (!host) return;
       if (!layerReadout || layerReadout.parentNode !== host) layerReadout = RKReadout.make(host);
-      var l = findLayer(hoveredLayer) || findLayer(st.selected);
-      var v = l && layerViews[l.id];
-      if (!v || v.box.hidden) { hideReadout(layerReadout); return; }
-      var size = Math.round(l.w * 100), rotation = l.rotate || 0;
-      placeReadout(layerReadout, RK_M("common.sizeAndRotation", { size: size, rotation: rotation }), v.box, host, [l.id, l.x, l.y, size, rotation].join("|"));
+      var l = activeChromeLayer();
+      var anchor = layerHandles && !layerHandles.hidden ? layerHandles : (l && layerViews[l.id] ? layerViews[l.id].box : null);
+      if (!l || !anchor || anchor.hidden) { hideReadout(layerReadout); return; }
+      var wPct = Math.round(l.w * 100), rotation = l.rotate || 0;
+      if (l.h != null) {
+        var hPct = Math.round(l.h * 100);
+        placeReadout(layerReadout, RK_M("editor.widthHeightAndRotation", { width: wPct, height: hPct, rotation: rotation }), anchor, host, [l.id, l.x, l.y, wPct, hPct, rotation].join("|"));
+      } else {
+        placeReadout(layerReadout, RK_M("common.sizeAndRotation", { size: wPct, rotation: rotation }), anchor, host, [l.id, l.x, l.y, wPct, "", rotation].join("|"));
+      }
     }
     function onLayerHover(e) {
-      var box = e.type === "pointerover" ? e.target.closest(".lay-item") : e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".lay-item");
-      var id = box ? box.dataset.layer : "";
+      var target = e.type === "pointerover" ? e.target : e.relatedTarget;
+      var box = target && target.closest ? target.closest(".lay-item, .lay-handles") : null;
+      var id = box ? box.dataset.layer || "" : "";
       if (id === hoveredLayer) return;
       hoveredLayer = id;
-      placeLayerReadout();
+      paintLayerHandles();
     }
 
     document.addEventListener("visibilitychange", function () {
@@ -1634,6 +1981,105 @@
     function layersChanged() {
       syncLayers();
       paintLayers();
+    }
+
+    function clearLayerDropMarks() {
+      if (dom.timeline) dom.timeline.classList.remove("is-drop-target");
+      if (dom.layers) dom.layers.querySelectorAll(".is-drop-target, .is-reorder-above, .is-reorder-below").forEach(function (n) {
+        n.classList.remove("is-drop-target", "is-reorder-above", "is-reorder-below");
+      });
+    }
+
+    function layerRowOrder() {
+      var order = [];
+      st.layers.forEach(function (x) { if (order.indexOf(x.row) < 0) order.push(x.row); });
+      return order;
+    }
+
+    function applyLayerRowOrder(order) {
+      var rebuilt = [];
+      order.forEach(function (key) {
+        st.layers.forEach(function (x) { if (x.row === key) rebuilt.push(x); });
+      });
+      st.layers = rebuilt;
+    }
+
+    // move a layer row one step up (dir -1, higher on timeline and in front) or down (dir 1, behind)
+    function moveLayerRow(rowKey, dir) {
+      var order = layerRowOrder();
+      var i = order.indexOf(rowKey);
+      var j = i - dir;
+      if (i < 0 || j < 0 || j >= order.length) return;
+      order.splice(j, 0, order.splice(i, 1)[0]);
+      applyLayerRowOrder(order);
+      done();
+    }
+
+    function reorderLayerRow(l, targetRowKey, place) {
+      var solo = !st.layers.some(function (x) { return x !== l && x.row === l.row; });
+      if (!solo) l.row = l.id;
+      var order = layerRowOrder().filter(function (k) { return k !== l.row; });
+      var idx = order.indexOf(targetRowKey);
+      if (idx < 0) order.push(l.row);
+      else order.splice(place === "above" ? idx + 1 : idx, 0, l.row);
+      applyLayerRowOrder(order);
+      setSelectedOnly(l.id);
+      done();
+    }
+
+    function layerContextItems(l, rowKey, atTime) {
+      var order = layerRowOrder();
+      var ri = order.indexOf(rowKey);
+      var canPaste = !!(st.clipboard && st.clipboard.kind === "layer");
+      var items = [];
+      if (l) {
+        items.push(
+          { label: RK_M("editor.splitAtThePlayhead"), icon: "action/content-cut", key: "S", disabled: !(nowT() > l.at + LAYER_MIN && nowT() < l.end - LAYER_MIN), action: doSplit },
+          { label: RK_M("editor.duplicate"), icon: "action/duplicate", key: "Ctrl+D", action: doDuplicate },
+          { label: RK_M("editor.copy"), icon: "action/content-copy", key: "Ctrl+C", action: doCopy }
+        );
+      }
+      if (atTime != null) items.push({ label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !canPaste, action: function () { doPaste(rowKey, atTime); } });
+      if (l) {
+        items.push("-", { label: RK_M("editor.centerOnTheVideo"), icon: "editor/fit-timeline", action: function () { editLayer(function (x) { x.x = 0.5; x.y = 0.5; }); commit(); } });
+      }
+      if (order.length > 1 && ri >= 0) {
+        items.push("-",
+          { label: RK_M("editor.moveTheRowUp"), icon: "editor/arrow-up", disabled: ri === order.length - 1, action: function () { moveLayerRow(rowKey, -1); } },
+          { label: RK_M("editor.moveTheRowDown"), icon: "editor/arrow-down", disabled: ri === 0, action: function () { moveLayerRow(rowKey, 1); } });
+      }
+      if (l) {
+        items.push("-", { label: RK_M("common.delete"), icon: "action/trash", key: RK_M("editor.backspace"), danger: true, action: doDelete });
+      }
+      return items;
+    }
+
+    function onLayerContext(e) {
+      e.preventDefault();
+      var node = e.target.closest(".tl-layer");
+      var rowEl = e.target.closest(".tl-layerrow");
+      var l = node ? findLayer(node.dataset.layer) : null;
+      var rowKey = l ? l.row : rowEl ? rowEl.dataset.row : "";
+      if (!rowKey) return;
+      if (l) {
+        if (l.kind === "clip") selectTrack(l.id, false);
+        else select(l.id);
+      }
+      showMenu(e.clientX, e.clientY, layerContextItems(l, rowKey, rawTimeAtClient(e.clientX)));
+    }
+
+    function onLayerPreviewContext(e) {
+      var box = e.target.closest(".lay-item, .lay-handles");
+      if (!box) return;
+      var l = findLayer(box.dataset.layer);
+      if (!l) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (st.selected !== l.id) {
+        if (l.kind === "clip") selectTrack(l.id, false);
+        else select(l.id);
+      }
+      showMenu(e.clientX, e.clientY, layerContextItems(l, l.row, null));
     }
 
     // a press on a layer on the timeline selects it, and a drag moves it or, from an edge, moves that edge; a clip layer cannot reach past the ends of its file
@@ -1664,17 +2110,28 @@
       var mode = edge ? (edge.classList.contains("l") ? "l" : "r") : "move";
       var group = l.kind === "clip" && mode === "move" ? groupMove(l) : null;
       var snapSkip = l.kind === "clip" ? linkedMoveIds(l.id) : l.id;
+      var rowSibs = st.layers.filter(function (x) { return x !== l && x.row === l.row; }).sort(function (a, b) { return a.at - b.at; });
+      var prevSib = null, nextSib = null;
+      rowSibs.forEach(function (s) {
+        if (s.end <= l.at + TOUCH) prevSib = s;
+        if (!nextSib && s.at >= l.end - TOUCH) nextSib = s;
+      });
       var startX = e.clientX;
       var startY = e.clientY;
       var o = { at: l.at, end: l.end, src: l.src, speed: layerRate(l), kind: l.kind };
       var reach = dragReach();
       var moved = false;
+      var intoVideo = false;
+      var dropIntent = null;
       var move = function (ev) {
         var pps = pxPerSec();
         if (!pps) return;
         // a row carried straight down into the video moves without going sideways
         if (!moved && Math.abs(ev.clientX - startX) < 3 && (mode !== "move" || Math.abs(ev.clientY - startY) < 3)) return;
-        moved = true;
+        if (!moved) {
+          moved = true;
+          node.classList.add("is-dragging");
+        }
         var dt = (ev.clientX - startX) / pps;
         var guide = -1;
         var r = mode === "move" && l.kind === "clip" && dom.timeline ? dom.timeline.getBoundingClientRect() : null;
@@ -1682,7 +2139,8 @@
         var resetGroup = group && targetVideo && !intoVideo;
         if (group && !targetVideo) {
           intoVideo = false;
-          if (dom.timeline) dom.timeline.classList.remove("is-drop-target");
+          dropIntent = null;
+          clearLayerDropMarks();
           moveTogether(group, dt);
           return;
         }
@@ -1691,37 +2149,71 @@
           // keep a handhold in the empty room after the last piece
           var len = o.end - o.at;
           var vis = minVisible(len);
-          var at = clamp(o.at + dt, 0, Math.max(0, reach - vis));
+          var ownRowEl = layerRowEls[l.row];
+          var ownRect = ownRowEl ? ownRowEl.getBoundingClientRect() : null;
+          var onOwnRow = !ownRect || (ev.clientY >= ownRect.top && ev.clientY <= ownRect.bottom);
+          var loMove = onOwnRow && prevSib ? prevSib.end : 0;
+          var hiMove = Math.max(loMove, Math.min(onOwnRow && nextSib ? nextSib.at - len : Infinity, Math.max(0, reach - vis)));
+          var at = clamp(o.at + dt, loMove, hiMove);
           var a = snapTo(at, snapSkip);
           var b = snapTo(at + len, snapSkip);
           if (a.hit >= 0 && (b.hit < 0 || Math.abs(a.t - at) <= Math.abs(b.t - (at + len)))) { at = a.t; guide = a.hit; }
           else if (b.hit >= 0) { at = b.t - len; guide = b.hit; }
-          l.at = r3(Math.max(0, at));
+          l.at = r3(clamp(at, loMove, hiMove));
           l.end = r3(l.at + len);
-          // a clip carried over the video row goes into the video when it is let go there; carried over another row it goes into that row, and above the top row into a row of its own on top
+          // a clip carried over the video row goes into the video; carried over another layer row joins it when compatible and free, else reorders the row
           intoVideo = targetVideo;
+          dropIntent = null;
+          clearLayerDropMarks();
           if (dom.timeline) dom.timeline.classList.toggle("is-drop-target", intoVideo);
-          intoRow = "";
-          var rowEls = Array.prototype.slice.call(dom.layers.querySelectorAll(".tl-layerrow"));
-          rowEls.forEach(function (rowEl) {
-            var rr = rowEl.getBoundingClientRect();
-            if (ev.clientY >= rr.top && ev.clientY <= rr.bottom && rowEl.dataset.row !== l.row) intoRow = rowEl.dataset.row;
-          });
-          if (!intoRow && rowEls.length && ev.clientY < rowEls[0].getBoundingClientRect().top - 4 && st.layers.some(function (x) { return x !== l && x.row === l.row; })) intoRow = "new";
-          rowEls.forEach(function (rowEl) { rowEl.classList.toggle("is-drop-target", rowEl.dataset.row === intoRow); });
+          if (!intoVideo) {
+            var rowEls = Array.prototype.slice.call(dom.layers.querySelectorAll(".tl-layerrow"));
+            var visRows = rowEls.map(function (elRow) { return elRow.dataset.row; });
+            rowEls.forEach(function (rowEl) {
+              var rr = rowEl.getBoundingClientRect();
+              if (ev.clientY < rr.top || ev.clientY > rr.bottom || rowEl.dataset.row === l.row) return;
+              var key = rowEl.dataset.row;
+              var members = st.layers.filter(function (x) { return x.row === key; });
+              var canJoin = members.length > 0 && members[0].kind === l.kind && !members.some(function (m) { return Math.min(m.end, l.end) - Math.max(m.at, l.at) > TOUCH; });
+              var rel = rr.height > 0 ? (ev.clientY - rr.top) / rr.height : 0.5;
+              if (canJoin && rel >= 0.28 && rel <= 0.72) dropIntent = { kind: "join", row: key };
+              else dropIntent = { kind: "reorder", row: key, place: rel < 0.5 ? "above" : "below" };
+            });
+            if (!dropIntent && rowEls.length) {
+              if (ev.clientY < rowEls[0].getBoundingClientRect().top - 4 && (rowEls[0].dataset.row !== l.row || rowSibs.length > 0)) {
+                dropIntent = { kind: "reorder", row: rowEls[0].dataset.row, place: "above" };
+              } else if (ev.clientY > rowEls[rowEls.length - 1].getBoundingClientRect().bottom + 4 && (rowEls[rowEls.length - 1].dataset.row !== l.row || rowSibs.length > 0)) {
+                dropIntent = { kind: "reorder", row: rowEls[rowEls.length - 1].dataset.row, place: "below" };
+              }
+            }
+            if (dropIntent && dropIntent.kind === "reorder" && rowSibs.length === 0) {
+              var fromVi = visRows.indexOf(l.row), targetVi = visRows.indexOf(dropIntent.row);
+              if ((dropIntent.place === "above" && fromVi === targetVi - 1) || (dropIntent.place === "below" && fromVi === targetVi + 1)) dropIntent = null;
+            }
+            if (dropIntent) {
+              var targetEl = rowEls.find(function (elRow) { return elRow.dataset.row === dropIntent.row; });
+              if (targetEl) {
+                if (dropIntent.kind === "join") targetEl.classList.add("is-drop-target");
+                else targetEl.classList.add(dropIntent.place === "above" ? "is-reorder-above" : "is-reorder-below");
+              }
+            }
+          }
         } else if (mode === "l") {
           // a clip or a gif trimmed at its start starts later in itself, so the start can come back no further than its first frame
           var cuts = l.kind === "clip" || l.gif;
-          var lo = cuts ? Math.max(0, o.at - o.src / o.speed) : 0;
-          var sl = snapTo(clamp(o.at + dt, lo, o.end - LAYER_MIN), l.id);
+          var lo = Math.max(prevSib ? prevSib.end : 0, cuts ? Math.max(0, o.at - o.src / o.speed) : 0);
+          var hiL = o.end - LAYER_MIN;
+          if (lo > hiL) lo = hiL;
+          var sl = snapTo(clamp(o.at + dt, lo, hiL), l.id);
           guide = sl.hit;
-          l.at = r3(clamp(sl.t, lo, o.end - LAYER_MIN));
+          l.at = r3(clamp(sl.t, lo, hiL));
           if (cuts) l.src = r3(layerSourceAt(o, l.at));
         } else {
-          var hi = l.kind === "clip" && l.dur > 0 ? o.at + (l.dur - o.src) / o.speed : Infinity;
-          var sr = snapTo(clamp(o.end + dt, o.at + LAYER_MIN, Math.max(o.at + LAYER_MIN, hi)), l.id);
+          var hiBase = l.kind === "clip" && l.dur > 0 ? o.at + (l.dur - o.src) / o.speed : Math.max(o.end, reach);
+          var hi = Math.max(o.at + LAYER_MIN, Math.min(nextSib ? nextSib.at : Infinity, hiBase));
+          var sr = snapTo(clamp(o.end + dt, o.at + LAYER_MIN, hi), l.id);
           guide = sr.hit;
-          l.end = r3(clamp(sr.t, o.at + LAYER_MIN, Math.max(o.at + LAYER_MIN, hi)));
+          l.end = r3(clamp(sr.t, o.at + LAYER_MIN, hi));
         }
         setSnapGuide(guide);
         if (mode !== "move" && (l.kind === "clip" || l.gif)) previewEdge(l.at, l.end, mode === "l");
@@ -1737,16 +2229,14 @@
         tick(false);
         renderProps();
       };
-      var intoVideo = false;
-      var intoRow = "";
       var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
         cancelLayerDrag = null;
+        node.classList.remove("is-dragging");
         setSnapGuide(-1);
-        if (dom.timeline) dom.timeline.classList.remove("is-drop-target");
-        dom.layers.querySelectorAll(".is-drop-target").forEach(function (n) { n.classList.remove("is-drop-target"); });
+        clearLayerDropMarks();
         if (event.type === "pointercancel") {
           if (moved) {
             if (group) restoreGroup(group);
@@ -1758,7 +2248,11 @@
         if (!moved) { select(l.id); seekT(Math.max(l.at, Math.min(nowT(), l.end - 0.01))); return; }
         if (intoVideo) { rowToPiece(l); return; }
         if (group) { done(); return; }
-        if (intoRow) { moveToRow(l, intoRow); return; }
+        if (dropIntent) {
+          if (dropIntent.kind === "join") moveToRow(l, dropIntent.row);
+          else reorderLayerRow(l, dropIntent.row, dropIntent.place);
+          return;
+        }
         done();
       };
       cancelLayerDrag = function () { up({ type: "pointercancel" }); };
@@ -1767,49 +2261,149 @@
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
     }
 
-    // a layer on the preview is dragged by its body and sized by a corner the way a subtitle is, its centre staying put while it is sized
-    function onLayerPlaceDown(e) {
-      var box = e.button === 0 && e.target.closest(".lay-item");
-      if (!box) return;
-      var l = findLayer(box.dataset.layer);
+    function snapEdgePos(val, size) {
+      var targets = [0, size / 2, size];
+      for (var i = 0; i < targets.length; i++) if (Math.abs(val - targets[i]) <= PLACE_SNAP_PX) return targets[i];
+      return val;
+    }
+
+    // a layer on the preview is dragged by its body, scaled proportionally by a corner, or resized along width/height by an edge (alt resizes about centre, shift turns snap off)
+    function onLayerPlaceDown(e, forcedLayer) {
+      if (e.button !== 0 || drag || cancelLayerDrag) return;
+      var box = e.target.closest(".lay-item");
+      var l = forcedLayer || (box && findLayer(box.dataset.layer));
       if (!l) return;
+      var view = layerViews[l.id];
+      if (!view) return;
       e.preventDefault();
       e.stopPropagation();
-      var area = dom.layerOverlay.getBoundingClientRect();
+      var area = (dom.layerChrome && !dom.layerChrome.hidden ? dom.layerChrome : dom.layerOverlay).getBoundingClientRect();
       if (!area.width || !area.height) return;
       if (st.selected !== l.id) select(l.id);
-      if (e.target.closest(".lay-rot")) { rotateLayer(e, box, l); return; }
+      var anchor = layerHandles && !layerHandles.hidden ? layerHandles : view.box;
+      if (e.target.closest(".lay-rot")) { rotateLayer(e, anchor, l); return; }
       var grip = e.target.closest(".lay-grip");
-      var r = box.getBoundingClientRect();
-      var start = { x: e.clientX, y: e.clientY, cx: l.x * area.width, cy: l.y * area.height, hw: r.width / 2, hh: r.height / 2, w: l.w, rx: r.left + r.width / 2, ry: r.top + r.height / 2 };
+      var edgeEl = e.target.closest(".lay-edge");
+      var edge = edgeEl ? edgeEl.dataset.edge : "";
+      var r = anchor.getBoundingClientRect();
+      var visualHFrac = view.box.offsetHeight > 0 && area.height > 0 ? view.box.offsetHeight / area.height : layerNaturalH(l);
+      var hFrac = l.h != null ? l.h : clamp(visualHFrac, LAYER_RANGES.h[0], LAYER_RANGES.h[1]);
+      var rad = (l.rotate || 0) * Math.PI / 180;
+      var start = {
+        x: e.clientX, y: e.clientY,
+        lx: l.x, ly: l.y, w: l.w, h: l.h, hFrac: hFrac,
+        cx: l.x * area.width, cy: l.y * area.height,
+        w0: l.w * area.width, h0: hFrac * area.height,
+        hw: r.width / 2, hh: r.height / 2,
+        rx: r.left + r.width / 2, ry: r.top + r.height / 2,
+        cos: Math.cos(rad), sin: Math.sin(rad),
+      };
       var moved = false;
-      dom.layerOverlay.classList.add("is-dragging");
+      activeLayerDragId = l.id;
+      if (dom.layerOverlay) dom.layerOverlay.classList.add("is-dragging");
       var move = function (ev) {
         if (!moved && Math.abs(ev.clientX - start.x) < 3 && Math.abs(ev.clientY - start.y) < 3) return;
         moved = true;
-        if (grip) {
-          // the corner keeps its distance from the centre in proportion, both axes averaged so a diagonal pull feels even
-          l.w = scaleFromPointer(start, ev, LAYER_RANGES.w[0], LAYER_RANGES.w[1]);
-        } else {
-          var cx = start.cx + ev.clientX - start.x;
-          var cy = start.cy + ev.clientY - start.y;
-          if (!ev.shiftKey) {
-            cx = snapPlace(cx, start.hw, area.width, 0, area.width);
-            cy = snapPlace(cy, start.hh, area.height, 0, area.height);
+        if (edge) {
+          var dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+          var du = dx * start.cos + dy * start.sin;
+          var dv = -dx * start.sin + dy * start.cos;
+          var horizontal = edge === "e" || edge === "w";
+          var sign = edge === "e" || edge === "s" ? 1 : -1;
+          var minPx = (horizontal ? LAYER_RANGES.w[0] * area.width : LAYER_RANGES.h[0] * area.height);
+          var maxPx = (horizontal ? LAYER_RANGES.w[1] * area.width : LAYER_RANGES.h[1] * area.height);
+          var delta = sign * (horizontal ? du : dv);
+          var size0 = horizontal ? start.w0 : start.h0;
+          var nextSize, shift;
+          if (ev.altKey) {
+            nextSize = clamp(size0 + 2 * delta, minPx, maxPx);
+            shift = 0;
+          } else {
+            nextSize = clamp(size0 + delta, minPx, maxPx);
+            if ((l.rotate || 0) === 0 && !ev.shiftKey) {
+              var opp = (horizontal ? start.cx : start.cy) - sign * size0 / 2;
+              var snapped = snapEdgePos(opp + sign * nextSize, horizontal ? area.width : area.height);
+              nextSize = clamp(sign * (snapped - opp), minPx, maxPx);
+            }
+            shift = sign * (nextSize - size0) / 2;
+            // keep shift coupled to center bounds along the rotated axis so the opposite edge stays pinned
+            var ux = horizontal ? start.cos : -start.sin;
+            var uy = horizontal ? start.sin : start.cos;
+            var shiftLo = -Infinity, shiftHi = Infinity;
+            if (Math.abs(ux) > EPSILON) {
+              var bx1 = (LAYER_POS.min * area.width - start.cx) / ux;
+              var bx2 = (LAYER_POS.max * area.width - start.cx) / ux;
+              shiftLo = Math.max(shiftLo, Math.min(bx1, bx2));
+              shiftHi = Math.min(shiftHi, Math.max(bx1, bx2));
+            }
+            if (Math.abs(uy) > EPSILON) {
+              var by1 = (LAYER_POS.min * area.height - start.cy) / uy;
+              var by2 = (LAYER_POS.max * area.height - start.cy) / uy;
+              shiftLo = Math.max(shiftLo, Math.min(by1, by2));
+              shiftHi = Math.min(shiftHi, Math.max(by1, by2));
+            }
+            if (shiftLo <= shiftHi) {
+              var clampedShift = clamp(shift, shiftLo, shiftHi);
+              if (clampedShift !== shift) {
+                nextSize = clamp(size0 + 2 * sign * clampedShift, minPx, maxPx);
+                shift = sign * (nextSize - size0) / 2;
+              }
+            }
           }
+          var cx = start.cx + (horizontal ? shift * start.cos : shift * -start.sin);
+          var cy = start.cy + (horizontal ? shift * start.sin : shift * start.cos);
           l.x = Math.round(clamp(cx / area.width, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
           l.y = Math.round(clamp(cy / area.height, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+          if (horizontal) {
+            l.w = Math.round(clamp(nextSize / area.width, LAYER_RANGES.w[0], LAYER_RANGES.w[1]) * 10000) / 10000;
+            l.h = Math.round(clamp(start.hFrac, LAYER_RANGES.h[0], LAYER_RANGES.h[1]) * 10000) / 10000;
+          } else {
+            l.w = start.w;
+            l.h = Math.round(clamp(nextSize / area.height, LAYER_RANGES.h[0], LAYER_RANGES.h[1]) * 10000) / 10000;
+          }
+        } else if (grip) {
+          var initial = Math.hypot(start.x - start.rx, start.y - start.ry);
+          var nextDist = Math.hypot(ev.clientX - start.rx, ev.clientY - start.ry);
+          var k = initial > 0 ? nextDist / initial : 1;
+          var loK = LAYER_RANGES.w[0] / start.w, hiK = LAYER_RANGES.w[1] / start.w;
+          if (start.h != null) {
+            loK = Math.max(loK, LAYER_RANGES.h[0] / start.h);
+            hiK = Math.min(hiK, LAYER_RANGES.h[1] / start.h);
+          }
+          k = clamp(k, loK, hiK);
+          l.w = Math.round(clamp(start.w * k, LAYER_RANGES.w[0], LAYER_RANGES.w[1]) * 10000) / 10000;
+          if (start.h != null) l.h = Math.round(clamp(start.h * k, LAYER_RANGES.h[0], LAYER_RANGES.h[1]) * 10000) / 10000;
+        } else {
+          var mcx = start.cx + ev.clientX - start.x;
+          var mcy = start.cy + ev.clientY - start.y;
+          if (!ev.shiftKey) {
+            mcx = snapPlace(mcx, start.hw, area.width, 0, area.width);
+            mcy = snapPlace(mcy, start.hh, area.height, 0, area.height);
+          }
+          l.x = Math.round(clamp(mcx / area.width, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+          l.y = Math.round(clamp(mcy / area.height, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
         }
         paintLayers();
         renderProps();
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
-        dom.layerOverlay.classList.remove("is-dragging");
+        cancelLayerDrag = null;
+        activeLayerDragId = "";
+        if (dom.layerOverlay) dom.layerOverlay.classList.remove("is-dragging");
+        if (event && event.type === "pointercancel") {
+          if (moved) {
+            l.x = start.lx; l.y = start.ly; l.w = start.w; l.h = start.h;
+            paintLayers();
+            renderProps();
+          }
+          return;
+        }
         if (moved) commit();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
@@ -1821,7 +2415,8 @@
       var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       var angleAt = function (x, y) { return Math.atan2(y - cy, x - cx) * 180 / Math.PI; };
       var start = { angle: angleAt(e.clientX, e.clientY), rotate: l.rotate || 0 };
-      dom.layerOverlay.classList.add("is-dragging");
+      if (!redraw) activeLayerDragId = l.id;
+      if (dom.layerOverlay) dom.layerOverlay.classList.add("is-dragging");
       var move = function (ev) {
         var deg = start.rotate + angleAt(ev.clientX, ev.clientY) - start.angle;
         deg = ((deg + 180) % 360 + 360) % 360 - 180;
@@ -1835,16 +2430,187 @@
         if (redraw) redraw();
         else { paintLayers(); renderProps(); }
       };
-      var up = function () {
+      var up = function (event) {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
-        dom.layerOverlay.classList.remove("is-dragging");
+        cancelLayerDrag = null;
+        if (!redraw) activeLayerDragId = "";
+        if (dom.layerOverlay) dom.layerOverlay.classList.remove("is-dragging");
+        if (event && event.type === "pointercancel") {
+          l.rotate = start.rotate;
+          if (redraw) redraw();
+          else { paintLayers(); renderProps(); }
+          return;
+        }
         if ((l.rotate || 0) !== start.rotate) commit();
       };
+      cancelLayerDrag = function () { up({ type: "pointercancel" }); };
       window.addEventListener("pointermove", move, { signal: dragEvents.signal });
       window.addEventListener("pointerup", up, { signal: dragEvents.signal });
       window.addEventListener("pointercancel", up, { signal: dragEvents.signal });
+    }
+
+    function clearShapePending() {
+      var ids = Object.keys(shapePending);
+      ids.forEach(function (id) { clearTimeout(shapePending[id].timer); });
+      shapePending = {};
+      layerPreviewUrls = {};
+      ids.forEach(function (id) {
+        if (layerViews[id]) { destroyLayerView(layerViews[id]); delete layerViews[id]; }
+      });
+      notifyBusy();
+    }
+
+    function dropShapePending(id) {
+      if (shapePending[id]) {
+        clearTimeout(shapePending[id].timer);
+        delete shapePending[id];
+      }
+      delete layerPreviewUrls[id];
+    }
+
+    function failShapeUpload(id) {
+      var pend = shapePending[id];
+      var l = findLayer(id);
+      if (pend && l && l.shape) {
+        l.shape = { id: l.shape.id, color: pend.prevColor };
+        l.ref = pend.prevRef;
+      }
+      dropShapePending(id);
+      notifyBusy();
+      if (layerViews[id]) { destroyLayerView(layerViews[id]); delete layerViews[id]; }
+      syncLayers();
+      paintLayers();
+      renderProps();
+    }
+
+    function cancelShapeLayerColor(id) {
+      var pend = shapePending[id];
+      if (!pend) return;
+      failShapeUpload(id);
+    }
+
+    function hasShapePending() {
+      return Object.keys(shapePending).length > 0;
+    }
+
+    function flushShapePending() {
+      var promises = [];
+      Object.keys(shapePending).forEach(function (id) {
+        var pend = shapePending[id];
+        if (!pend) return;
+        clearTimeout(pend.timer);
+        pend.timer = 0;
+        if (!pend.promise && typeof pend.run === "function") pend.run();
+        if (pend.promise) promises.push(pend.promise);
+      });
+      return Promise.all(promises);
+    }
+
+    // encode synchronously instead of canvas.toBlob, whose idle-priority worker can stall in CEF during playback
+    function canvasPngBlob(canvas) {
+      if (window.RKEditorTools && RKEditorTools.canvasPngBlob) return RKEditorTools.canvasPngBlob(canvas);
+      var dataUrl = canvas.toDataURL("image/png");
+      var comma = dataUrl.indexOf(",");
+      if (comma < 0) return null;
+      var bin = atob(dataUrl.slice(comma + 1));
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: "image/png" });
+    }
+
+    // preview a shape recolour locally while dragging the picker without spamming uploads or undo history
+    function previewShapeLayerColor(id, hex) {
+      var clean = String(hex || "").trim().slice(0, 7).toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(clean)) return;
+      var l = findLayer(id);
+      if (!l || !l.shape || !opts.drawShape) return;
+      if (l.shape.color === clean && shapePending[id]) return;
+      var previewMade = opts.drawShape(l.shape.id, clean, 256);
+      if (!previewMade) return;
+      if (!shapePending[id]) {
+        shapePending[id] = { timer: 0, seq: 0, prevColor: l.shape.color, prevRef: l.ref, promise: null, run: null };
+        notifyBusy();
+      } else {
+        clearTimeout(shapePending[id].timer);
+        shapePending[id].timer = 0;
+        shapePending[id].seq += 1;
+        shapePending[id].run = null;
+      }
+      l.shape = { id: l.shape.id, color: clean };
+      var dataUrl = previewMade.canvas.toDataURL("image/png");
+      layerPreviewUrls[id] = { color: clean, url: dataUrl };
+      if (layerViews[id] && layerViews[id].media.tagName === "IMG") layerViews[id].media.src = dataUrl;
+      syncLayers();
+      renderProps();
+    }
+
+    // recolour a shape layer live via canvas preview and upload the png in the background before committing to undo history
+    function setShapeLayerColor(id, hex, immediate) {
+      var clean = String(hex || "").trim().slice(0, 7).toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(clean)) return;
+      var l = findLayer(id);
+      if (!l || !l.shape || !opts.drawShape) return;
+      if (l.shape.color === clean && !shapePending[id]) return;
+      if (shapePending[id] && shapePending[id].prevColor === clean) {
+        cancelShapeLayerColor(id);
+        return;
+      }
+      var previewMade = opts.drawShape(l.shape.id, clean, 256);
+      if (!previewMade) return;
+      if (!shapePending[id]) {
+        shapePending[id] = { timer: 0, seq: 0, prevColor: l.shape.color, prevRef: l.ref, promise: null, run: null };
+        notifyBusy();
+      }
+      l.shape = { id: l.shape.id, color: clean };
+      var dataUrl = previewMade.canvas.toDataURL("image/png");
+      layerPreviewUrls[id] = { color: clean, url: dataUrl };
+      if (layerViews[id] && layerViews[id].media.tagName === "IMG") layerViews[id].media.src = dataUrl;
+      syncLayers();
+      renderProps();
+      clearTimeout(shapePending[id].timer);
+      shapePending[id].timer = 0;
+      var uploadRun = ++shapePending[id].seq;
+      var mine = seq;
+      var runUpload = function () {
+        var cur = findLayer(id);
+        var pend = shapePending[id];
+        if (mine !== seq || !pend || pend.seq !== uploadRun) return Promise.resolve();
+        if (!cur || !cur.shape) {
+          dropShapePending(id);
+          notifyBusy();
+          return Promise.resolve();
+        }
+        var fullMade = opts.drawShape(cur.shape.id, clean, 1024);
+        var blob = fullMade ? canvasPngBlob(fullMade.canvas) : null;
+        if (!blob) { failShapeUpload(id); return Promise.resolve(); }
+        var p = fetch(opts.helper + "/import-media/upload?name=" + encodeURIComponent(cur.name), { method: "POST", cache: "no-store", body: blob })
+          .then(function (res) { return res.json().catch(function () { return null; }).then(function (r) { return { ok: res.ok, data: r }; }); })
+          .then(function (res) {
+            if (mine !== seq || !shapePending[id] || shapePending[id].seq !== uploadRun) return;
+            var latest = findLayer(id);
+            if (!res.ok || !res.data || !res.data.ok || !latest) { failShapeUpload(id); return; }
+            latest.ref = res.data.id;
+            if (layerViews[id]) {
+              layerViews[id].ref = res.data.id;
+              if (layerViews[id].media.tagName === "IMG") layerViews[id].media.src = layerSrc(latest);
+            }
+            dropShapePending(id);
+            notifyBusy();
+            syncLayers();
+            paintLayers();
+            commit();
+          })
+          .catch(function () {
+            if (mine === seq && shapePending[id] && shapePending[id].seq === uploadRun) failShapeUpload(id);
+          });
+        pend.promise = p;
+        return p;
+      };
+      shapePending[id].run = runUpload;
+      if (immediate) runUpload();
+      else shapePending[id].timer = setTimeout(runUpload, 180);
     }
 
     // where the last piece of any row ends, the video included
@@ -1858,25 +2624,30 @@
 
     function addLayer(l) {
       if (st.layers.length >= LAYER_MAX) return "";
-      // a clip goes in after everything on the timeline so it plays after the video instead of over it; a picture goes in at the playhead and stops at the end of the timeline
+      // a clip goes in after everything on the timeline so it plays after the video instead of over it; a picture goes in at the playhead (stepping back if at the clip end) and stops at the end of the timeline
       var span = Math.max(D(), timelineEnd());
-      var at = l.kind === "clip" ? r3(timelineEnd()) : clamp(nowT(), 0, Math.max(0, span - LAYER_MIN));
       var len = l.len > 0 ? l.len : 5;
+      var at;
+      if (l.kind === "clip") {
+        at = r3(timelineEnd());
+      } else {
+        at = nowT();
+        if (at >= span - LAYER_MIN) at = Math.max(0, span - Math.min(len, span));
+        at = r3(clamp(at, 0, Math.max(0, span - LAYER_MIN)));
+      }
       // a clip runs its whole length, past the end of the video if it has to; a picture stops at the end
-      var end = l.kind === "clip" ? at + len : Math.min(span, at + len);
+      var end = l.kind === "clip" ? r3(at + len) : r3(Math.min(span, at + len));
       if (end - at < LAYER_MIN) return "";
       var made = cleanLayers([Object.assign({ x: 0.5, y: 0.5, opacity: 1, src: 0 }, l, { id: newId("E"), at: at, end: end })])[0];
       if (!made) return "";
       st.layers.push(made);
-      st.selected = made.id;
-      commit();
+      setSelectedOnly(made.id);
+      done();
       // the sound of a clip arrives later and joins this step, so one undo takes the clip and its sound back together
-      if (made.kind === "clip") st.layerStep = { id: made.id, snap: st.history[st.history.length - 1] };
-      layersChanged();
-      paintSelection();
-      renderProps();
-      // the clip lies past everything that was in view, so the whole timeline is brought into view with it
+      if (made.kind === "clip") st.layerSteps[made.id] = st.history[st.history.length - 1];
+      // the clip lies past everything that was in view, so the whole timeline is brought into view with it; a media layer steps the playhead onto itself if outside
       if (made.kind === "clip") fitView();
+      else if (nowT() < made.at - EPSILON || nowT() >= made.end - ROUND_STEP) seekT(made.at);
       return made.id;
     }
 
@@ -1886,15 +2657,18 @@
       var w = saveWindow();
       var out = [];
       st.layers.forEach(function (l) {
+        if (l.opacity <= 0) return;
         var a = Math.max(l.at, w.start), b = Math.min(l.end, w.end);
         if (b - a < 0.05) return;
-        out.push({
+        var item = {
           kind: l.kind, ref: l.ref, at: r3(a - w.start), end: r3(b - w.start), src: r3(l.kind === "clip" || l.gif ? layerSourceAt(l, a) : 0),
-          x: Math.round(l.x * 10000) / 10000, y: Math.round(l.y * 10000) / 10000, w: Math.round(l.w * 10000) / 10000, opacity: Math.round(l.opacity * 1000) / 1000, rotate: l.rotate || 0,
-        });
-        if (layerRate(l) !== 1) out[out.length - 1].speed = layerRate(l);
+          x: Math.round(l.x * 10000) / 10000, y: Math.round(l.y * 10000) / 10000, w: Math.round(l.w * 10000) / 10000, opacity: Math.round(l.opacity * 10000) / 10000, rotate: l.rotate || 0,
+        };
+        if (l.h != null) item.h = Math.round(l.h * 10000) / 10000;
+        if (layerRate(l) !== 1) item.speed = layerRate(l);
         var look = l.fx ? RKEditorFx.resolve(l.fx) : null;
-        if (look && !RKEditorFx.isIdentity(look)) { out[out.length - 1].look = look; out[out.length - 1].aspect = Math.round(l.aspect * 10000) / 10000; }
+        if (look && !RKEditorFx.isIdentity(look)) { item.look = look; item.aspect = Math.round(l.aspect * 10000) / 10000; }
+        out.push(item);
       });
       return out.length ? out : null;
     }
@@ -1955,6 +2729,7 @@
     }
 
     function select(id, additional) {
+      if ((id || "") !== st.selected) flushFocusedPropInput();
       selectedGap = null;
       st.selected = id || "";
       trackPicked = additional || [];
@@ -2155,10 +2930,44 @@
       paintGaps();
     }
 
+    function canAddAudioSegment(addCount) {
+      if (allSegs().length + (addCount || 1) > AUDIO_SEGMENTS_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManyAudioSegments", { max: AUDIO_SEGMENTS_MAX }));
+        return false;
+      }
+      return true;
+    }
+
+    function canAddAudioImport(importId) {
+      if (importId && trackOfImport(importId)) return true;
+      var count = st.tracks.filter(function (t) { return !!t.importId; }).length;
+      if (count >= AUDIO_IMPORTS_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManyAudioImports", { max: AUDIO_IMPORTS_MAX }));
+        return false;
+      }
+      return true;
+    }
+
+    function canAddVideoPiece(extraRef, extraPieces) {
+      if (st.vsegs.length + (extraPieces || 1) > VIDEO_PIECES_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.tooManyVideoPieces", { max: VIDEO_PIECES_MAX }));
+        return false;
+      }
+      if (extraRef) {
+        var refs = new Set(st.vsegs.map(function (v) { return v.ref; }).filter(Boolean));
+        if (!refs.has(extraRef) && refs.size >= VIDEO_OTHER_CLIPS_MAX) {
+          if (opts.notify) opts.notify(RK_M("editor.theVideoCanTakePiecesOf", { count: VIDEO_OTHER_CLIPS_MAX }));
+          return false;
+        }
+      }
+      return true;
+    }
+
     // a piece cut at the time t of the timeline: the parts that lie after the cut go to a new piece and a part that runs over it is cut in two
     function splitPiece(hit, t) {
       var seg = hit.seg;
       if (t < seg.at + MIN_LEN || t > segEnd(seg) - MIN_LEN) return null;
+      if (!canAddAudioSegment(1)) return null;
       var tau = (t - seg.at) * seg.speed;
       var right = clone(seg);
       right.at = r3(t);
@@ -2197,6 +3006,7 @@
     // a piece of the video cut at the time t: the second piece starts where the first one ends, in the source as well as on the timeline
     function splitV(v, t) {
       if (t < v.at + MIN_LEN || t > vEnd(v) - MIN_LEN) return null;
+      if (!canAddVideoPiece(null, 1)) return null;
       var cut = r3(v.srcStart + (t - v.at) * vSpeed(v));
       v.fx = RKEditorFx.cleanFx(v.fx || st.fx);
       v.speed = vSpeed(v);
@@ -2250,16 +3060,30 @@
     function fxRow() { var l = findLayer(st.selected); return l && l.kind === "clip" ? l : null; }
 
     // a layer cut at the time t: the second half stays in the same row and starts where the first ends, in its clip as well; a linked sound is cut with it
-    function splitLayer(l, t) {
+    function splitLayer(l, t, pendingRecolors) {
       if (!(t > l.at + LAYER_MIN && t < l.end - LAYER_MIN)) return null;
+      if (st.layers.length >= LAYER_MAX) {
+        if (opts.notify) opts.notify(RK_M("editor.thereIsNoRoomForAnother"));
+        return null;
+      }
       var right = clone(l);
       right.id = newId("E");
+      var pend = shapePending[l.id];
+      if (pend && right.shape) {
+        var desiredColor = right.shape.color;
+        right.shape.color = pend.prevColor;
+        right.ref = pend.prevRef;
+        if (pendingRecolors && desiredColor !== pend.prevColor) {
+          pendingRecolors.push({ id: right.id, color: desiredColor });
+        }
+      }
       if (l.kind === "clip") right.audioOwner = l.audioOwner || l.id;
       right.at = r3(t);
       if (l.kind === "clip" || l.gif) right.src = r3(layerSourceAt(l, t));
       l.end = r3(t);
       st.layers.splice(st.layers.indexOf(l) + 1, 0, right);
       linkedTo(l.id).forEach(function (h) {
+        if (!canAddAudioSegment(1)) return;
         var copy = clone(h.seg);
         copy.id = newId("S");
         copy.link = right.id;
@@ -2281,7 +3105,7 @@
         st.layers.splice(last + 1, 0, l);
       }
       st.layers = groupRows(st.layers);
-      st.selected = l.id;
+      setSelectedOnly(l.id);
       done();
     }
 
@@ -2289,22 +3113,25 @@
     function rowToPiece(l) {
       var at = st.layers.indexOf(l);
       if (at < 0 || !(st.Dsrc > 0)) return;
+      var under = vAt(r3(l.at));
+      var extraPieces = under && Math.min(r3(l.at) - under.at, vEnd(under) - r3(l.at)) > MIN_LEN ? 2 : 1;
+      if (!canAddVideoPiece(l.ref, extraPieces)) return;
       var srcEnd = layerSourceAt(l, l.end);
       var piece = { id: l.id, at: 0, srcStart: r3(l.src), srcEnd: r3(l.dur > 0 ? Math.min(l.dur, srcEnd) : srcEnd), speed: layerRate(l), pitch: l.pitch, ref: l.ref, name: l.name, dur: l.dur, aspect: l.aspect, fx: RKEditorFx.cleanFx(l.fx), audioOwner: l.audioOwner, group: l.group };
       st.layers.splice(at, 1);
       insertPiece(piece, l.at);
-      st.selected = piece.id;
+      setSelectedOnly(piece.id);
       done();
     }
 
     // a piece of another clip carried up out of the video becomes a video row of its own where it lay, full size, and leaves black behind in the video
     function pieceToRow(v) {
       if (!v.ref || st.layers.length >= LAYER_MAX) return;
-      var made = cleanLayers([{ id: v.id, kind: "clip", ref: v.ref, name: v.name, at: v.at, end: vEnd(v), src: v.srcStart, dur: v.dur, speed: vSpeed(v), pitch: v.pitch == null ? st.vpitch : v.pitch, x: 0.5, y: 0.5, w: 1, aspect: v.aspect || 0.5625, opacity: 1, fx: v.fx || st.fx, audioOwner: v.audioOwner, group: v.group }])[0];
+      var made = cleanLayers([{ id: v.id, kind: "clip", ref: v.ref, name: v.name, at: v.at, end: vEnd(v), src: v.srcStart, dur: v.dur, speed: vSpeed(v), pitch: v.pitch == null ? st.vpitch : v.pitch, x: 0.5, y: 0.5, w: 1, defaultW: 1, aspect: v.aspect || 0.5625, opacity: 1, fx: v.fx || st.fx, audioOwner: v.audioOwner, group: v.group }])[0];
       if (!made) return;
       st.vsegs.splice(st.vsegs.indexOf(v), 1);
       st.layers.push(made);
-      st.selected = made.id;
+      setSelectedOnly(made.id);
       done();
     }
 
@@ -2329,6 +3156,7 @@
     function splitTargets(t) {
       var ids = pickedTracks();
       var layer = findLayer(st.selected);
+      var pickedSubIds = pickedSubs();
       var groups = prefs.trimAudioWithVideo ? pickedGroups(ids) : new Set();
       function inSelection(piece) {
         return !st.selected || ids.includes(piece.id) || groups.has(movementGroup(piece));
@@ -2343,11 +3171,14 @@
       var audio = st.ready ? allSegs().filter(function (h) {
         return canSplitAt(h.seg, t) && !links.has(h.seg.link) && inSelection(h.seg);
       }) : [];
-      return { video: video, audio: audio, layers: layers };
+      var subs = pickedSubIds.length ? st.subs.filter(function (c) {
+        return pickedSubIds.indexOf(c.id) >= 0 && canSplitSub(c, t);
+      }) : [];
+      return { video: video, audio: audio, layers: layers, subs: subs };
     }
 
     function doSplit() {
-      var t = nowT(), pieces = splitTargets(t), right = [], groups = new Map();
+      var t = nowT(), pieces = splitTargets(t), right = [], groups = new Map(), pendingRecolors = [];
       function cut(piece, split) {
         var previous = movementGroup(piece);
         var key = prefs.trimAudioWithVideo ? previous : piece.id;
@@ -2363,15 +3194,23 @@
         right.push(tail);
       }
       pieces.video.forEach(function (v) { cut(v, function () { return splitV(v, t); }); });
-      pieces.layers.forEach(function (l) { cut(l, function () { return splitLayer(l, t); }); });
+      pieces.layers.forEach(function (l) { cut(l, function () { return splitLayer(l, t, pendingRecolors); }); });
       pieces.audio.forEach(function (h) { cut(h.seg, function () { return splitPiece(h, t); }); });
-      if (!right.length) return;
+      var rightSubs = [];
+      pieces.subs.forEach(function (c) { var tail = splitSub(c, t); if (tail) rightSubs.push(tail); });
+      if (!right.length && !rightSubs.length) return;
+      if (rightSubs.length && !right.length) {
+        select(rightSubs[rightSubs.length - 1].id);
+        done();
+        return;
+      }
       var kind = trackKind(st.selected);
       var next = right.filter(function (piece) { return trackKind(piece.id) === kind; });
       var primary = next[0] || right[0];
       var related = next.slice(1).filter(function (piece) { return piece.group === primary.group; });
       select(primary.id, related.map(function (piece) { return piece.id; }));
       done();
+      pendingRecolors.forEach(function (item) { setShapeLayerColor(item.id, item.color, true); });
     }
 
     function doDelete() {
@@ -2388,6 +3227,12 @@
       var ids = pickedTracks();
       if (!ids.length && findLayer(st.selected)) ids = [st.selected];
       if (!ids.length) return;
+      var droppedPending = false;
+      ids.forEach(function (id) {
+        if (shapePending[id]) droppedPending = true;
+        dropShapePending(id);
+      });
+      if (droppedPending) notifyBusy();
       st.vsegs = st.vsegs.filter(function (v) { return !ids.includes(v.id); });
       st.layers = st.layers.filter(function (l) { return !ids.includes(l.id); });
       st.lanes.forEach(function (lane) {
@@ -2404,17 +3249,77 @@
       return false;
     }
 
-    // the copy lies in a row of its own, right under the piece at the same place, so both can be seen and each can be moved without the other
+    // the copy lies in a row of its own so both can be seen and each can be moved without the other
     function doDuplicate() {
       var hit = selected();
-      if (!hit || !roomForRow()) return;
-      var c = clone(hit.seg);
-      c.id = newId("S");
-      unlink(c);
-      c.group = newId("G");
-      st.lanes.splice(st.lanes.indexOf(hit.lane) + 1, 0, { id: newId("L"), label: pieceLabel(c), segments: [c] });
-      st.selected = c.id;
-      done();
+      if (hit) {
+        if (!st.ready || !roomForRow() || !canAddAudioSegment(1)) return;
+        var c = clone(hit.seg);
+        c.id = newId("S");
+        unlink(c);
+        c.group = newId("G");
+        st.lanes.splice(st.lanes.indexOf(hit.lane) + 1, 0, { id: newId("L"), label: pieceLabel(c), segments: [c] });
+        setSelectedOnly(c.id);
+        done();
+        return;
+      }
+      var layer = findLayer(st.selected);
+      if (layer) {
+        if (st.layers.length >= LAYER_MAX) {
+          if (opts.notify) opts.notify(RK_M("editor.thereIsNoRoomForAnother"));
+          return;
+        }
+        var copy = clone(layer);
+        copy.id = newId("E");
+        copy.row = copy.id;
+        delete copy.audioOwner;
+        copy.group = newId("G");
+        var pend = shapePending[layer.id];
+        var desiredColor = "";
+        if (pend && copy.shape) {
+          desiredColor = copy.shape.color;
+          copy.shape.color = pend.prevColor;
+          copy.ref = pend.prevRef;
+        }
+        if (copy.kind !== "clip") {
+          copy.x = Math.round(clamp(copy.x + 0.02, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+          copy.y = Math.round(clamp(copy.y + 0.02, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+        }
+        var lastInRow = -1;
+        st.layers.forEach(function (x, i) { if (x.row === layer.row) lastInRow = i; });
+        st.layers.splice(lastInRow + 1, 0, copy);
+        st.layers = groupRows(st.layers);
+        if (layer.kind === "clip" && st.ready) {
+          linkedTo(layer.id).forEach(function (h) {
+            if (restRows().length >= MAX_LANES || !canAddAudioSegment(1)) return;
+            var segCopy = clone(h.seg);
+            segCopy.id = newId("S");
+            segCopy.link = copy.id;
+            st.lanes.splice(st.lanes.indexOf(h.lane) + 1, 0, { id: newId("L"), label: pieceLabel(segCopy), segments: [segCopy] });
+          });
+        }
+        setSelectedOnly(copy.id);
+        done();
+        if (desiredColor && pend && desiredColor !== pend.prevColor) {
+          setShapeLayerColor(copy.id, desiredColor, true);
+        }
+        return;
+      }
+      var cue = findSub(st.selected);
+      if (cue) {
+        if (!canAddSubRow(1)) return;
+        var row = findRow(cue.row);
+        var newRow = { id: newId("R"), auto: false, title: row ? row.title : "", style: row ? clone(row.style) : defaultRowStyle() };
+        var ri = row ? st.subRows.indexOf(row) : st.subRows.length - 1;
+        st.subRows.splice(ri + 1, 0, newRow);
+        var cueCopy = clone(cue);
+        cueCopy.id = newId("C");
+        cueCopy.row = newRow.id;
+        st.subs.push(cueCopy);
+        sortSubs();
+        setSelectedOnly(cueCopy.id);
+        done();
+      }
     }
 
     // a piece that shares its row with others goes into a row of its own, right under that row
@@ -2428,28 +3333,105 @@
 
     function doCopy() {
       var hit = selected();
-      if (hit) st.clipboard = clone(hit.seg);
-      refreshToolbar();
+      if (hit && st.ready) { st.clipboard = { kind: "audio", item: clone(hit.seg) }; refreshToolbar(); return; }
+      var layer = findLayer(st.selected);
+      if (layer) {
+        var copy = clone(layer);
+        var pend = shapePending[layer.id];
+        if (pend && copy.shape) { copy.shape.color = pend.prevColor; copy.ref = pend.prevRef; }
+        st.clipboard = { kind: "layer", item: copy };
+        refreshToolbar();
+        return;
+      }
+      var cue = findSub(st.selected);
+      if (cue) {
+        var row = findRow(cue.row);
+        st.clipboard = { kind: "subtitle", item: clone(cue), style: row ? clone(row.style) : defaultRowStyle(), title: row ? row.title : "", auto: !!(row && row.auto) };
+        refreshToolbar();
+      }
     }
 
-    function doPaste(laneIndex, at) {
+    function doPaste(target, at) {
       if (!st.clipboard) return;
-      var hit = selected();
-      var c = clone(st.clipboard);
-      c.id = newId("S");
-      unlink(c);
-      c.group = newId("G");
-      var t = at != null ? at : nowT();
-      c.at = r3(Math.max(0, t));
-      var lane = laneIndex != null ? st.lanes[laneIndex] : hit ? hit.lane : st.lanes[0];
-      if (!lane) {
-        // every row was deleted, so the piece brings a row of its own
-        lane = { id: newId("L"), label: pieceLabel(c), segments: [] };
-        st.lanes.push(lane);
+      if (st.clipboard.kind === "audio") {
+        if (!st.ready || !canAddAudioSegment(1)) return;
+        var hit = selected();
+        var c = clone(st.clipboard.item);
+        c.id = newId("S");
+        unlink(c);
+        c.group = newId("G");
+        var t = at != null ? at : nowT();
+        c.at = r3(Math.max(0, t));
+        var lane = typeof target === "number" ? st.lanes[target] : hit ? hit.lane : st.lanes[0];
+        if (!lane) {
+          // every row was deleted, so the piece brings a row of its own
+          lane = { id: newId("L"), label: pieceLabel(c), segments: [] };
+          st.lanes.push(lane);
+        }
+        lane.segments.push(c);
+        setSelectedOnly(c.id);
+        done();
+        return;
       }
-      lane.segments.push(c);
-      st.selected = c.id;
-      done();
+      if (st.clipboard.kind === "layer") {
+        if (st.layers.length >= LAYER_MAX) {
+          if (opts.notify) opts.notify(RK_M("editor.thereIsNoRoomForAnother"));
+          return;
+        }
+        var lc = clone(st.clipboard.item);
+        var len = Math.max(LAYER_MIN, lc.end - lc.at);
+        var lt = r3(Math.max(0, at != null ? at : nowT()));
+        var lend = r3(lt + len);
+        lc.id = newId("E");
+        lc.at = lt;
+        lc.end = lend;
+        delete lc.audioOwner;
+        lc.group = newId("G");
+        var targetMembers = typeof target === "string" ? st.layers.filter(function (x) { return x.row === target; }) : [];
+        var fitsTarget = targetMembers.length > 0 && targetMembers[0].kind === lc.kind && !targetMembers.some(function (m) { return Math.min(m.end, lend) - Math.max(m.at, lt) > TOUCH; });
+        lc.row = fitsTarget ? target : lc.id;
+        if (lc.kind !== "clip" && st.layers.some(function (x) { return Math.min(x.end, lend) - Math.max(x.at, lt) > TOUCH && Math.abs(x.x - lc.x) < 0.005 && Math.abs(x.y - lc.y) < 0.005; })) {
+          lc.x = Math.round(clamp(lc.x + 0.02, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+          lc.y = Math.round(clamp(lc.y + 0.02, LAYER_POS.min, LAYER_POS.max) * 10000) / 10000;
+        }
+        var made = cleanLayers([lc])[0];
+        if (!made) return;
+        st.layers.push(made);
+        st.layers = groupRows(st.layers);
+        setSelectedOnly(made.id);
+        done();
+        return;
+      }
+      if (st.clipboard.kind === "subtitle") {
+        var sc = clone(st.clipboard.item);
+        var slen = Math.max(SUB_MIN, sc.end - sc.at);
+        var maxT = Math.max(D(), timelineEnd());
+        var stAt = at != null ? at : nowT();
+        if (stAt >= maxT - SUB_MIN) stAt = Math.max(0, maxT - Math.min(slen, maxT));
+        stAt = r3(clamp(stAt, 0, Math.max(0, maxT - SUB_MIN)));
+        var stEnd = r3(Math.min(maxT, stAt + slen));
+        if (stEnd - stAt < SUB_MIN) return;
+        var rowId = typeof target === "string" && findRow(target) ? target : findRow(sc.row) ? sc.row : "";
+        var rowBusy = rowId && rowCues(rowId).some(function (x) { return Math.min(x.end, stEnd) - Math.max(x.at, stAt) > TOUCH; });
+        if (!rowId || rowBusy) {
+          if (!canAddSubRow(1)) return;
+          var created = { id: newId("R"), auto: false, title: st.clipboard.title || "", style: cleanRowStyle(st.clipboard.style) };
+          st.subRows.push(created);
+          rowId = created.id;
+        } else if (st.subs.length >= SUB_CUES_MAX) {
+          if (opts.notify) opts.notify(RK_M("editor.tooManySubtitles"));
+          return;
+        }
+        if (sc.words) sc.words = shiftWords(sc.words, stAt - sc.at);
+        sc.id = newId("C");
+        sc.row = rowId;
+        sc.at = stAt;
+        sc.end = stEnd;
+        st.subs.push(sc);
+        sortSubs();
+        setSelectedOnly(sc.id);
+        done();
+      }
     }
 
     function sourceSelection() {
@@ -2511,7 +3493,7 @@
       for (var i = 1; i < made.length; i++) {
         st.lanes.splice(at + i, 0, { id: newId("L"), label: labelOf(made[i].parts[0].src), segments: [made[i]] });
       }
-      st.selected = made[0].id;
+      setSelectedOnly(made[0].id);
       done();
     }
 
@@ -2835,6 +3817,7 @@
       allSegs().forEach(function (h) { if (!skip(h.seg.id)) { cands.push(h.seg.at); cands.push(segEnd(h.seg)); } });
       st.vsegs.forEach(function (v) { if (!skip(v.id)) { cands.push(v.at); cands.push(vEnd(v)); } });
       st.layers.forEach(function (l) { if (!skip(l.id)) { cands.push(l.at); cands.push(l.end); } });
+      st.subs.forEach(function (c) { if (!skip(c.id)) { cands.push(c.at); cands.push(c.end); } });
       var best = t;
       var bestD = SNAP_PX / pps;
       var hit = -1;
@@ -3465,7 +4448,7 @@
       var pickV = selectedV();
       var lanes = st.ready && st.lanes.length > 0;
       var split = splitTargets(nowT());
-      els.split.disabled = !(split.video.length || split.audio.length || split.layers.length);
+      els.split.disabled = !(split.video.length || split.audio.length || split.layers.length || split.subs.length);
       els.del.disabled = !selectedGap && !hit && !pickV && !findSub(st.selected) && !findLayer(st.selected);
       els.deselect.disabled = !st.selected && !selectedGap && !subPicked.length;
       els.waves.disabled = !lanes;
@@ -3537,18 +4520,31 @@
       line.appendChild(value);
       row.appendChild(line);
       box.appendChild(row);
+      var focusedSelected = "";
       slide.addEventListener("input", function () { paintFill(slide); cfg.write(cfg.fromSlide(Number(slide.value))); });
       slide.addEventListener("change", function () { commit(); });
+      value.addEventListener("focus", function () { focusedSelected = st.selected; });
+      value.addEventListener("blur", function () { focusedSelected = ""; });
       value.addEventListener("change", function () {
+        if (focusedSelected && focusedSelected !== st.selected) return;
         var v = parseFloat(String(value.value).replace(",", "."));
         if (isFinite(v)) { cfg.write(v); commit(); } else renderProps();
       });
       value.addEventListener("keydown", function (e) { if (e.key === "Enter") value.blur(); e.stopPropagation(); });
-      reset.addEventListener("click", function () { cfg.write(cfg.reset); commit(); });
+      reset.addEventListener("click", function () {
+        if (cfg.onReset) cfg.onReset();
+        else cfg.write(typeof cfg.reset === "function" ? cfg.reset() : cfg.reset);
+        commit();
+      });
       return {
+        row: row,
         slide: slide,
         // what the slider and the field show for a value of the model
-        show: function (number) { slide.value = String(cfg.toSlide(number)); value.value = cfg.format(number); paintFill(slide); },
+        show: function (number) {
+          slide.value = String(cfg.toSlide(number));
+          paintFill(slide);
+          if (document.activeElement !== value) value.value = cfg.format(number);
+        },
       };
     }
 
@@ -3620,19 +4616,19 @@
         format: function (v) { return Math.round(v) + "%"; },
         toSlide: function (v) { return v; },
         fromSlide: function (x) { return x; },
-        write: function (v) { editPiece(function (s) { s.volume = r3(clamp(v / 100, 0, 4)); }); },
+        write: function (v) { editPiece(function (s) { s.volume = r3(clamp(v / 100, 0, AUDIO_VOLUME_MAX)); }); },
         reset: 100,
       });
       var fadeFormat = function (v) { return r3(v) + "s"; };
       var same = function (v) { return v; };
       els.fin = makeRow(audio, {
         label: RK_M("editor.fadeIn"), min: 0, max: 10, step: 0.1, format: fadeFormat, toSlide: same, fromSlide: same,
-        write: function (v) { editPiece(function (s) { s.fadeIn = r3(clamp(v, 0, 3600)); clampFades(s); }); },
+        write: function (v) { editPiece(function (s) { s.fadeIn = r3(clamp(v, 0, AUDIO_FADE_MAX)); clampFades(s); }); },
         reset: 0,
       });
       els.fout = makeRow(audio, {
         label: RK_M("editor.fadeOut"), min: 0, max: 10, step: 0.1, format: fadeFormat, toSlide: same, fromSlide: same,
-        write: function (v) { editPiece(function (s) { s.fadeOut = r3(clamp(v, 0, 3600)); clampFades(s); }); },
+        write: function (v) { editPiece(function (s) { s.fadeOut = r3(clamp(v, 0, AUDIO_FADE_MAX)); clampFades(s); }); },
         reset: 0,
       });
       els.speed = makeSpeedRow(audio, function (v) { editPiece(function (s) { setSpeed(s, v); }); });
@@ -3643,16 +4639,122 @@
       els.layerBox = lay;
       lay.hidden = true;
       root.appendChild(lay);
+      // shape colour row, shown only for vector shapes
+      var lcolorRow = el("div", "tl-field");
+      lcolorRow.hidden = true;
+      var lcolorHead = el("div", "tl-field-head");
+      var lcolorLabel = el("span", "tl-label");
+      lcolorLabel.textContent = RK_M("editor.color");
+      var lcolorReset = el("button", "tl-reset");
+      lcolorReset.type = "button";
+      lcolorReset.setAttribute("aria-label", RK_M("editor.resetLabel", { label: RK_M("editor.color").toLowerCase() }));
+      lcolorReset.dataset.tooltip = RK_M("common.resetToDefault");
+      lcolorReset.innerHTML = icon("action/reset");
+      lcolorReset.addEventListener("click", function () { setShapeLayerColor(st.selected, "#ffffff", true); });
+      lcolorHead.appendChild(lcolorLabel);
+      lcolorHead.appendChild(lcolorReset);
+      lcolorRow.appendChild(lcolorHead);
+      var lcolorField = el("div", "ed-colorfield");
+      var lcolorInput = el("input");
+      lcolorInput.type = "text";
+      lcolorInput.maxLength = 7;
+      lcolorInput.spellcheck = false;
+      lcolorInput.autocomplete = "off";
+      lcolorInput.setAttribute("aria-label", RK_M("editor.shapeColor"));
+      var lcolorDot = el("button", "ed-colordot");
+      lcolorDot.type = "button";
+      lcolorDot.setAttribute("aria-label", RK_M("editor.chooseLabel", { label: RK_M("editor.color").toLowerCase() }));
+      lcolorField.appendChild(lcolorInput);
+      lcolorField.appendChild(lcolorDot);
+      lcolorRow.appendChild(lcolorField);
+      lay.appendChild(lcolorRow);
+      var lcolorCurrent = "#ffffff";
+      var lcolorTarget = "";
+      lcolorInput.addEventListener("focus", function () { lcolorTarget = st.selected; });
+      lcolorInput.addEventListener("blur", function () { lcolorTarget = ""; });
+      lcolorInput.addEventListener("keydown", function (e) { if (e.key === "Enter") lcolorInput.blur(); e.stopPropagation(); });
+      lcolorInput.addEventListener("change", function () {
+        var targetId = lcolorTarget || st.selected;
+        var text = lcolorInput.value.trim();
+        if (text && text.charAt(0) !== "#") text = "#" + text;
+        var clean = /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : "";
+        if (!clean) { lcolorInput.classList.add("is-bad"); return; }
+        lcolorInput.classList.remove("is-bad");
+        setShapeLayerColor(targetId, clean, true);
+      });
+      lcolorDot.addEventListener("click", function () {
+        var targetId = st.selected;
+        var layer = findLayer(targetId);
+        if (!window.openColorDialog || !layer || !layer.shape) return;
+        window.openColorDialog(lcolorCurrent, RK_M("editor.shapeColor"), function (v, info) {
+          if (info && info.cancelled) {
+            cancelShapeLayerColor(targetId);
+            return;
+          }
+          if (info && info.live) {
+            previewShapeLayerColor(targetId, v);
+            return;
+          }
+          setShapeLayerColor(targetId, v, false);
+        }, {
+          alpha: false,
+          anchor: lcolorDot,
+          onDone: function (v) {
+            var cur = findLayer(targetId);
+            if (!cur || !cur.shape) return;
+            var pend = shapePending[targetId];
+            if (pend && !pend.promise) setShapeLayerColor(targetId, v, true);
+          },
+        });
+      });
+      els.lcolorRow = lcolorRow;
+      els.lcolor = {
+        show: function (v) {
+          lcolorCurrent = v;
+          lcolorDot.style.setProperty("--dot", cssColor(v));
+          if (document.activeElement !== lcolorInput) { lcolorInput.value = v.toUpperCase(); lcolorInput.classList.remove("is-bad"); }
+        },
+      };
       var pct = function (v) { return Math.round(v) + "%"; };
-      els.lsize = makeRow(lay, {
-        label: RK_M("common.size"), min: 2, max: 200, step: 1, format: pct, toSlide: same, fromSlide: same,
-        write: function (v) { editLayer(function (l) { l.w = clamp(v / 100, LAYER_RANGES.w[0], LAYER_RANGES.w[1]); }); },
-        reset: 100,
+      var wMin = Math.round(LAYER_RANGES.w[0] * 100);
+      var wMax = Math.round(LAYER_RANGES.w[1] * 100);
+      els.lwidth = makeRow(lay, {
+        label: RK_M("editor.width"), min: wMin, max: wMax, step: 1, format: pct, toSlide: same, fromSlide: same,
+        write: function (v) {
+          editLayer(function (l) {
+            if (l.h == null) l.h = Math.round(layerNaturalH(l) * 10000) / 10000;
+            l.w = Math.round(clamp(v / 100, LAYER_RANGES.w[0], LAYER_RANGES.w[1]) * 10000) / 10000;
+          });
+        },
+        onReset: function () { editLayer(function (l) { l.w = layerDefaultW(l); }); },
+      });
+      els.lheight = makeRow(lay, {
+        label: RK_M("editor.height"), min: wMin, max: wMax, step: 1, format: pct, toSlide: same, fromSlide: same,
+        write: function (v) {
+          editLayer(function (l) {
+            l.h = Math.round(clamp(v / 100, LAYER_RANGES.h[0], LAYER_RANGES.h[1]) * 10000) / 10000;
+          });
+        },
+        onReset: function () { editLayer(function (l) { l.h = null; }); },
       });
       els.llen = makeRow(lay, {
         label: RK_M("common.length"), min: LAYER_MIN, max: 60, step: 0.1, format: function (v) { return r3(v) + "s"; }, toSlide: same, fromSlide: same,
-        write: function (v) { editLayer(function (l) { l.end = r3(clamp(l.at + v, l.at + LAYER_MIN, layerEndMax(l))); }); syncLayers(); },
-        reset: 5,
+        write: function (v) {
+          editLayer(function (l) { l.end = r3(clamp(l.at + v, l.at + LAYER_MIN, layerEndMax(l))); });
+          syncLayers();
+          syncLinked();
+          syncDom();
+          applyZoomWidth();
+          syncVmode();
+          drawSoon();
+          tick(false);
+        },
+        reset: function () {
+          var l = findLayer(st.selected);
+          if (!l) return 5;
+          var maxLen = Math.max(LAYER_MIN, layerEndMax(l) - l.at);
+          return l.kind === "clip" ? maxLen : Math.min(5, maxLen);
+        },
       });
       els.lrotate = makeRow(lay, {
         label: RK_M("common.rotation"), min: -180, max: 180, step: 1, format: function (v) { return Math.round(v) + "\u00b0"; }, toSlide: same, fromSlide: same,
@@ -3661,7 +4763,7 @@
       });
       els.lopacity = makeRow(lay, {
         label: RK_M("common.opacity"), min: 0, max: 100, step: 1, format: pct, toSlide: same, fromSlide: same,
-        write: function (v) { editLayer(function (l) { l.opacity = clamp(v / 100, 0, 1); }); },
+        write: function (v) { editLayer(function (l) { l.opacity = clamp(v / 100, 0, 1); }); syncVmode(); },
         reset: 100,
       });
       var centre = el("button", "btn tl-wide");
@@ -3699,8 +4801,13 @@
       els.vlinkRow = checkRow(vid, RK_M("editor.changeTheAudioSpeedToo"), function (on) { relink(on); });
     }
 
-    // the furthest a layer may reach: the end of the timeline, and for a clip the end of its file
-    function layerEndMax(l) { return l.kind === "clip" && l.dur > 0 ? l.at + (l.dur - l.src) / layerRate(l) : Math.max(D(), timelineEnd()); }
+    // the furthest a layer may reach: the next piece on its row, the end of the timeline, and for a clip the end of its file
+    function layerEndMax(l) {
+      var next = st.layers.filter(function (x) { return x !== l && x.row === l.row && x.at >= l.end - TOUCH; })
+        .sort(function (a, b) { return a.at - b.at; })[0];
+      var base = l.kind === "clip" && l.dur > 0 ? l.at + (l.dur - l.src) / layerRate(l) : Math.max(D(), timelineEnd());
+      return next ? Math.min(base, next.at) : base;
+    }
 
     // a change to the selected layer shows at once, the history waits for the change to end
     function editLayer(fn) {
@@ -3711,12 +4818,17 @@
       renderProps();
     }
 
-    // what is selected put back the way it starts, as one step of undo: the video its speed, pitch, link and look; a clip row its look; a piece of audio its volume, fades, speed, pitch and sound; the subtitles the style of their rows, where they were dragged to included. returns the kind that was reset, or ""
+    // resets the currently selected item in one undo step: video (speed/pitch/link/transform/look),
+    // clip/media layer (transform/opacity/speed/look), audio piece (volume/fades/speed/pitch/mute),
+    // or subtitle rows (default style and placement). returns the kind reset, or "".
     function resetSelected() {
       var hit = selected();
       var row = fxRow();
+      var layer = findLayer(st.selected);
       var cues = pickedSubs();
       if (videoSelected()) {
+        mainTransform = { w: 1, rotate: 0 };
+        paintMainPicture();
         var pick = localVideo();
         if (pick) {
           setVideoSpeed(1);
@@ -3741,11 +4853,28 @@
         return "video";
       }
       if (row) {
+        row.x = 0.5;
+        row.y = 0.5;
+        row.w = layerDefaultW(row);
+        row.h = null;
+        row.rotate = 0;
+        row.opacity = 1;
+        row.speed = 1;
+        row.pitch = true;
         row.fx = RKEditorFx.defaultFx();
-        paintLayers();
         if (opts.onFx) opts.onFx();
-        commit();
+        done();
         return "video";
+      }
+      if (layer) {
+        layer.x = 0.5;
+        layer.y = 0.5;
+        layer.w = layerDefaultW(layer);
+        layer.h = null;
+        layer.rotate = 0;
+        layer.opacity = 1;
+        done();
+        return "layer";
       }
       if (hit) {
         editPiece(function (s) {
@@ -3790,17 +4919,22 @@
       var layer = findLayer(st.selected);
       reportKind();
       if (panelClosed()) { root.hidden = true; return; }
-      // the other tabs of the video have panels of their own
+      // the other tabs of the video (and clip layers) have panels of their own
       var general = !opts.videoPane || opts.videoPane() === "general";
-      root.hidden = !hit && !layer && !(isVideo && general);
+      var showLayer = !!layer && (layer.kind !== "clip" || general);
+      root.hidden = !hit && !showLayer && !(isVideo && general);
       if (root.hidden) return;
-      els.audioBox.hidden = isVideo || !!layer;
+      els.audioBox.hidden = isVideo || showLayer;
       els.videoBox.hidden = !isVideo;
-      els.layerBox.hidden = !layer;
-      if (layer) {
+      els.layerBox.hidden = !showLayer;
+      if (showLayer) {
         els.propsTitle.textContent = layer.kind === "clip" ? RK_M("editor.video") : RK_M("editor.layer");
         els.source.textContent = layer.name;
-        els.lsize.show(layer.w * 100);
+        var hasShape = !!(layer.shape && opts.drawShape);
+        els.lcolorRow.hidden = !hasShape;
+        if (hasShape) els.lcolor.show(layer.shape.color);
+        els.lwidth.show(layer.w * 100);
+        els.lheight.show(layerEffectiveH(layer) * 100);
         els.llen.slide.max = String(r3(Math.max(LAYER_MIN + 0.1, layerEndMax(layer) - layer.at)));
         els.llen.show(layer.end - layer.at);
         els.lrotate.show(layer.rotate || 0);
@@ -4054,7 +5188,7 @@
           { label: RK_M("editor.duplicate"), icon: "action/duplicate", key: "Ctrl+D", action: doDuplicate },
           { label: RK_M("editor.putInARowOfIts"), icon: "editor/arrow-down", disabled: hit.lane.segments.length < 2, action: doOwnRow },
           { label: RK_M("editor.copy"), icon: "action/content-copy", key: "Ctrl+C", action: doCopy },
-          { label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard, action: function () { doPaste(hit.laneIndex, t); } },
+          { label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard || st.clipboard.kind !== "audio", action: function () { doPaste(hit.laneIndex, t); } },
           "-",
           { label: s.muted ? RK_M("editor.unmute") : RK_M("editor.mute"), icon: "player/volume-muted", key: "M", action: doMute },
           { label: RK_M("editor.muteTheWholeRow"), icon: "player/volume-muted", action: function () { doMuteLane(hit.laneIndex); } },
@@ -4072,7 +5206,7 @@
         var li = st.lanes.findIndex(function (l) { return l.id === laneNode.dataset.lane; });
         select("");
         showMenu(e.clientX, e.clientY, [
-          { label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard, action: function () { doPaste(li, t); } },
+          { label: RK_M("editor.pasteHere"), icon: "editor/paste", key: "Ctrl+V", disabled: !st.clipboard || st.clipboard.kind !== "audio", action: function () { doPaste(li, t); } },
           { label: RK_M("editor.muteTheWholeRow"), icon: "player/volume-muted", action: function () { doMuteLane(li); } },
           { label: RK_M("editor.moveTheRowUp"), icon: "editor/arrow-up", disabled: li === 0, action: function () { doMoveLane(li, -1); } },
           { label: RK_M("editor.moveTheRowDown"), icon: "editor/arrow-down", disabled: li === st.lanes.length - 1, action: function () { doMoveLane(li, 1); } },
@@ -4100,7 +5234,9 @@
       });
     }
 
-    // carrying a piece to another row. the piece comes off its row once the drag goes up or down, into a row of its own that floats out of the flow at the end of the model, and the rows around it stay where they are. where the pointer is among them says what the piece asks for: in the strip at the edge of a row, a place above or below that row, with the rows gliding aside to make room; in the middle of another row, to go into it, which only counts after the pointer has rested there a moment (a piece that overlaps pieces of that row is combined with them, else it joins the row); anywhere in its own row, to stay. a quick pass over a row therefore only ever moves the piece in the order of the rows, the way a folder on a phone screen only forms when an icon is held over another
+    // carrying a piece to another row: vertical drags lift the piece into a floating row while sibling rows
+    // stay put. edge strips request insertion above or below; resting over a row middle for DWELL_MS requests
+    // joining or merging overlapping pieces, so quick passes only reorder rows without unintended merges.
 
     // the rows as the pointer finds them, in the order of the model: the floating row of the carried piece is not one of them
     function restRows() {
@@ -4622,6 +5758,12 @@
       if (vsegEls[was.id]) { vsegEls[was.id].classList.remove("is-dragging"); vsegEls[was.id].classList.remove("is-leaving"); }
       var cancelled = e && e.type === "pointercancel";
       if (was.lift) settleLifted(was, cancelled);
+      var finishUp = function () {
+        if (pendingImports.length) {
+          var queued = pendingImports.splice(0, pendingImports.length);
+          queued.forEach(function (fn) { fn(); });
+        }
+      };
       if (cancelled) {
         if (was.moved) {
           if (was.group) restoreGroup(was.group);
@@ -4632,17 +5774,20 @@
           }
           changed();
         }
+        finishUp();
         return;
       }
       if (!was.moved) {
         if (was.mode === "move" || was.mode === "vmove") select(was.id);
+        finishUp();
         return;
       }
-      if (was.leave && findV(was.id)) { pieceToRow(findV(was.id).seg); return; }
+      if (was.leave && findV(was.id)) { pieceToRow(findV(was.id).seg); finishUp(); return; }
       // a linked sound that was moved or drawn out by hand is a sound of its own from now on
       var heard = find(was.id);
       if (heard && !was.group) unlink(heard.seg);
       done();
+      finishUp();
     }
 
     // a press on the video row: on a piece it selects the piece and takes hold of it, anywhere else it selects the video as a whole
@@ -4705,7 +5850,7 @@
         var at = lane.segments.indexOf(pieces[i]);
         if (at >= 0) lane.segments.splice(at, 1);
       }
-      st.selected = base.id;
+      setSelectedOnly(base.id);
     }
 
     // keys
@@ -4744,7 +5889,10 @@
         // a name being typed (a preset, the title of the clip) takes escape back itself
         if (e.target && e.target.classList && e.target.classList.contains("name-edit-input")) return;
         if (menu) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); return; }
-        if ((st.selected || selectedGap) && !document.fullscreenElement && !document.webkitFullscreenElement) { e.preventDefault(); e.stopImmediatePropagation(); select(""); }
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+          if (opts.onEscape && opts.onEscape()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+          if (st.selected || selectedGap) { e.preventDefault(); e.stopImmediatePropagation(); select(""); }
+        }
         return;
       }
       if (typing(e.target)) return;
@@ -4754,13 +5902,13 @@
       if (ctrl && (key === "z" || key === "y") && buttonHeld) { e.preventDefault(); return; }
       if (ctrl && key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (ctrl && key === "y") { e.preventDefault(); redo(); return; }
-      if (ctrl && key === "c" && st.ready) { e.preventDefault(); doCopy(); return; }
-      if (ctrl && key === "v" && st.ready) { e.preventDefault(); doPaste(); return; }
-      if (ctrl && key === "d" && st.ready) { e.preventDefault(); doDuplicate(); return; }
+      if (ctrl && key === "c") { e.preventDefault(); doCopy(); return; }
+      if (ctrl && key === "v") { e.preventDefault(); doPaste(); return; }
+      if (ctrl && key === "d") { e.preventDefault(); doDuplicate(); return; }
       if (ctrl || e.altKey) return;
       if (key === "s") { e.preventDefault(); doSplit(); }
       else if (key === "delete" || key === "backspace") { e.preventDefault(); doDelete(); }
-      else if (key === "m" && st.ready) { e.preventDefault(); doMute(); }
+      else if (key === "m" && st.ready && pickedTracks().some(find)) { e.preventDefault(); doMute(); }
       else if (key === "[") { e.preventDefault(); markIn(); }
       else if (key === "]") { e.preventDefault(); markOut(); }
       else if (key === "+" || key === "=") { e.preventDefault(); setZoom(st.zoom * ZOOM_STEP); }
@@ -4774,8 +5922,10 @@
       if (cancelLayerDrag) cancelLayerDrag();
     }
 
-    // a press that is not on the selected track, its handles, the video, the colour picker, the toolbar or a scrollbar lets go of the selection, and so does one on the blank space of the side panels, while one on a card, a tab or any control in them keeps it. it is judged at the click, once whatever was pressed has done its work, and only when the press and the click both landed outside, so a slider dragged past the edge of its panel keeps the selection; the controls of the bar over the editor (rename, aspect, screenshot, exit, render) and what they open act on the clip, not on what is selected in it
-    var KEEPS_SELECTION = ".tl-seg, .tl-vseg, .tl-vext, .tl-cue, .tl-subs, .tl-frame, .lay-item, .ed-lib-veil, .editor-stage, .cpick, .trim-bar, .tl-lanes, .tl-toolbar, .tl-menu, .tl-bar, .tl-resizer, " +
+    // clicks outside the selected track, handles, stage, picker, toolbar, top-bar controls, and active side
+    // panel controls clear the selection (judged when both pointerdown and click land outside so dragging
+    // a slider past its panel edge keeps the selection).
+    var KEEPS_SELECTION = ".tl-seg, .tl-vseg, .tl-vext, .tl-cue, .tl-subs, .tl-frame, .lay-item, .lay-chrome, .lay-handles, .ed-lib-veil, .editor-stage, .cpick, .trim-bar, .tl-lanes, .tl-toolbar, .tl-menu, .tl-bar, .tl-resizer, " +
       ".editor-top button, .editor-top .combo, .editor-top input, .editor-title, .clip-sort-menu, .render-veil, .name-edit-input";
     var SIDE_PANELS = ".ed-left, .editor-side, .ed-rail-r";
     var SIDE_CONTROLS = ".editor-card, .ed-tab, .ed-big, button, input, textarea, select, label, a, [role], [tabindex]";
@@ -4925,8 +6075,9 @@
       }
     }
 
-    // the clock of the timeline. while the video has been put together from pieces, or the saved clip reaches past the video, the video element cannot be the clock, since it cannot play what is not in it. the timeline then plays by itself: its clock runs on the time of the page, the element only shows the picture of the piece under the playhead (and nothing, which is black, where there is none), and the element is made to say what the clock says, so the page that holds the editor goes on talking to it as it always did. the times it hears and gives are the times of the timeline multiplied by the speed of the video, which is what they are when the video plays on its own
-
+    // virtual timeline clock: when the video is cut into pieces or media extends past it, the timeline drives
+    // playback itself, showing the active video piece (or black in gaps) and exposing virtual currentTime/paused
+    // properties on the video element scaled by video speed so host controls stay unchanged.
     var native = {
       currentTime: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime"),
       paused: Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "paused"),
@@ -5230,7 +6381,7 @@
 
     // audio that is being added, or a picker that is open, is not in a row yet; the host holds the save for as long as that lasts, since the copy would be made without it
     var lastBusy = false;
-    function isBusy() { return st.importing > 0 || st.picking; }
+    function isBusy() { return st.importing > 0 || st.picking || Object.keys(shapePending).length > 0; }
     function notifyBusy() {
       var now = isBusy();
       if (now === lastBusy) return;
@@ -5244,12 +6395,13 @@
     }
 
     // waits until the helper is done with a file: its answer when it is ready, null when the editor moved on to another clip, and the reason as an error when it failed
-    function waitImport(id, mine) {
+    function waitImport(id, mine, allowNoAudio) {
       return askImport(id).then(function (info) {
         if (mine !== seq) return null;
+        if (allowNoAudio && info && info.state === "failed" && info.noAudio) return null;
         if (!info || !info.ok || info.state === "failed") throw new Error((info && info.message) || RK_M("editor.theAudioCouldNotBeImported"));
         if (info.state === "ready") return info;
-        return new Promise(function (resolve) { setTimeout(resolve, 300); }).then(function () { return waitImport(id, mine); });
+        return new Promise(function (resolve) { setTimeout(resolve, 300); }).then(function () { return waitImport(id, mine, allowNoAudio); });
       });
     }
 
@@ -5280,37 +6432,56 @@
         if (mine !== seq) return false;
         var from = r3(sourceStart || 0);
         if (from >= peaks.duration) return false;
-        var existing = trackOfImport(info.id);
-        var src = existing ? existing.index : IMPORT_BASE + st.nextImport++;
-        if (!existing) {
-          st.tracks.push({ index: src, label: info.name || RK_M("common.audio"), importId: info.id });
-          st.peaks[src] = peaks;
-        }
-        return loadItem(ensureItem(src)).then(function () {
+        // defer placement until any active drag finishes so pruneLanes never deletes drag.lift.home mid-drag
+        var waitDrag = drag
+          ? new Promise(function (resolve) { pendingImports.push(resolve); })
+          : Promise.resolve();
+        return waitDrag.then(function () {
           if (mine !== seq) return false;
           var targets = link ? libraryAudioTargets(link) : [];
-          if ((link && !targets.length) || !roomForRow()) return false;
-          var start = link ? 0 : importStart(at);
-          var segments = link ? targets.map(function (target) {
-            var seg = newSeg(src, 0, r3(peaks.duration), target.at);
-            seg.link = target.id;
-            return seg;
-          }) : [newSeg(src, from, r3(Math.min(peaks.duration, from + boundsT().end - start)), start)];
-          var lane = { id: newId("L"), label: pieceLabel(segments[0]), segments: segments };
-          st.lanes.push(lane);
-          // the sound of a clip arrives after the clip, which stays selected
-          if (!link) st.selected = segments[0].id;
-          // nothing was done since the clip came in, so its step is taken over by the clip with its sound
-          if (link && st.layerStep && st.layerStep.id === link) {
-            if (st.history.length > 1 && st.history[st.history.length - 1] === st.layerStep.snap) st.history.pop();
-            st.layerStep = null;
+          if ((link && !targets.length) || !roomForRow() || !canAddAudioImport(info.id) || !canAddAudioSegment(link ? targets.length : 1)) return false;
+          var existing = trackOfImport(info.id);
+          var src = existing ? existing.index : IMPORT_BASE + st.nextImport++;
+          if (!existing) {
+            st.tracks.push({ index: src, label: info.name || RK_M("common.audio"), importId: info.id });
+            st.peaks[src] = peaks;
           }
-          done();
-          if (laneRecs[lane.id] && laneRecs[lane.id].el.scrollIntoView) laneRecs[lane.id].el.scrollIntoView({ block: "nearest" });
-          return true;
-        }, function () {
-          if (mine === seq && !existing) forgetTrack(src);
-          throw new Error(RK_M("editor.theAudioCouldNotBePlayed"));
+          return loadItem(ensureItem(src)).then(function () {
+            if (mine !== seq) return false;
+            var applyNow = function () {
+              if (mine !== seq) return false;
+              var curTargets = link ? libraryAudioTargets(link) : [];
+              if ((link && !curTargets.length) || !roomForRow() || !canAddAudioSegment(link ? curTargets.length : 1)) {
+                if (!existing) forgetTrack(src);
+                return false;
+              }
+              var start = link ? 0 : importStart(at);
+              var segments = link ? curTargets.map(function (target) {
+                var seg = newSeg(src, 0, r3(peaks.duration), target.at);
+                seg.link = target.id;
+                return seg;
+              }) : [newSeg(src, from, r3(Math.min(peaks.duration, from + boundsT().end - start)), start)];
+              var lane = { id: newId("L"), label: pieceLabel(segments[0]), segments: segments };
+              st.lanes.push(lane);
+              // the sound of a clip arrives after the clip, which stays selected
+              if (!link) setSelectedOnly(segments[0].id);
+              // nothing was done since the clip came in, so its step is taken over by the clip with its sound
+              if (link && st.layerSteps && st.layerSteps[link]) {
+                if (st.history.length > 1 && st.history[st.history.length - 1] === st.layerSteps[link]) st.history.pop();
+                delete st.layerSteps[link];
+              }
+              done();
+              if (laneRecs[lane.id] && laneRecs[lane.id].el.scrollIntoView) laneRecs[lane.id].el.scrollIntoView({ block: "nearest" });
+              return true;
+            };
+            if (drag) {
+              return new Promise(function (resolve) { pendingImports.push(function () { resolve(applyNow()); }); });
+            }
+            return applyNow();
+          }, function () {
+            if (mine === seq && !existing) forgetTrack(src);
+            throw new Error(RK_M("editor.theAudioCouldNotBePlayed"));
+          });
         });
       });
     }
@@ -5485,7 +6656,7 @@
 
     function fetchPeaksFrom(url) {
       return fetch(url + "&t=" + Date.now(), { cache: "no-store" })
-        .then(function (res) { if (!res.ok) throw new Error("no waveform"); return res.json(); })
+        .then(function (res) { if (!res.ok) throw new Error(RK_M("editor.noWaveform")); return res.json(); })
         .then(function (j) {
           var data = Uint8Array.from(j.peaks);
           var max = 0;
@@ -5558,7 +6729,17 @@
       dragEvents.abort();
       dragEvents = new AbortController();
       drag = null;
+      pendingImports = [];
       cancelLayerDrag = null;
+      activeLayerDragId = "";
+      hoveredLayer = "";
+      subHover = "";
+      subHeld = "";
+      clearShapePending();
+      if (layerHandles) layerHandles.hidden = true;
+      if (dom.layerChrome) dom.layerChrome.hidden = true;
+      if (layerReadout) hideReadout(layerReadout);
+      if (subReadout) hideReadout(subReadout);
       [dom.bottom, dom.subOverlay, dom.layerOverlay].forEach(function (node) {
         if (!node) return;
         node.classList.remove("is-dragging", "is-leaving");
@@ -5630,7 +6811,8 @@
       applyZoomWidth();
     }
 
-    // what the saved copy asks the helper for in the audio: null while nothing was changed and the video plays at its own speed and is put together as it was recorded. the pieces are sent as they lie on the timeline, past the ends of the video included, and the helper cuts them to the saved clip. a video at another speed always needs the plan, since the audio is cut on the timeline of the saved clip
+    // audio render plan sent to the helper: null while audio is untouched at 1x speed on an uncomposed clip;
+    // otherwise carries imported track mappings and timeline segments so the helper trims and mixes them.
     function plan() {
       if (!st.ready) return null;
       if (signature() === st.initial && st.vspeed === 1 && !composedSave()) return null;
@@ -5824,12 +7006,18 @@
       }
       if (dom.layers) {
         dom.layers.addEventListener("pointerdown", onLayerDown);
+        dom.layers.addEventListener("contextmenu", onLayerContext);
         dom.layers._rows = 0;
+      }
+      if (dom.layerChrome) {
+        buildLayerHandles();
+        readoutResize.observe(dom.layerChrome);
       }
       if (dom.layerOverlay) {
         dom.layerOverlay.addEventListener("pointerdown", onLayerPlaceDown);
         dom.layerOverlay.addEventListener("pointerover", onLayerHover);
         dom.layerOverlay.addEventListener("pointerout", onLayerHover);
+        dom.layerOverlay.addEventListener("contextmenu", onLayerPreviewContext);
         readoutResize.observe(dom.layerOverlay);
         // a press on a layer is the layer, never a click on the video under it
         dom.layerOverlay.addEventListener("click", function (e) { if (e.target.closest(".lay-item")) e.stopPropagation(); });
@@ -5930,10 +7118,13 @@
       seek: function (t) { seekT(clamp(t, 0, Math.max(D(), timelineEnd()))); },
       bounds: function () { return videoEdited() ? windowT() : boundsT(); },
       duration: function () { return D(); },
-      // a new cue at the playhead in a row of its own, as long as there is room for it, and selected
+      // a new cue at the playhead (stepping back if at the clip end) in a row of its own, as long as there is room for it, and selected
       add: function (text) {
+        if (!canAddSubRow(1)) return "";
         var maxT = Math.max(D(), timelineEnd());
-        var at = clamp(nowT(), 0, Math.max(0, maxT - SUB_MIN));
+        var at = nowT();
+        if (at >= maxT - SUB_MIN) at = Math.max(0, maxT - Math.min(2, maxT));
+        at = clamp(at, 0, Math.max(0, maxT - SUB_MIN));
         var end = Math.min(maxT, at + 2);
         if (end - at < SUB_MIN) return "";
         var row = { id: newId("R"), auto: false, title: "", style: {...defaultRowStyle(), wordOn:false} };
@@ -5941,10 +7132,9 @@
         var cue = { id: newId("C"), row: row.id, at: r3(at), end: r3(end), text: String(text || "").slice(0, SUB_TEXT_MAX) };
         st.subs.push(cue);
         sortSubs();
-        st.selected = cue.id;
-        commit();
-        subsChanged();
-        paintSelection();
+        setSelectedOnly(cue.id);
+        done();
+        if (nowT() < cue.at - EPSILON || nowT() >= cue.end - ROUND_STEP) seekT(cue.at);
         return cue.id;
       },
       // a change of text while typing is one step of the history once typing stops; the caller says when with checkpoint
@@ -5976,17 +7166,21 @@
         var cue = findSub(id);
         if (!cue) return;
         st.subs.splice(st.subs.indexOf(cue), 1);
-        if (st.selected === id) st.selected = "";
+        subPicked = subPicked.filter(function (cid) { return cid !== id && !!findSub(cid); });
+        if (st.selected === id) st.selected = subPicked[subPicked.length - 1] || "";
         dropEmptyRows();
         commit();
         subsChanged();
         paintSelection();
+        renderProps();
+        refreshToolbar();
       },
       // cues made from the words of the speech engine, in seconds of the timeline, as a new row named after what was listened to; the rows already there stay, and undo takes the new one back in one step
       addRow: function (title, cues) {
         var row = { id: newId("R"), auto: true, title: String(title || RK_M("editor.subtitles")).slice(0, SUB_TITLE_MAX), style: defaultRowStyle() };
         var made = cleanSubs(cues.map(function (c) { return { id: newId("C"), row: row.id, at: c.at, end: c.end, text: c.text, words: c.words, unsure: c.unsure === true, alts: c.alts }; }), [row]);
         if (!made.length) return "";
+        if (!canAddSubRow(made.length)) return "";
         st.subRows.push(row);
         st.subs = st.subs.concat(made);
         sortSubs();
@@ -5998,9 +7192,13 @@
         if (!st.subs.length) return;
         st.subs = [];
         st.subRows = [];
+        subPicked = [];
         if (/^C\d+$/.test(st.selected)) st.selected = "";
         commit();
         subsChanged();
+        paintSelection();
+        renderProps();
+        refreshToolbar();
       },
       // a style change of a row shows at once; a slider being dragged says false and the history waits for checkpoint
       setRowStyle: function (rowId, patch, record) {
@@ -6085,8 +7283,11 @@
       // a layer put in and selected, a clip after everything on the timeline and a picture at the playhead: { kind: "clip" | "media", ref, name, len, dur, aspect, w, gif }; the id, or empty when there is no room for it
       addLayer: function (l) { return addLayer(l); },
       clearSelection: function () { select(""); },
-      // the first piece of the video picked the way a click on it picks it
-      selectVideo: function () { select(st.vsegs.length ? st.vsegs[0].id : "video"); },
+      // the video piece under the playhead (falling back to the first piece) picked like a click on it
+      selectVideo: function () {
+        var hit = vAt(nowT()) || st.vsegs[0];
+        select(hit ? hit.id : "video");
+      },
       // the undo and redo of the toolbar, for the quick action menu of the title bar
       undo: function () { undo(); },
       redo: function () { redo(); },
@@ -6107,7 +7308,7 @@
         st.importing += 1;
         setBusy();
         return Promise.resolve(id)
-          .then(function (ready) { return ready && mine === seq ? waitImport(ready, mine) : null; })
+          .then(function (ready) { return ready && mine === seq ? waitImport(ready, mine, !!link) : null; })
           .then(function (info) { return info ? placeImport(info, at, mine, link, sourceStart) : false; })
           .catch(function (err) {
             if (mine === seq) importNote((err && err.message) || RK_M("editor.theRecordingCouldNotBeAdded"));
@@ -6127,6 +7328,24 @@
           Object.keys(value).forEach(function (key) { if (typeof value[key] === "object") rename(value[key]); });
         }
         [st.vsegs, st.layers, st.clipboard, st.history, st.future].forEach(rename);
+        if (st.name === to && video && video.src) {
+          var wasPlaying = vt.on ? vt.playing : !native.paused.get.call(video);
+          var pos = vt.on ? vt.T : native.currentTime.get.call(video);
+          video.addEventListener("loadedmetadata", function () {
+            if (st.name !== to) return;
+            if (vt.on) {
+              vt.dirty = true;
+              vFollow();
+              if (wasPlaying && !vt.playing) vPlay();
+            } else {
+              try { native.currentTime.set.call(video, pos); } catch (_) {}
+              if (wasPlaying) elementPlay();
+            }
+          }, { once: true, signal: EDITOR_SIGNAL });
+          video.src = opts.helper + "/file/" + encodeURIComponent(to) + "?v=" + Date.now();
+        }
+        syncLayers();
+        paintLayers();
       },
       unload: function () { seq += 1; unloadState(); },
       plan: plan,
@@ -6137,9 +7356,21 @@
       aspect: function (value) {
         if (arguments.length) {
           if (value !== "original" && ASPECTS.indexOf(value) < 0 || value === (st.aspect || "original")) return;
+          var oldAspect = frameAspect();
           st.aspect = value;
+          var newAspect = frameAspect();
+          if (oldAspect > 0 && newAspect > 0 && Math.abs(newAspect - oldAspect) > EPSILON) {
+            st.layers.forEach(function (l) {
+              if (l.h != null) {
+                l.h = Math.round(clamp(l.h * (newAspect / oldAspect), LAYER_RANGES.h[0], LAYER_RANGES.h[1]) * 10000) / 10000;
+              }
+            });
+          }
           commit();
           if (opts.onFrame) opts.onFrame();
+          paintOverlay();
+          paintLayers();
+          renderProps();
         }
         return st.aspect || "original";
       },
@@ -6147,6 +7378,9 @@
       videoEdited: videoEdited,
       // the part of the timeline between which the preview plays, in the time of the video, while the timeline plays by itself; null otherwise
       windowBounds: windowBounds,
+      hasOutput: hasOutput,
+      hasShapePending: hasShapePending,
+      flushShapePending: flushShapePending,
       pictureAt: pictureAt,
       available: function () { return st.ready; },
       // true while audio is being added to the clip
@@ -6176,6 +7410,8 @@
         }
         syncDom();
         layout();
+        paintOverlay();
+        paintLayers();
         var b = opts.getBounds();
         setBoundsUi(b.start, b.end);
       },

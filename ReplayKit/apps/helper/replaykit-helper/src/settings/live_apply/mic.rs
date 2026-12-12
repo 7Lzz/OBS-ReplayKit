@@ -143,7 +143,7 @@ pub fn sync_mic_from_obs(mut settings: Value) -> Value {
         }
     }
     if changed {
-        schema::write_settings(&settings);
+        let _ = schema::write_settings(&settings);
     }
     settings
 }
@@ -242,7 +242,7 @@ pub(super) fn reconcile_mic_save(
             }
         }
     }
-    schema::write_settings(settings);
+    let _ = schema::write_settings(settings);
     warnings.push(locales::message("settings.micSettingsReverted", &[]));
 }
 

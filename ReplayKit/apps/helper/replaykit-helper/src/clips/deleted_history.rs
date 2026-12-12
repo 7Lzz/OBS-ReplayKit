@@ -500,9 +500,24 @@ pub fn restore(id: &str) -> io::Result<Value> {
         return Ok(fail(locales::message("storage.thereIsNoFreeNameTo", &[])));
     };
     let target = folder.join(&restored);
-    // a rename or a save can take the name between the check and the move
-    if let Err(e) = fs::rename(stored, &target) {
-        if target.exists() {
+    // reserve the destination in the coordinator and move with no-clobber so a racing save/rename can never be overwritten
+    let req_id = crate::upload::upload_state::new_request_id();
+    let _res = match crate::editor::job_coordinator::try_reserve(
+        &req_id,
+        &restored,
+        &target,
+        "rename",
+        None,
+        None,
+    ) {
+        Ok(r) => r,
+        Err(busy) => return Ok(fail(busy)),
+    };
+    if let Err(e) = replaykit_shared::win32_common::move_file_no_clobber(stored, &target) {
+        if e.kind() == io::ErrorKind::AlreadyExists
+            || matches!(e.raw_os_error(), Some(80 | 183))
+            || target.exists()
+        {
             return Ok(fail(locales::message(
                 "storage.anotherClipJustTookThatName",
                 &[],

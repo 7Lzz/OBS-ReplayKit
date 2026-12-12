@@ -935,9 +935,7 @@ fn keep_projector_alive() {
         } else {
             KEEP_ALIVE_SECONDS
         };
-        let mut left = false;
-        if let Some(known) = ks.parked_window.clone()
-            && !ks.early_park_used
+        let parked_to_check = if !ks.early_park_used
             && ks.failures == 0
             && ks
                 .parked_check_at
@@ -945,6 +943,19 @@ fn keep_projector_alive() {
                 .unwrap_or(true)
         {
             ks.parked_check_at = Some(now);
+            ks.parked_window.clone()
+        } else {
+            None
+        };
+        let due = ks
+            .keep_alive_at
+            .map(|t| now.duration_since(t).as_secs_f64() >= interval_secs)
+            .unwrap_or(true);
+        drop(ks);
+
+        // perform Win32 GUI checks outside keep_state() mutex
+        let mut left = false;
+        if let Some(known) = parked_to_check {
             left = !projector_native::is_projector_parked(
                 known.hwnd,
                 &known.title,
@@ -962,13 +973,10 @@ fn keep_projector_alive() {
                 }
             }
         }
-        let due = ks
-            .keep_alive_at
-            .map(|t| now.duration_since(t).as_secs_f64() >= interval_secs)
-            .unwrap_or(true);
         if !left && !due {
             (false, false)
         } else {
+            let mut ks = keep_state().lock().unwrap_or_else(|e| e.into_inner());
             ks.early_park_used = left;
             ks.keep_alive_at = Some(now);
             (true, left)

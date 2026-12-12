@@ -34,10 +34,7 @@ UiLayout LayoutFromString(const QString &value)
 // the frame is chosen before the helper starts, so read the developer override from disk
 UiLayout ReadLayoutFromSettingsFile()
 {
-	QFile f(StateFilePath(QString::fromLatin1(kSettingsFile)));
-	if (!f.open(QIODevice::ReadOnly) || f.size() > 4 * 1024 * 1024)
-		return UiLayout::Clean;
-	const auto settings = QJsonDocument::fromJson(f.readAll()).object();
+	const auto settings = ReadSettingsFileJson();
 	return settings.value("developmentMode").toBool()
 		       ? LayoutFromString(settings.value("interfaceLayout").toString())
 		       : UiLayout::Clean;

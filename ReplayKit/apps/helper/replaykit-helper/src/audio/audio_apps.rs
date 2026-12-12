@@ -3,8 +3,7 @@ use crate::config;
 use crate::log;
 use crate::obs_request;
 use crate::shared_values::{
-    DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS, OVERLAY_SCENE_DESKTOP_AUDIO_SOURCE_NAME,
-    REPLAYKIT_FOLDER_NAME, SHARE_WINDOW_EXE_NAME,
+    DESKTOP_EXCLUSIONS_PROGRAMS, OVERLAY_SCENE_DESKTOP_AUDIO_SOURCE_NAME, REPLAYKIT_FOLDER_NAME,
 };
 use crate::state::constants;
 use crate::win32;
@@ -38,20 +37,8 @@ const MAX_APPS: usize = 200;
 const MAX_SEEN: usize = 120;
 const FORGET_AFTER_DAYS: i64 = 120;
 
-const EXTRA_EXCLUDED_PROGRAMS: &[&str] = &[
-    "obs64.exe",
-    "obs32.exe",
-    "obs.exe",
-    "obs-browser-page.exe",
-    "OBSReplayKit.exe",
-    SHARE_WINDOW_EXE_NAME,
-];
-
 pub fn desktop_audio_exclude_list() -> Vec<&'static str> {
-    let mut list = Vec::with_capacity(DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS.len() + EXTRA_EXCLUDED_PROGRAMS.len());
-    list.extend_from_slice(DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS);
-    list.extend_from_slice(EXTRA_EXCLUDED_PROGRAMS);
-    list
+    DESKTOP_EXCLUSIONS_PROGRAMS.to_vec()
 }
 
 #[derive(Clone, Debug)]
@@ -95,9 +82,8 @@ pub fn clean_exe(raw: Option<&str>) -> Option<String> {
 }
 
 pub fn is_builtin_excluded(exe: &str) -> bool {
-    DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS
+    DESKTOP_EXCLUSIONS_PROGRAMS
         .iter()
-        .chain(EXTRA_EXCLUDED_PROGRAMS.iter())
         .any(|e| e.eq_ignore_ascii_case(exe))
 }
 
@@ -616,7 +602,7 @@ mod tests {
     fn build_capture_list_handles_all_and_specific_modes() {
         let (all_entries, exclude_all) = build_capture_list("all", None);
         assert!(exclude_all);
-        assert!(all_entries.iter().any(|v| v["value"] == SHARE_WINDOW_EXE_NAME));
+        assert!(all_entries.iter().any(|v| v["value"] == crate::shared_values::SHARE_WINDOW_EXE_NAME));
 
         let (empty_spec, exclude_spec) = build_capture_list("specific", None);
         assert!(!exclude_spec);

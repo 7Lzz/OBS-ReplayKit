@@ -173,10 +173,7 @@ pub fn ensure(allow_download: bool) -> Result<PathBuf, SetupExeError> {
     if !allow_download {
         return Err(SetupExeError::new(
             "setup-missing",
-            format!(
-                "{} Use Download again in Settings > Advanced, or run the latest OBSReplayKit.exe from GitHub once.",
-                describe(&seen)
-            ),
+            locales::message("settings.setupFileDownloadHint", &[("reason", describe(&seen))]),
         ));
     }
     repair()?;

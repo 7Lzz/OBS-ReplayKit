@@ -300,6 +300,12 @@ impl MicLoopback {
             .unwrap_or_else(|| locales::message("settings.micDidNotStartInTime", &[]));
         drop(guard);
         shared.stop.store(true, Ordering::Relaxed);
+        // ensure the worker exits and closes any recording file before returning failure
+        let _ = std::thread::Builder::new()
+            .name("mic-test-cleanup".into())
+            .spawn(move || {
+                let _ = handle.join();
+            });
         Err(err)
     }
 
@@ -499,6 +505,7 @@ fn run_loopback(shared: Arc<LoopbackShared>, device_id: String, record_path: Opt
                 check_res(rc.Start(), "start playback")?;
             }
 
+            shared.touch();
             shared.running.store(true, Ordering::Relaxed);
             shared.signal_ready(None);
 
@@ -568,6 +575,7 @@ unsafe fn loop_until_done(
     let mut scratch = vec![0.0f32; SAMPLE_RATE as usize * CHANNELS];
     let mut record_bytes: Vec<u8> = Vec::new();
     let mut applied_gain = shared.gain();
+    shared.touch();
     let started_ms = shared.now_ms();
 
     while !shared.stop.load(Ordering::Relaxed) {

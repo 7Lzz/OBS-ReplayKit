@@ -10,8 +10,8 @@ use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-pub const AUDIO_UPLOAD_PATH: &str = "/import-audio/upload";
-pub const MEDIA_UPLOAD_PATH: &str = "/import-media/upload";
+pub const AUDIO_UPLOAD_PATH: &str = crate::editor::audio_imports::UPLOAD_PATH;
+pub const MEDIA_UPLOAD_PATH: &str = crate::editor::media_imports::UPLOAD_PATH;
 
 fn apply_deadline_timeout(stream: &TcpStream, base: Duration, deadline: Instant) -> io::Result<()> {
     let rem = deadline.saturating_duration_since(Instant::now());
@@ -271,10 +271,15 @@ pub fn check_host_and_origin(req: &HttpRequest, port: u16) -> bool {
     };
     let h1 = format!("{}:{port}", constants::HOST_ADDR);
     let h2 = format!("localhost:{port}");
+    // require :port on Host; allow bare 127.0.0.1/localhost only when paired with a matching trusted Origin (e.g. an older plugin mid-update)
+    let bare_with_origin = (host.eq_ignore_ascii_case(constants::HOST_ADDR)
+        || host.eq_ignore_ascii_case("localhost"))
+        && req
+            .header("origin")
+            .is_some_and(|o| trusted_origin_for_port(o, port));
     let host_ok = host.eq_ignore_ascii_case(&h1)
         || host.eq_ignore_ascii_case(&h2)
-        || host.eq_ignore_ascii_case(constants::HOST_ADDR)
-        || host.eq_ignore_ascii_case("localhost");
+        || bare_with_origin;
     host_ok && test_settings_origin_for_port(req, port)
 }
 
@@ -298,6 +303,10 @@ pub fn dispatch_request(stream: &mut TcpStream, req: &mut HttpRequest, port: u16
 }
 
 pub fn handle_connection(stream: TcpStream, port: u16) {
+    handle_connection_lane(stream, port, false);
+}
+
+pub fn handle_connection_lane(stream: TcpStream, port: u16, is_stream_lane: bool) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     // a write that stalls (client not draining its receive window) blocks this connection's worker thread for the full timeout -- nothing on localhost legitimately needs anywhere near that long, and a stuck client shouldn't tie up a worker slot repeatedly
@@ -314,7 +323,8 @@ pub fn handle_connection(stream: TcpStream, port: u16) {
 
     loop {
         let base_timeout = if kept_alive {
-            Duration::from_millis(1200)
+            // matches Keep-Alive: timeout=2 advertised in response.rs
+            Duration::from_secs(2)
         } else {
             Duration::from_secs(5)
         };
@@ -331,6 +341,22 @@ pub fn handle_connection(stream: TcpStream, port: u16) {
             }
         };
         let mut req = req;
+        let is_stream_route = req.path == "/events" || req.path == "/program-preview.mjpg";
+        if is_stream_route {
+            if req.method != "GET" {
+                response::send_plain(&mut writer, 405, "GET required");
+                break;
+            }
+            if !is_stream_lane {
+                crate::http::server::spawn_stream_request(writer, req, port);
+                break;
+            }
+        }
+        // long-running synchronous renders run on their own bounded lane so main_pool stays responsive for status/UI/IPC traffic
+        if req.path == "/trim" && req.method == "POST" && !is_stream_lane {
+            crate::http::server::spawn_render_request(writer, req, port);
+            break;
+        }
         let is_upload = req.upload_length >= 0;
         if is_upload {
             let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(5)));

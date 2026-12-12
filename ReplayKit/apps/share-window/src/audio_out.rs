@@ -86,6 +86,17 @@ pub struct CardSound {
 
 // a pcm or float wav of one to eight channels, or None when the file is missing or is not one
 pub fn load_card_sound(path: &str) -> Option<CardSound> {
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => {
+            log!("could not open the card sound {}", path);
+            return None;
+        }
+    };
+    if meta.len() < 44 || meta.len() > MAX_SOUND_BYTES as u64 {
+        log!("the card sound {} has an unusable size", path);
+        return None;
+    }
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(_) => {
@@ -171,7 +182,11 @@ pub fn load_card_sound(path: &str) -> Option<CardSound> {
         } else {
             i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f32 / 2_147_483_648.0
         };
-        samples.push(value.clamp(-1.0, 1.0));
+        samples.push(if value.is_finite() {
+            value.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        });
     }
     if samples.is_empty() {
         log!("the card sound {} holds no audio", path);
@@ -586,6 +601,8 @@ impl AudioWorker {
             };
             self.card = Stream::open(dev, sound.sample_rate, sound.channels);
             if self.card.is_none() {
+                self.device_ready = false;
+                self.retry_at = unsafe { GetTickCount64() } + 2000;
                 return;
             }
         }

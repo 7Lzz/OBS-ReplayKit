@@ -348,11 +348,7 @@ pub fn normalize_audio(path: &Path) -> Fix {
     }
 
     let mut outcome = Fix::Busy;
-    let _ = crate::editor::job_coordinator::change_source(path, || {
-        if crate::editor::job_coordinator::is_path_busy(path) {
-            outcome = Fix::Busy;
-            return Ok(());
-        }
+    let _ = crate::editor::job_coordinator::change_source_if_idle(path, || {
         let Some(tracks) = read_file(path) else {
             outcome = Fix::Nothing;
             return Ok(());

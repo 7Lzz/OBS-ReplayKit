@@ -498,7 +498,7 @@ pub fn handle_appearance_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             let raw = r.q("file", "");
-            if !raw.starts_with("user/") {
+            if !raw.starts_with("user/") || has_invalid_path_char(&raw) {
                 response::send_json(
                     r.stream,
                     400,
@@ -513,7 +513,37 @@ pub fn handle_appearance_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("");
-            let full = constants::user_icons_dir().join(file);
+            let ext = Path::new(file)
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| format!(".{}", s.to_ascii_lowercase()))
+                .unwrap_or_default();
+            if file.is_empty() || !schema::APP_ICON_EXTS.contains(&ext.as_str()) {
+                response::send_json(
+                    r.stream,
+                    400,
+                    &json!({
+                        "ok": false,
+                        "message": locales::message("settings.onlySavedCustomIconsCanBe", &[]),
+                    }),
+                );
+                return Some(false);
+            }
+            let user_dir = constants::user_icons_dir();
+            let full = user_dir.join(file);
+            if replaykit_shared::win32_common::is_reparse_point(&user_dir)
+                || replaykit_shared::win32_common::is_reparse_point(&full)
+            {
+                response::send_json(
+                    r.stream,
+                    400,
+                    &json!({
+                        "ok": false,
+                        "message": locales::message("settings.onlySavedCustomIconsCanBe", &[]),
+                    }),
+                );
+                return Some(false);
+            }
             let s = schema::normalize(&schema::read_settings());
             let mut selected = s
                 .get("appIcon")
@@ -638,9 +668,6 @@ pub fn handle_appearance_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
                     }
                 }
             }
-            if r.q("preview", "") == "1" {
-                settings_http::set_theme_preview(&s);
-            }
             let css = if s.get("theme").and_then(Value::as_str).unwrap_or("default") == "default" {
                 themes::dock_css(&themes::resolve(&json!({ "theme": "default" })))
             } else {
@@ -648,6 +675,39 @@ pub fn handle_appearance_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
             };
             let h = response::no_store_headers(&[("Content-Type", "text/css; charset=utf-8")]);
             response::send_bytes(r.stream, 200, "OK", &h, css.as_bytes());
+            Some(false)
+        }
+        "/appearance/theme-preview" => {
+            if r.method() != "POST" {
+                response::send_plain(r.stream, 405, "POST required");
+                return Some(false);
+            }
+            let mut s = schema::normalize(&schema::read_settings());
+            let body = r.body().trim();
+            if !body.is_empty() {
+                match serde_json::from_str::<Value>(body) {
+                    Ok(Value::Object(map)) => {
+                        if let Some(theme_id) = map.get("theme").and_then(Value::as_str)
+                            && !theme_id.is_empty()
+                            && let Some(obj) = s.as_object_mut()
+                        {
+                            obj.insert("theme".into(), Value::String(theme_id.to_string()));
+                        }
+                        if let Some(custom) = map.get("custom").filter(|v| v.is_object())
+                            && let Some(obj) = s.as_object_mut()
+                        {
+                            obj.insert("themeCustom".into(), custom.clone());
+                            obj.insert("theme".into(), Value::String("custom".into()));
+                        }
+                    }
+                    _ => {
+                        response::send_plain(r.stream, 400, "body must be a json object");
+                        return Some(false);
+                    }
+                }
+            }
+            settings_http::set_theme_preview(&s);
+            response::send_json(r.stream, 200, &json!({ "ok": true }));
             Some(false)
         }
         "/appearance/save-theme" => {

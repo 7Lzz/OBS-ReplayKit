@@ -16,20 +16,7 @@ pub fn new_request_id() -> String {
 }
 
 pub fn copy_upload_job_for_json(job: &UploadJobRecord) -> Value {
-    json!({
-        "state": job.state,
-        "active": job.active,
-        "clipName": job.clip_name,
-        "startedAt": job.started_at,
-        "updatedAt": job.updated_at,
-        "url": job.url,
-        "error": job.error,
-        "message": job.message,
-        "phase": job.phase,
-        "percent": job.percent,
-        "requestId": job.request_id,
-        "kind": job.kind,
-    })
+    job.to_json()
 }
 
 #[derive(Default)]
@@ -49,6 +36,10 @@ pub struct UploadStatePatch<'a> {
 }
 
 fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
+    // if a job already finished, ignore a racing cancel() attempting to flip state back to "cancelling"
+    if !target.active && patch.active.is_none() && patch.state == Some("cancelling") {
+        return;
+    }
     // once cancellation is requested, ignore late non-terminal progress updates that would flip state back from "cancelling"
     let cancelling = target.cancel_requested && patch.cancel_requested != Some(false);
     let finishing = patch.active == Some(false)

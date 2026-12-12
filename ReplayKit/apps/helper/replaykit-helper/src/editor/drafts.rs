@@ -238,7 +238,7 @@ pub fn save(name: &str, edit: &Value) -> Value {
         return fail(locales::message("editor.theDraftCouldNotBeKept", &[]));
     }
     if let Some(imports) = edit.get("imports").and_then(Value::as_array) {
-        for imp in imports.iter().take(16) {
+        for imp in imports.iter().take(crate::editor::limits::AUDIO_IMPORTS_MAX) {
             if let Some(id) = imp.get("id").and_then(Value::as_str)
                 && audio_imports::is_id(id)
             {

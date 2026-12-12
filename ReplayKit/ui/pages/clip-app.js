@@ -4632,7 +4632,7 @@ const CLIP_HOVER_PROFILES = {
     // keep the host-transition guard raised from enter all the way through the exit resize so renders + the scroll poller stay suppressed the whole time the native window is a non-standard size. document.fullscreenElement covers the in-fullscreen stretch; the guard flag covers the gap after fullscreen ends but before the window has shrunk back. on entry, stash the real scroll offset first -- the window is still its normal size here, the last chance to read it before chromium clamps it once the window grows.
     if (fsActive) fullscreenSavedScrollTop = scrollAreaEl.scrollTop;
     const seq = beginFullscreenHostTransition();
-    // CEFs Fullscreen API only expands inside its popup. mirror YouTubes element fullscreen with a borderless monitor-sized host so the player actually occupies the selected screen instead of a maximized framed window.
+    // cef fullscreen api only expands inside its popup; mirror youtube element fullscreen with a borderless monitor-sized host so the player fills the selected screen instead of a maximized framed window.
     const route = fsActive ? "/window/fullscreen" : "/window/fullscreen/restore";
     const fetchDone = fetch(HELPER + route + "?title=Clips" + (window.RKEmbedded ? "&embedded=1" : "") + "&t=" + Date.now(), { method: "POST", cache: "no-store" }).catch(() => {});
     // only settle the guard on the way out -- on the way in we want it to stay up until the matching exit fires. exit gets the scroll restore.

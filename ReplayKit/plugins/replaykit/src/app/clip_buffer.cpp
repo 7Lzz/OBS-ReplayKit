@@ -104,7 +104,7 @@ QPointer<QTimer> g_purgeTimer;
 QPointer<QTimer> g_splitTimer;
 // a split was asked for and the muxer has not moved to the next piece yet
 bool g_splitAsked = false;
-int g_clipSeconds = 20;
+int g_clipSeconds = kDefaultReplaySeconds;
 bool g_saving = false;
 QStringList g_savePieceNames;
 bool g_awaitingSplit = false;
@@ -143,10 +143,7 @@ const char *ModeName(Mode mode)
 // the mode is known before the helper is up, since obs starts the buffer while it loads: the setting is read straight from the settings file, and anything but memory is disk the way the helper reads it
 Mode ModeFromSettingsFile()
 {
-	QFile file(StateFilePath(QString::fromLatin1(kSettingsFile)));
-	QString chosen;
-	if (file.open(QIODevice::ReadOnly) && file.size() < 4 * 1024 * 1024)
-		chosen = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("recordingBuffer")).toString();
+	const QString chosen = ReadSettingsFileJson().value(QStringLiteral("recordingBuffer")).toString();
 	return chosen == QLatin1String("memory") ? Mode::Memory : Mode::Disk;
 }
 

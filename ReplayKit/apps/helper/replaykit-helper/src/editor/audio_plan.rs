@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 // the audio streams of the source are numbered below this, and the files the editor brought in from here up
-pub const IMPORT_BASE: i32 = 100;
-const MAX_IMPORTS: usize = 32;
-const MAX_SEGMENTS: usize = 200;
+pub const IMPORT_BASE: i32 = limits::AUDIO_IMPORT_BASE;
+const MAX_IMPORTS: usize = limits::AUDIO_IMPORTS_MAX;
+const MAX_SEGMENTS: usize = limits::AUDIO_SEGMENTS_MAX;
 // source cuts in editor plans are rounded to milliseconds
 const MIN_PART_LENGTH: f64 = 0.0005;
 // adelay hands on frames without a timestamp when the first frame it gets is short, which a cut in the middle of a frame or a change of tempo makes it; counting the samples gives every frame its time again
@@ -98,8 +98,11 @@ fn num(x: f64) -> String {
 }
 
 pub fn tempo_chain(speed: f64) -> String {
+    if !speed.is_finite() || speed <= 0.0 {
+        return ",atempo=1".to_string();
+    }
     let mut s = String::new();
-    let mut x = speed;
+    let mut x = speed.clamp(limits::AUDIO_SPEED_MIN, limits::AUDIO_SPEED_MAX);
     while x < 0.5 - 1e-9 {
         s.push_str(",atempo=0.5");
         x /= 0.5;
@@ -214,7 +217,7 @@ impl AudioPlan {
                         && part.length() >= MIN_PART_LENGTH
                         && part.src_end <= 86400.0
                         && (0.0..=86400.0).contains(&part.off)
-                        && (0.0..=4.0).contains(&part.gain);
+                        && (0.0..=limits::AUDIO_VOLUME_MAX).contains(&part.gain);
                     seg.parts.push(part);
                 }
                 valid = valid
@@ -224,9 +227,9 @@ impl AudioPlan {
                     && seg.fade_out.is_finite()
                     && seg.speed.is_finite()
                     && (-86400.0..=86400.0).contains(&seg.at)
-                    && (0.0..=4.0).contains(&seg.volume)
-                    && (0.0..=3600.0).contains(&seg.fade_in)
-                    && (0.0..=3600.0).contains(&seg.fade_out)
+                    && (0.0..=limits::AUDIO_VOLUME_MAX).contains(&seg.volume)
+                    && (0.0..=limits::AUDIO_FADE_MAX).contains(&seg.fade_in)
+                    && (0.0..=limits::AUDIO_FADE_MAX).contains(&seg.fade_out)
                     && limits::audio_speed_valid(seg.speed);
                 if !valid {
                     return Err(bad());
@@ -410,6 +413,9 @@ mod tests {
         assert_eq!(tempo_chain(0.25), ",atempo=0.5,atempo=0.5");
         assert_eq!(tempo_chain(4.0), ",atempo=2.0,atempo=2");
         assert_eq!(tempo_chain(1.5), ",atempo=1.5");
+        assert_eq!(tempo_chain(0.0), ",atempo=1");
+        assert_eq!(tempo_chain(-1.0), ",atempo=1");
+        assert_eq!(tempo_chain(f64::NAN), ",atempo=1");
     }
 
     #[test]

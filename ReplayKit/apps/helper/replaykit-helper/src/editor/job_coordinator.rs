@@ -18,10 +18,14 @@ struct EditorSession {
 
 struct ReservationInner {
     id: String,
-    paths: Vec<String>,
     instant: bool,
     cancel: Arc<AtomicBool>,
     state: Mutex<ResState>,
+}
+
+struct JobEntry {
+    inner: Arc<ReservationInner>,
+    paths: Vec<String>,
 }
 
 #[derive(Default)]
@@ -33,7 +37,7 @@ struct ResState {
 
 #[derive(Default)]
 struct CoordinatorState {
-    jobs: HashMap<String, Arc<ReservationInner>>,
+    jobs: HashMap<String, JobEntry>,
     editors: HashMap<String, EditorSession>,
     compression_queue: HashSet<String>,
     readers: HashMap<String, usize>,
@@ -87,13 +91,15 @@ pub fn read_source(path: &Path) -> SourceReader {
 }
 
 struct ChangeGuard {
-    key: String,
+    keys: Vec<String>,
 }
 
 impl Drop for ChangeGuard {
     fn drop(&mut self) {
         let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
-        g.changing.remove(&self.key);
+        for key in &self.keys {
+            g.changing.remove(key);
+        }
         coord().cv.notify_all();
     }
 }
@@ -125,8 +131,45 @@ where
             g = next;
         }
     }
-    let _guard = ChangeGuard { key };
+    let _guard = ChangeGuard { keys: vec![key] };
     change()
+}
+
+// background maintenance variant: skips cleanly (Ok(false)) whenever an open editor, active job, compression queue, or another changer owns the clip
+pub fn change_source_if_idle<F>(path: &Path, change: F) -> Result<bool, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    let key = norm_key(path);
+    {
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        let busy = g.changing.contains(&key)
+            || g.compression_queue.contains(&key)
+            || g.editors.values().any(|e| e.paths.contains(&key))
+            || g.jobs.values().any(|j| j.paths.iter().any(|p| p == &key));
+        if busy {
+            return Ok(false);
+        }
+        g.changing.insert(key.clone());
+        let start = Instant::now();
+        while g.readers.contains_key(&key) {
+            let elapsed = start.elapsed();
+            if elapsed >= Duration::from_secs(30) {
+                g.changing.remove(&key);
+                coord().cv.notify_all();
+                return Ok(false);
+            }
+            let rem = Duration::from_secs(30) - elapsed;
+            let (next, _) = coord()
+                .cv
+                .wait_timeout(g, rem)
+                .unwrap_or_else(|e| e.into_inner());
+            g = next;
+        }
+    }
+    let _guard = ChangeGuard { keys: vec![key] };
+    change()?;
+    Ok(true)
 }
 
 pub fn has_active_jobs() -> bool {
@@ -197,6 +240,7 @@ pub fn update_editor(
         }
         let busy = norm_paths.iter().any(|p| {
             g.compression_queue.contains(p)
+                || g.changing.contains(p)
                 || g.jobs.values().any(|j| j.paths.iter().any(|jp| jp == p))
         });
         g.editors.get_mut(view).unwrap().revision = revision;
@@ -227,9 +271,11 @@ pub fn has_open_editor() -> bool {
 }
 
 pub fn remove_unused_import<F: FnOnce() -> bool>(remove: F) -> bool {
-    let g = coord().state.lock().unwrap();
-    if g.editors.values().any(|e| !e.paths.is_empty()) {
-        return false;
+    {
+        let g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.jobs.is_empty() || g.editors.values().any(|e| !e.paths.is_empty()) {
+            return false;
+        }
     }
     remove()
 }
@@ -276,22 +322,27 @@ pub fn try_move(from: &Path, to: &Path) -> Result<bool, String> {
     let to_full = file_util::full_path(to);
     let from_k = norm_key(&from_full);
     let to_k = norm_key(&to_full);
+    let mut keys = vec![from_k.clone()];
+    if to_k != from_k {
+        keys.push(to_k.clone());
+    }
     {
         let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
-        if g.compression_queue.contains(&from_k)
-            || g.readers.contains_key(&from_k)
-            || g.changing.contains(&from_k)
-            || g.changing.contains(&to_k)
-            || g.editors.values().any(|e| e.paths.contains(&from_k))
-            || g.jobs
-                .values()
-                .any(|j| j.paths.iter().any(|p| p == &from_k || p == &to_k))
-        {
+        let any_busy = keys.iter().any(|k| {
+            g.compression_queue.contains(k)
+                || g.readers.contains_key(k)
+                || g.changing.contains(k)
+                || g.editors.values().any(|e| e.paths.contains(k))
+                || g.jobs.values().any(|j| j.paths.iter().any(|p| p == k))
+        });
+        if any_busy {
             return Ok(false);
         }
-        g.changing.insert(from_k.clone());
+        for k in &keys {
+            g.changing.insert(k.clone());
+        }
     }
-    let _guard = ChangeGuard { key: from_k };
+    let _guard = ChangeGuard { keys };
     fs::rename(&from_full, &to_full).map_err(|e| e.to_string())?;
     Ok(true)
 }
@@ -311,6 +362,47 @@ impl Reservation {
 
     pub fn is_cancelled(&self) -> bool {
         self.inner.cancel.load(Ordering::Relaxed)
+    }
+
+    // extends this active reservation with secondary source files (added clips, media layers, audio imports) so concurrent deletes/renames/remuxes cannot touch them mid-render
+    pub fn add_paths(&self, extra: &[PathBuf]) -> Result<(), String> {
+        if extra.is_empty() {
+            return Ok(());
+        }
+        let mut new_keys: Vec<String> = Vec::new();
+        for p in extra {
+            let k = norm_key(p);
+            if !new_keys.contains(&k) {
+                new_keys.push(k);
+            }
+        }
+        let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(existing_paths) = g.jobs.get(&self.inner.id).map(|e| e.paths.clone()) else {
+            return Err(locales::message("helper.clipOperationIsNoLongerReserved", &[]));
+        };
+        let to_add: Vec<String> = new_keys
+            .into_iter()
+            .filter(|k| !existing_paths.contains(k))
+            .collect();
+        if to_add.is_empty() {
+            return Ok(());
+        }
+        if to_add
+            .iter()
+            .any(|k| g.compression_queue.contains(k) || g.changing.contains(k))
+        {
+            return Err(locales::message("clips.clipHasOperationRunning", &[]));
+        }
+        let conflicts = g.jobs.iter().any(|(id, entry)| {
+            id != &self.inner.id && entry.paths.iter().any(|jp| to_add.contains(jp))
+        });
+        if conflicts {
+            return Err(locales::message("clips.clipHasOperationRunning", &[]));
+        }
+        if let Some(entry) = g.jobs.get_mut(&self.inner.id) {
+            entry.paths.extend(to_add);
+        }
+        Ok(())
     }
 
     pub fn start<T, W, C>(&self, work: W, complete: C) -> bool
@@ -511,6 +603,9 @@ fn try_reserve_inner(
     if !allow_queued && paths.iter().any(|p| g.compression_queue.contains(p)) {
         return Err(locales::message("clips.clipHasOperationRunning", &[]));
     }
+    if paths.iter().any(|p| g.changing.contains(p)) {
+        return Err(locales::message("clips.clipHasOperationRunning", &[]));
+    }
     if g.jobs
         .values()
         .any(|j| j.paths.iter().any(|jp| paths.contains(jp)))
@@ -518,7 +613,7 @@ fn try_reserve_inner(
         return Err(locales::message("clips.clipHasOperationRunning", &[]));
     }
     let instant = kind == "delete" || kind == "rename" || kind == "delete-upload";
-    let running = g.jobs.values().filter(|j| !j.instant).count();
+    let running = g.jobs.values().filter(|j| !j.inner.instant).count();
     if !instant && running >= constants::MAX_CONCURRENT_VIDEO_JOBS {
         return Err(locales::message(
             "helper.alreadyRunningCountClipOperations",
@@ -527,12 +622,17 @@ fn try_reserve_inner(
     }
     let inner = Arc::new(ReservationInner {
         id: request_id.to_string(),
-        paths,
         instant,
         cancel: Arc::new(AtomicBool::new(false)),
         state: Mutex::new(ResState::default()),
     });
-    g.jobs.insert(request_id.to_string(), inner.clone());
+    g.jobs.insert(
+        request_id.to_string(),
+        JobEntry {
+            inner: inner.clone(),
+            paths,
+        },
+    );
     drop(g);
     file_util::set_upload_state(
         request_id,
@@ -558,7 +658,7 @@ pub fn cancel_flag(id: &str) -> Option<Arc<AtomicBool>> {
         .unwrap()
         .jobs
         .get(id)
-        .map(|j| j.cancel.clone())
+        .map(|j| j.inner.cancel.clone())
 }
 
 pub fn is_cancelled(id: &str) -> bool {
@@ -575,7 +675,7 @@ where
         .unwrap()
         .jobs
         .get(id)
-        .cloned()
+        .map(|j| j.inner.clone())
         .ok_or_else(|| locales::message("helper.clipOperationIsNoLongerReserved", &[]))?;
     let mut st = inner.state.lock().unwrap();
     if st.finished || st.committed {
@@ -590,7 +690,14 @@ where
 }
 
 pub fn cancel(id: &str) -> bool {
-    let Some(inner) = coord().state.lock().unwrap().jobs.get(id).cloned() else {
+    let Some(inner) = coord()
+        .state
+        .lock()
+        .unwrap()
+        .jobs
+        .get(id)
+        .map(|j| j.inner.clone())
+    else {
         return false;
     };
     let st = inner.state.lock().unwrap();
@@ -751,5 +858,41 @@ mod tests {
         let snap = upload_state::get_upload_status_snapshot();
         assert_eq!(snap.get("activeJobs").and_then(serde_json::Value::as_u64), Some(0));
         assert_eq!(snap.get("active").and_then(serde_json::Value::as_bool), Some(false));
+    }
+
+    #[test]
+    fn change_source_if_idle_skips_open_editor_and_secondary_paths_block_conflicts() {
+        let _g = test_lock();
+        let primary = PathBuf::from(r"C:\Temp\rk_test_primary.mp4");
+        let secondary = PathBuf::from(r"C:\Temp\rk_test_secondary.mp4");
+        register_editor("test-view", "sess-1");
+        update_editor("test-view", "sess-1", 1, Some(std::slice::from_ref(&primary))).unwrap();
+
+        let mut ran = false;
+        let ok = change_source_if_idle(&primary, || {
+            ran = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!ok && !ran, "must skip clip open in editor");
+
+        update_editor("test-view", "sess-1", 2, None).unwrap();
+        let ok2 = change_source_if_idle(&primary, || {
+            ran = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(ok2 && ran, "must run once editor closes clip");
+
+        let id1 = file_util::new_request_id();
+        let res = try_reserve(&id1, "rk_test_primary.mp4", &primary, "trim", None, None).unwrap();
+        res.add_paths(std::slice::from_ref(&secondary)).unwrap();
+        let id2 = file_util::new_request_id();
+        assert!(
+            try_reserve(&id2, "rk_test_secondary.mp4", &secondary, "delete", None, None).is_err(),
+            "secondary render path must block concurrent delete"
+        );
+        drop(res);
+        assert!(try_reserve(&id2, "rk_test_secondary.mp4", &secondary, "delete", None, None).is_ok());
     }
 }

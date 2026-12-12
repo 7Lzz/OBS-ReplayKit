@@ -6,13 +6,20 @@ use replaykit_shared::values::{
     REPLAYKIT_FOLDER_NAME, SHARE_WINDOW_EXE_NAME, SHARE_WINDOW_FOLDER, SHARE_WINDOW_PIPE_NAME,
 };
 use replaykit_shared::windows_env;
-use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::fs;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+    INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING, ReadFile, WriteFile,
+};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    CreateEventW, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::PCWSTR;
 
@@ -101,19 +108,91 @@ pub fn install(log: &mut dyn FnMut(&str)) -> bool {
     }
 }
 
+// sends QUIT\n over overlapped pipe I/O with bounded timeouts so a hung share window can never stall the elevated installer before TerminateProcess runs
+fn send_quit_overlapped(pipe_path: &str, timeout_ms: u32) {
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() && !self.0.0.is_null() {
+                unsafe {
+                    let _ = CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    let wpipe = win32::wide(pipe_path);
+    if !unsafe { WaitNamedPipeW(PCWSTR(wpipe.as_ptr()), 500) }.as_bool() {
+        return;
+    }
+    let Ok(raw) = (unsafe {
+        CreateFileW(
+            PCWSTR(wpipe.as_ptr()),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED,
+            None,
+        )
+    }) else {
+        return;
+    };
+    if raw == INVALID_HANDLE_VALUE {
+        return;
+    }
+    let pipe = HandleGuard(raw);
+    let Ok(ev_raw) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else {
+        return;
+    };
+    let ev = HandleGuard(ev_raw);
+
+    let finish_io = |ov: &mut OVERLAPPED| -> bool {
+        let wait = unsafe { WaitForSingleObject(ev.0, timeout_ms) };
+        if wait != WAIT_OBJECT_0 {
+            unsafe {
+                let _ = CancelIoEx(pipe.0, Some(ov as *const OVERLAPPED));
+                let mut ignored = 0u32;
+                let _ = GetOverlappedResult(pipe.0, ov, &mut ignored, true);
+            }
+            return false;
+        }
+        let mut xfer = 0u32;
+        unsafe { GetOverlappedResult(pipe.0, ov, &mut xfer, false) }.is_ok()
+    };
+
+    let msg = b"QUIT\n";
+    let mut ov = OVERLAPPED {
+        hEvent: ev.0,
+        ..Default::default()
+    };
+    let mut written = 0u32;
+    let w_ok = match unsafe { WriteFile(pipe.0, Some(msg), Some(&mut written), Some(&mut ov)) } {
+        Ok(()) => true,
+        Err(_) if unsafe { GetLastError() } == ERROR_IO_PENDING => finish_io(&mut ov),
+        Err(_) => false,
+    };
+    if !w_ok {
+        return;
+    }
+
+    let mut reply = [0u8; 128];
+    let mut ov_r = OVERLAPPED {
+        hEvent: ev.0,
+        ..Default::default()
+    };
+    let mut read = 0u32;
+    let _ = match unsafe { ReadFile(pipe.0, Some(&mut reply), Some(&mut read), Some(&mut ov_r)) } {
+        Ok(()) => true,
+        Err(_) if unsafe { GetLastError() } == ERROR_IO_PENDING => finish_io(&mut ov_r),
+        Err(_) => false,
+    };
+}
+
 // asks the window to quit over its pipe, then ends whatever share window still runs from its folder; true once none runs
 pub fn stop(log: &mut dyn FnMut(&str)) -> bool {
     let pipe_path = format!(r"\\.\pipe\{SHARE_WINDOW_PIPE_NAME}");
-    let wpipe = win32::wide(&pipe_path);
-    if unsafe { WaitNamedPipeW(PCWSTR(wpipe.as_ptr()), 500) }.as_bool()
-        && let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(&pipe_path)
-    {
-        let _ = pipe.write_all(b"QUIT\n");
-        let _ = pipe.flush();
-        let mut line = String::new();
-        let mut reader = BufReader::new(pipe);
-        let _ = reader.read_line(&mut line);
-    }
+    send_quit_overlapped(&pipe_path, 1500);
 
     let mut stopped = true;
     let dir = folder();

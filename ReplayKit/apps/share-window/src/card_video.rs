@@ -544,7 +544,9 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
                 loop_err = Some(E_FAIL.into());
                 break;
             }
-            offset += if length > 0 { length } else { last_end };
+            let step = if length > 0 { length } else { last_end };
+            // guard zero-duration single-frame files from spinning the decoder at 100% cpu
+            offset += if step > 0 { step } else { 10_000_000 };
             last_end = 0;
             frame_this_loop = false;
             if let Err(e) = seek_to_start(&reader) {

@@ -6,7 +6,8 @@
   .ed-rail.ed-rail-r { background: var(--bg_window); border-left: 1px solid var(--grey4-solid, var(--grey4)); min-height: 0; }
   .ed-rail.ed-rail-r[hidden] { display: none; }
   .ed-rail-r .ed-tab[hidden] { display: none; }
-  .ed-rail-r .ed-tab[data-kind] { cursor: default; }
+  .ed-rail-r .ed-tab.is-active[data-kind="audio"],
+  .ed-rail-r .ed-tab.is-active[data-kind="layer"] { cursor: default; }
   .ed-tab svg.is-line { fill: none; stroke: currentColor; stroke-width: 1.8; }
   .ed-fx-card[hidden] { display: none; }
   .ed-fx-card { display: flex; flex-direction: column; }
@@ -93,7 +94,7 @@
   .ed-text-input:focus { border-color: var(--primary_light); }
   .ed-text-input::placeholder { color: var(--text_muted); opacity: 1; }
   /* the tab of words to check carries the orange of the mark on the timeline */
-  .ed-rail-r .ed-tab[data-kind="check"] svg { color: rgb(255, 159, 67); }
+  .ed-rail-r .ed-tab[data-kind="check"] svg { color: var(--warning); }
   /* each subtitle to check is a row of the same table as the presets: its text and time, what else it might have been as small buttons, and keeping it */
   .ed-check-item { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
   .ed-check-item + .ed-check-item { border-top: 1px solid var(--grey4-solid, var(--grey4)); }
@@ -118,11 +119,12 @@
   var EDITOR_SIGNAL = window.__rkEditorScope && window.__rkEditorScope.signal;
 
   // the colour settings of the color tab, at rest, and how far each goes
+  var FX_LIMITS = window.RK_EDITOR_LIMITS || {};
   function defaultColor() { return { r: 1, g: 1, b: 1, a: 1, sat: 1, hue: 0, vib: 0, bright: 1, contrast: 1, gamma: 1 }; }
-  var COLOR_RANGES = { r: [0, 2], g: [0, 2], b: [0, 2], a: [0, 1], sat: [0, 2], hue: [-180, 180], vib: [-2, 2], bright: [0, 2], contrast: [0, 3], gamma: [0.2, 3] };
+  var COLOR_RANGES = FX_LIMITS.colorRanges || { r: [0, 2], g: [0, 2], b: [0, 2], a: [0, 1], sat: [0, 2], hue: [-180, 180], vib: [-2, 2], bright: [0, 2], contrast: [0, 3], gamma: [0.2, 3] };
 
-  var LUMA = [0.2126, 0.7152, 0.0722];
-  var SEPIA = [0.393, 0.769, 0.189, 0.349, 0.686, 0.168, 0.272, 0.534, 0.131];
+  var LUMA = FX_LIMITS.colorLuma || [0.2126, 0.7152, 0.0722];
+  var SEPIA = FX_LIMITS.colorSepia || [0.393, 0.769, 0.189, 0.349, 0.686, 0.168, 0.272, 0.534, 0.131];
 
   // 3x3 matrices, rows first
   function mul(a, b) {
@@ -557,7 +559,8 @@
       g.uploaded = want;
     }
     var fit = Math.min(width / vw, height / vh);
-    var w = vw * fit / width, h = vh * fit / height;
+    var fill = source instanceof Element && getComputedStyle(source).objectFit === "fill";
+    var w = fill ? 1 : vw * fit / width, h = fill ? 1 : vh * fit / height;
     var k = vh / 1080;
     var u = g.u, st = r.steps;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -830,12 +833,21 @@
     var lanes = o.lanes;
     var video = o.video;
     var PRESET_NAME_MAX = window.RK_EDITOR_LIMITS.presetNameMax;
+    var PRESETS_MAX = window.RK_EDITOR_LIMITS.presetsMax || 100;
     var SUB_TEXT_MAX = window.RK_EDITOR_LIMITS.subtitleText;
     var els = { tabs: {}, panes: {}, color: {}, lookTiles: {}, effectTiles: {}, kindTabs: {}, editing: null, lastPane: "" };
     var preview = attachPreview(video, function () { if (els.support) els.support.textContent = RK_M("editor.thisComputerCannotShowTheLook"); });
     var thumbs = thumbRenderer();
     // the shader of the look is large and its first compile takes a while, so both renderers start it once the editor is idle instead of when the filters or effects tab first asks for it
-    requestIdleCallback(function () { preview.supported(); thumbs.supported(); }, { timeout: 2000 });
+    var idleId = 0;
+    if (typeof requestIdleCallback === "function") {
+      idleId = requestIdleCallback(function () {
+        idleId = 0;
+        if (EDITOR_SIGNAL && EDITOR_SIGNAL.aborted) return;
+        preview.supported();
+        thumbs.supported();
+      }, { timeout: 2000 });
+    }
     // every edit starts on general, so the tab picked last is not kept
     var pane = "general";
     // what is selected on the timeline: video, audio, subtitle or nothing; the bar shows the tabs of that and the panels of the look are only for the video
@@ -853,6 +865,16 @@
     var renaming = null;
     var presetsKey = "";
     var presetsSaving = Promise.resolve();
+    var presetsSavingCount = 0;
+    if (EDITOR_SIGNAL) {
+      EDITOR_SIGNAL.addEventListener("abort", function () {
+        if (idleId && typeof cancelIdleCallback === "function") cancelIdleCallback(idleId);
+        idleId = 0;
+        clearTimeout(fxTimer);
+        fxTimer = 0;
+        clearThumbs();
+      }, { once: true });
+    }
 
     function fx() { return lanes.fx.get(); }
     // a change that keeps coming (a slider being dragged) shows at once and is one step of the history once it rests
@@ -1238,7 +1260,7 @@
         if (done === "video" || done === "subtitle") chosen[done] = "";
         presetsKey = "";
         paint();
-        if (o.notify) o.notify({ video: RK_M("editor.theVideoWentBackToDefault"), audio: RK_M("editor.theAudioWentBackToDefault"), subtitle: RK_M("editor.theSubtitlesWentBackToDefault") }[done], "info");
+        if (o.notify) o.notify({ video: RK_M("editor.theVideoWentBackToDefault"), audio: RK_M("editor.theAudioWentBackToDefault"), subtitle: RK_M("editor.theSubtitlesWentBackToDefault"), layer: RK_M("editor.theLayerWentBackToDefault") }[done], "info");
       });
       o.rail.appendChild(els.resetTab);
       // below reset, while a selected subtitle may be misheard: the list of them, with what else each might have been
@@ -1324,8 +1346,8 @@
       Object.keys(els.tabs).forEach(function (k) { els.tabs[k].classList.toggle("is-active", !closed && k === pane); els.tabs[k].hidden = !shown; });
       Object.keys(els.kindTabs).forEach(function (k) { els.kindTabs[k].hidden = k !== kind; els.kindTabs[k].classList.toggle("is-active", !closed && (k !== "subtitle" || subPane === "edit")); });
       els.subPresetsTab.hidden = kind !== "subtitle";
-      els.resetTab.hidden = ["video", "audio", "subtitle"].indexOf(kind) < 0;
-      els.resetTab.dataset.tooltip = { video: RK_M("editor.resetTheVideoToDefault"), audio: RK_M("editor.resetThisAudioToDefault"), subtitle: RK_M("editor.resetTheseSubtitlesToDefault") }[kind] || "";
+      els.resetTab.hidden = ["video", "audio", "subtitle", "layer"].indexOf(kind) < 0;
+      els.resetTab.dataset.tooltip = { video: RK_M("editor.resetTheVideoToDefault"), audio: RK_M("editor.resetThisAudioToDefault"), subtitle: RK_M("editor.resetTheseSubtitlesToDefault"), layer: RK_M("editor.resetThisLayerToDefault") }[kind] || "";
       els.subPresetsTab.classList.toggle("is-active", !closed && subPane === "presets");
       var toCheck = kind === "subtitle" ? unsureCues() : [];
       els.checkTab.hidden = !toCheck.length;
@@ -1431,23 +1453,25 @@
     function loadPresets() {
       if (!o.helper) return;
       presetsReadFailed = false;
-      fetch(o.helper + "/editor-presets", { cache: "no-store" })
+      fetch(o.helper + "/editor-presets", { cache: "no-store", signal: EDITOR_SIGNAL })
         .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (res) {
+          if (EDITOR_SIGNAL && EDITOR_SIGNAL.aborted) return;
           var j = res.j;
           if (!res.ok || !j || !j.ok || !Array.isArray(j.subtitle) || !Array.isArray(j.video)) {
             throw new Error((j && j.message) || RK_M("editor.thePresetsCouldNotBeRead"));
           }
-        confirmedPresets = { subtitle: j.subtitle, video: j.video };
-        presets = Object.assign({}, confirmedPresets);
-        presetsKey = "";
-        paint();
-      }).catch(function (err) {
-        presetsReadFailed = true;
-        presetsKey = "";
-        paint();
-        if (o.notify) o.notify(err.message || RK_M("editor.thePresetsCouldNotBeRead"), "bad", RK_M("editor.presets"));
-      });
+          confirmedPresets = { subtitle: j.subtitle, video: j.video };
+          presets = Object.assign({}, confirmedPresets);
+          presetsKey = "";
+          paint();
+        }).catch(function (err) {
+          if (EDITOR_SIGNAL && EDITOR_SIGNAL.aborted) return;
+          presetsReadFailed = true;
+          presetsKey = "";
+          paint();
+          if (o.notify) o.notify(err.message || RK_M("editor.thePresetsCouldNotBeRead"), "bad", RK_M("editor.presets"));
+        });
     }
 
     // the list shows changes at once and goes back to the last confirmed list if the latest write fails
@@ -1456,6 +1480,8 @@
       presets[k] = list;
       presetsKey = "";
       paint();
+      presetsSavingCount += 1;
+      if (o.onBusy) o.onBusy();
       presetsSaving = presetsSaving.then(function () {
         return fetch(o.helper + "/editor-presets/save?kind=" + k, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ presets: list }) })
           .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, j: j }; }); })
@@ -1468,6 +1494,9 @@
       }).catch(function (err) {
         if (presets[k] === list) { presets[k] = confirmedPresets[k]; presetsKey = ""; paint(); }
         if (o.notify) o.notify(err.message || RK_M("editor.thePresetsCouldNotBeSaved"), "bad", RK_M("editor.presets"));
+      }).finally(function () {
+        presetsSavingCount = Math.max(0, presetsSavingCount - 1);
+        if (o.onBusy) o.onBusy();
       });
     }
 
@@ -1498,6 +1527,10 @@
     function saveNewPreset(k) {
       var data = current(k);
       if (!data) return;
+      if (presets[k].length >= PRESETS_MAX) {
+        if (o.notify) o.notify(RK_M("editor.tooManyPresets"), "bad", RK_M("editor.presets"));
+        return;
+      }
       var name = els.presetName.value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, PRESET_NAME_MAX);
       if (!name) {
         var names = presets[k].map(function (p) { return p.name; });
@@ -1621,7 +1654,10 @@
       els.presetApply.disabled = !target;
       els.presetOverwrite.disabled = !target || !data;
       els.presetOverwrite.dataset.tooltip = target ? RK_M("editor.replaceNameWithKind", { name: target.name, kind: PRESET_KINDS[k] }) : RK_M("editor.pickAPresetToOverwrite");
-      els.presetSave.disabled = !confirmedPresets || !data;
+      var atMax = list.length >= PRESETS_MAX;
+      els.presetSave.disabled = !confirmedPresets || !data || atMax;
+      if (atMax) els.presetSave.dataset.tooltip = RK_M("editor.tooManyPresets");
+      else delete els.presetSave.dataset.tooltip;
       // a name being typed into a row is never drawn over; the list catches up once it is done
       if (renaming && renaming.kind === k && findPreset(k, renaming.id)) return;
       renaming = null;
@@ -1869,6 +1905,13 @@
       changed: function () {
         preview.set(resolve(lanes.fx.main()));
         if (shown) paint();
+      },
+      cancelPendingHistory: function () {
+        clearTimeout(fxTimer);
+        fxTimer = 0;
+      },
+      savingPresets: function () {
+        return presetsSavingCount > 0;
       },
     };
   }

@@ -3,14 +3,14 @@ use crate::config;
 use crate::locales;
 use crate::log;
 use crate::shared::state_layout;
-use crate::state::{UploadJobRecord, constants, state};
+use crate::state::{constants, state};
 use crate::win32;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::MetadataExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,13 +21,11 @@ use windows::Win32::Storage::FileSystem::{
     FILE_FLAGS_AND_ATTRIBUTES, FILE_ID_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     FileIdInfo, GetFileAttributesW, GetFileInformationByHandleEx, OPEN_EXISTING, SetFileTime,
 };
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::core::PCWSTR;
 
 // difference between 1601-01-01 (win32 filetime epoch) and 0001-01-01 (.net ticks epoch) in 100ns ticks
 pub const DOTNET_FILETIME_OFFSET: i64 = 504_911_232_000_000_000;
 const UNIX_FILETIME_OFFSET_SECS: i64 = 11_644_473_600;
-const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
 const FILE_READ_ATTRIBUTES: u32 = 0x80;
 const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
 const GAME_FOLDERS_KEY: &str = "@folders";
@@ -275,102 +273,46 @@ pub fn with_clip_store_lock<T, F>(path: &Path, action: F) -> Result<T, String>
 where
     F: FnOnce(&Path) -> Result<T, String>,
 {
-    struct MutexGuardHandle(windows::Win32::Foundation::HANDLE);
-    impl Drop for MutexGuardHandle {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = ReleaseMutex(self.0);
-                let _ = CloseHandle(self.0);
-            }
-        }
-    }
-    let full = full_path(path);
-    let upper = full.to_string_lossy().to_uppercase();
-    let mutex_name = format!(r"Local\ReplayKit.Clips.{}", sha256_upper_hex(upper.as_bytes()));
-    let wname = win32::to_wide(&mutex_name);
-    let handle = unsafe { CreateMutexW(None, false, PCWSTR(wname.as_ptr())) }
-        .map_err(|_| locales::message("clips.clipDatabaseIsBusy", &[]))?;
-    let wait = unsafe { WaitForSingleObject(handle, 10_000) };
-    let held = wait.0 == 0 || wait.0 == 0x0000_0080;
-    if !held {
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        return Err(locales::message("clips.clipDatabaseIsBusy", &[]));
-    }
-    let _guard = MutexGuardHandle(handle);
-    action(&full)
-}
-
-fn load_store_json(path: &Path, max_bytes: u64) -> Result<Map<String, Value>, String> {
-    let mut f = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    if max_bytes > 0 {
-        let len = f.metadata().map_err(|e| e.to_string())?.len();
-        if len > max_bytes {
-            return Err(locales::message("clips.theSavedStateFileIsToo", &[]));
-        }
-    }
-    let mut text = String::new();
-    f.read_to_string(&mut text).map_err(|e| e.to_string())?;
-    let clean = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
-    serde_json::from_str::<Value>(clean)
-        .map_err(|e| e.to_string())?
-        .as_object()
-        .cloned()
-        .ok_or_else(|| "JSON root is not an object".to_string())
-}
-
-fn write_store_json(path: &Path, db: &Map<String, Value>) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = PathBuf::from(format!("{}.{}.tmp", path.to_string_lossy(), Uuid::new_v4().simple()));
-    let body = serde_json::to_string_pretty(&Value::Object(db.clone())).map_err(|e| e.to_string())?;
-    let res = (|| -> Result<(), String> {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .custom_flags(FILE_FLAG_WRITE_THROUGH)
-            .open(&tmp)
-            .map_err(|e| e.to_string())?;
-        f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-        f.sync_all().map_err(|e| e.to_string())?;
-        drop(f);
-        win32::move_file_replace(&tmp, path).map_err(|e| e.to_string())?;
-        Ok(())
-    })();
-    if tmp.exists() {
-        let _ = fs::remove_file(&tmp);
-    }
-    res
+    crate::clips::clip_store::with_lock(path, action)
 }
 
 pub fn clip_store_read<T, F>(path: &Path, max_bytes: u64, read: F) -> Result<T, String>
 where
     F: FnOnce(&Map<String, Value>) -> Result<T, String>,
 {
-    with_clip_store_lock(path, |full| {
-        let db = load_store_json(full, max_bytes)?;
-        read(&db)
-    })
+    let mut out: Option<Result<T, String>> = None;
+    crate::clips::clip_store::read(
+        path,
+        |db| {
+            out = Some(read(db));
+            Ok(())
+        },
+        max_bytes as usize,
+    )
+    .map_err(|e| e.to_string())?;
+    out.unwrap()
 }
 
 pub fn clip_store_update<F>(path: &Path, max_bytes: u64, change: F) -> Result<bool, String>
 where
     F: FnOnce(&mut Map<String, Value>) -> Result<bool, String>,
 {
-    with_clip_store_lock(path, |full| {
-        let mut db = load_store_json(full, max_bytes)?;
-        if !change(&mut db)? {
-            return Ok(false);
-        }
-        write_store_json(full, &db)?;
-        Ok(true)
-    })
+    let mut inner_err: Option<String> = None;
+    let res = crate::clips::clip_store::update(
+        path,
+        |db| match change(db) {
+            Ok(changed) => Ok(changed),
+            Err(msg) => {
+                inner_err = Some(msg);
+                Ok(false)
+            }
+        },
+        max_bytes as usize,
+    );
+    if let Some(msg) = inner_err {
+        return Err(msg);
+    }
+    res.map_err(|e| e.to_string())
 }
 
 pub fn folder_key(folder: &Path) -> String {
@@ -423,15 +365,13 @@ pub fn clip_store_read_folder<T, F>(path: &Path, folder: &Path, read: F) -> Resu
 where
     F: FnOnce(&Map<String, Value>) -> Result<T, String>,
 {
-    with_clip_store_lock(path, |full| {
-        let mut db = load_store_json(full, 0)?;
-        let (scoped, created) = ensure_folder_scope(&mut db, folder)?;
-        let out = read(scoped)?;
-        if created {
-            write_store_json(full, &db)?;
-        }
-        Ok(out)
-    })
+    let mut out: Option<T> = None;
+    clip_store_update(path, 0, |db| {
+        let (scoped, created) = ensure_folder_scope(db, folder)?;
+        out = Some(read(scoped)?);
+        Ok(created)
+    })?;
+    Ok(out.unwrap())
 }
 
 pub fn clip_store_update_folder<F>(path: &Path, folder: &Path, change: F) -> Result<bool, String>
@@ -458,22 +398,7 @@ pub fn has_invalid_filename_chars(s: &str) -> bool {
 }
 
 pub fn get_safe_filename(raw: &str) -> Option<String> {
-    if raw.is_empty() || has_invalid_filename_chars(raw) {
-        return None;
-    }
-    let name = Path::new(raw).file_name()?.to_str()?.trim().to_string();
-    if name.is_empty() || name.len() > 255 {
-        return None;
-    }
-    let ext = Path::new(&name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| format!(".{}", s.to_ascii_lowercase()))
-        .unwrap_or_default();
-    if !constants::is_allowed_ext(&ext) {
-        return None;
-    }
-    Some(name)
+    crate::clips::library::get_safe_filename(raw)
 }
 
 pub fn is_game_folder_name(name: &str) -> bool {
@@ -868,73 +793,25 @@ pub struct JobUpdate<'a> {
     pub cancel_requested: Option<bool>,
 }
 
-fn apply_job_update(target: &mut UploadJobRecord, upd: &JobUpdate<'_>) {
-    // if a job already finished, ignore a racing cancel() attempting to flip state back to "cancelling"
-    if !target.active && upd.active.is_none() && upd.state == Some("cancelling") {
-        return;
-    }
-    // once cancellation is requested, ignore late non-terminal progress updates that would flip state back from "cancelling"
-    let cancelling = target.cancel_requested && upd.cancel_requested != Some(false);
-    let finishing = upd.active == Some(false)
-        || matches!(upd.state, Some("error" | "idle" | "done"));
-    if let Some(v) = upd.state
-        && (!cancelling || finishing || v == "cancelling") {
-            target.state = v.to_string();
-        }
-    if let Some(v) = upd.active { target.active = v; }
-    if let Some(v) = upd.clip_name { target.clip_name = v.to_string(); }
-    if let Some(v) = upd.started_at { target.started_at = v; }
-    if let Some(v) = upd.url { target.url = v.to_string(); }
-    if let Some(v) = upd.error { target.error = v.to_string(); }
-    if let Some(v) = upd.message { target.message = v.to_string(); }
-    if let Some(v) = upd.phase
-        && (!cancelling || finishing || v == "cancelling" || v == "cancelled") {
-            target.phase = v.to_string();
-        }
-    if let Some(v) = upd.percent
-        && (!cancelling || finishing) {
-            target.percent = v;
-        }
-    if let Some(v) = upd.kind { target.kind = v.to_string(); }
-    if let Some(v) = upd.cancel_requested { target.cancel_requested = v; }
-}
-
 pub fn set_upload_state(request_id: &str, upd: JobUpdate<'_>) {
-    let mut us = state().upload_state.lock().unwrap();
-    let now_ms = now_unix_ms();
-    let eff_id = if !request_id.trim().is_empty() {
-        request_id.to_string()
-    } else {
-        us.upload.request_id.clone()
-    };
-    let latest_copy = if !eff_id.is_empty() {
-        let entry = us.jobs.entry(eff_id.clone()).or_insert_with(|| UploadJobRecord {
-            request_id: eff_id.clone(),
-            ..Default::default()
-        });
-        apply_job_update(entry, &upd);
-        entry.request_id = eff_id.clone();
-        if entry.started_at == 0 {
-            entry.started_at = now_ms;
-        }
-        entry.updated_at = now_ms;
-        entry.clone()
-    } else {
-        apply_job_update(&mut us.upload, &upd);
-        us.upload.updated_at = now_ms;
-        us.upload.clone()
-    };
-    let cutoff = now_ms - 10 * 60 * 1000;
-    us.jobs.retain(|_, j| j.active || j.updated_at == 0 || j.updated_at >= cutoff);
-    let chosen = us
-        .jobs
-        .values()
-        .filter(|j| j.active)
-        .max_by_key(|j| j.updated_at)
-        .cloned();
-    us.upload = chosen.unwrap_or(latest_copy);
-    drop(us);
-    crate::http::events::emit("jobs");
+    crate::upload::upload_state::set_upload_state(crate::upload::upload_state::UploadStatePatch {
+        request_id: if request_id.trim().is_empty() {
+            None
+        } else {
+            Some(request_id)
+        },
+        state: upd.state,
+        active: upd.active,
+        clip_name: upd.clip_name,
+        started_at: upd.started_at,
+        url: upd.url,
+        error: upd.error,
+        message: upd.message,
+        phase: upd.phase,
+        percent: upd.percent,
+        kind: upd.kind,
+        cancel_requested: upd.cancel_requested,
+    });
 }
 
 pub fn active_upload_jobs_count() -> usize {
@@ -1348,18 +1225,33 @@ pub fn delete_clip_verified(
     else {
         return (409, locales::message("clips.clipHasOperationRunning", &[]));
     };
-    let Ok(meta) = fs::metadata(&clip.full) else {
-        return (404, locales::message("common.clipNotFound", &[]));
-    };
-    if meta.len() != expected_size
-        || meta.last_write_time() != expected_write_ft
-        || file_version(&clip.full).as_deref() != Some(expected_version)
-    {
-        return (409, locales::message("common.theSelectedClipChangedReviewThe", &[]));
+    let mut outcome: (u16, String) = (200, String::new());
+    if let Err(msg) = crate::editor::job_coordinator::change_source(&clip.full, || {
+        if is_reparse_point(&clip.full) {
+            outcome = (409, locales::message("common.theSelectedClipChangedReviewThe", &[]));
+            return Ok(());
+        }
+        let Ok(meta) = fs::metadata(&clip.full) else {
+            outcome = (404, locales::message("common.clipNotFound", &[]));
+            return Ok(());
+        };
+        if meta.len() != expected_size
+            || meta.last_write_time() != expected_write_ft
+            || file_version(&clip.full).as_deref() != Some(expected_version)
+        {
+            outcome = (409, locales::message("common.theSelectedClipChangedReviewThe", &[]));
+            return Ok(());
+        }
+        if let Err(e) = fs::remove_file(&clip.full) {
+            log::write(&format!("delete_clip_verified({}): {e}", clip.name));
+            outcome = (500, e.to_string());
+        }
+        Ok(())
+    }) {
+        return (409, msg);
     }
-    if let Err(e) = fs::remove_file(&clip.full) {
-        log::write(&format!("delete_clip_verified({}): {e}", clip.name));
-        return (500, e.to_string());
+    if outcome.0 != 200 {
+        return outcome;
     }
     crate::editor::drafts::forget(&clip.full);
     invalidate_clips_cache();

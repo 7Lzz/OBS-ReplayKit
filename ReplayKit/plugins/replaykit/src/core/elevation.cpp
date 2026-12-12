@@ -16,14 +16,9 @@ namespace rk {
 
 namespace {
 
-constexpr qint64 kMaxSettingsBytes = 64 * 1024;
-
 bool RunAsAdminOn()
 {
-	QFile file(StateFilePath(QString::fromLatin1(kSettingsFile)));
-	if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxSettingsBytes)
-		return false;
-	return QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("runObsAsAdmin")).toBool(false);
+	return ReadSettingsFileJson().value(QStringLiteral("runObsAsAdmin")).toBool(false);
 }
 
 bool Elevated()

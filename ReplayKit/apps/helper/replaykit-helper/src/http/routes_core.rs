@@ -139,7 +139,7 @@ pub fn handle_app(r: &mut RouteRequest<'_>) -> Option<bool> {
                 response::send_json(
                     r.stream,
                     500,
-                    &json!({ "ok": false, "message": "Failed to open log folder." }),
+                    &json!({ "ok": false, "message": locales::message("helper.failedToOpenLogFolder", &[]) }),
                 );
             }
             Some(false)
@@ -437,11 +437,6 @@ pub fn handle_sdk(r: &mut RouteRequest<'_>) -> Option<bool> {
     Some(false)
 }
 
-fn https_url_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"^https://[^\s"]+$"#).unwrap())
-}
-
 fn settings_page_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^[a-z]{1,20}$").unwrap())
@@ -492,7 +487,22 @@ pub fn handle_window(r: &mut RouteRequest<'_>) -> Option<bool> {
                 return Some(false);
             }
             let target = r.q("url", "");
-            let ok = https_url_re().is_match(&target) && win32::shell_open(&target, None, None);
+            let allowed = !target.trim().is_empty()
+                && !target.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
+                && target.len() >= 8
+                && target[..8].eq_ignore_ascii_case("https://")
+                && {
+                    let authority = target[8..].split(['/', '?', '#']).next().unwrap_or("");
+                    if authority.is_empty() || authority.contains('@') {
+                        false
+                    } else {
+                        let host = authority.split(':').next().unwrap_or("");
+                        host.eq_ignore_ascii_case("github.com")
+                            || host.eq_ignore_ascii_case("streamable.com")
+                            || host.eq_ignore_ascii_case("www.streamable.com")
+                    }
+                };
+            let ok = allowed && win32::shell_open(&target, None, None);
             response::send_json(r.stream, 200, &json!({ "ok": ok }));
             Some(false)
         }
@@ -959,7 +969,7 @@ pub fn handle_notifications(r: &mut RouteRequest<'_>) -> Option<bool> {
                 response::send_json(
                     r.stream,
                     500,
-                    &json!({ "ok": false, "message": "Failed to open notification link." }),
+                    &json!({ "ok": false, "message": locales::message("helper.failedToOpenNotificationLink", &[]) }),
                 );
             }
             Some(false)

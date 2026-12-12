@@ -1,5 +1,5 @@
 // auto subtitles: whisper.cpp, a multilingual model picked by the accuracy setting and Silero speech detection, downloaded with pinned hashes; source-timed words are grouped into captions by the editor
-use crate::editor::job_coordinator;
+use crate::editor::{job_coordinator, limits};
 use crate::editor::speech_timings::SpeechTimings;
 use crate::editor::speech_transcript::SpeechTranscript;
 use crate::locales;
@@ -7,7 +7,7 @@ use crate::log;
 use crate::shared_values::REPLAYKIT_FOLDER_SPEECH_FOLDER;
 use crate::state::constants;
 use crate::storage::compression;
-use crate::storage::compression_output::kill_child_pid;
+use crate::storage::compression_output::{ChildKiller, DoneGuard};
 use crate::storage::file_util;
 use crate::win32;
 use crate::winhttp;
@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -60,10 +60,7 @@ const SPEECH_GAP: f64 = 2.0;
 const PCM_RATE: i32 = 16_000;
 
 // auto detects the language after non-speech audio has been removed
-pub const LANGUAGE_ORDER: &[&str] = &[
-    "auto", "en", "es", "pt", "fr", "de", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "ja",
-    "ko", "zh", "vi", "id", "th", "sv",
-];
+pub const LANGUAGE_ORDER: &[&str] = limits::SPEECH_LANGUAGES;
 
 #[derive(Clone, Copy)]
 struct Model {
@@ -242,7 +239,14 @@ fn digest_reader<R: Read>(mut reader: R) -> std::io::Result<String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02X}")).collect())
 }
 
-fn matches_file(path: &Path, hash: &str, length: Option<u64>, max_bytes: u64) -> bool {
+type VerifiedFileMap = HashMap<PathBuf, (u64, u64, String)>;
+
+fn verified_file_cache() -> &'static Mutex<VerifiedFileMap> {
+    static C: OnceLock<Mutex<VerifiedFileMap>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn matches_file(path: &Path, hash: &str, length: Option<u64>, max_bytes: u64, allow_cache: bool) -> bool {
     if !path.is_file() || file_util::is_reparse_point(path) {
         return false;
     }
@@ -256,17 +260,44 @@ fn matches_file(path: &Path, hash: &str, length: Option<u64>, max_bytes: u64) ->
     if len > max_bytes || length.is_some_and(|expected| len != expected) {
         return false;
     }
-    digest_reader(file)
+    let mtime = meta.last_write_time();
+    if allow_cache {
+        let cache = verified_file_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((c_len, c_mtime, c_hash)) = cache.get(path)
+            && *c_len == len
+            && *c_mtime == mtime
+            && c_hash.eq_ignore_ascii_case(hash)
+        {
+            return true;
+        }
+    }
+    let ok = digest_reader(file)
         .map(|actual| actual.eq_ignore_ascii_case(hash))
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if ok {
+        let mut cache = verified_file_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= 64 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (len, mtime, hash.to_ascii_uppercase()));
+    }
+    ok
+}
+
+fn model_installed_cached(model: &Model, allow_cache: bool) -> bool {
+    matches_file(&model_path(model), model.sha256, Some(model.bytes as u64), u64::MAX, allow_cache)
+}
+
+fn vad_installed_cached(allow_cache: bool) -> bool {
+    matches_file(&vad_path(), VAD_SHA256, Some(VAD_BYTES as u64), u64::MAX, allow_cache)
 }
 
 fn model_installed(model: &Model) -> bool {
-    matches_file(&model_path(model), model.sha256, Some(model.bytes as u64), u64::MAX)
+    model_installed_cached(model, true)
 }
 
 fn vad_installed() -> bool {
-    matches_file(&vad_path(), VAD_SHA256, Some(VAD_BYTES as u64), u64::MAX)
+    vad_installed_cached(true)
 }
 
 fn zip_entry_name(full_name: &str) -> &str {
@@ -330,7 +361,7 @@ fn engine_hashes() -> Option<HashMap<String, String>> {
     Some(trusted)
 }
 
-fn engine_installed() -> bool {
+fn engine_installed_cached(allow_cache: bool) -> bool {
     let Some(expected) = engine_hashes() else {
         return false;
     };
@@ -351,7 +382,11 @@ fn engine_installed() -> bool {
     }
     expected
         .iter()
-        .all(|(name, hash)| matches_file(&dir.join(name), hash, None, ENGINE_MAX_BYTES))
+        .all(|(name, hash)| matches_file(&dir.join(name), hash, None, ENGINE_MAX_BYTES, allow_cache))
+}
+
+fn engine_installed() -> bool {
+    engine_installed_cached(true)
 }
 
 fn missing_bytes(model: &Model) -> i64 {
@@ -364,6 +399,12 @@ fn installed(model: &Model) -> bool {
     engine_installed() && model_installed(model) && vad_installed()
 }
 
+fn installed_fresh(model: &Model) -> bool {
+    engine_installed_cached(false)
+        && model_installed_cached(model, false)
+        && vad_installed_cached(false)
+}
+
 fn unknown_model() -> Value {
     json!({ "ok": false, "message": locales::message("editor.unknownSpeechModel", &[]) })
 }
@@ -372,10 +413,15 @@ pub fn status(model_id: &str) -> Value {
     let Some(model) = find_model(model_id) else {
         return unknown_model();
     };
-    let st = gate().lock().unwrap_or_else(|e| e.into_inner());
-    let queued = st.queued.contains(model.id);
-    let total = INSTALL_TOTAL.load(Ordering::Relaxed);
-    let active = st.installing.as_deref() == Some(model.id) && total > 0;
+    // read queue state under gate(), then verify model files outside gate() so /speech/status never stalls /speech/job or /speech/cancel
+    let (queued, active, total, saved_err) = {
+        let st = gate().lock().unwrap_or_else(|e| e.into_inner());
+        let queued = st.queued.contains(model.id);
+        let total = INSTALL_TOTAL.load(Ordering::Relaxed);
+        let active = st.installing.as_deref() == Some(model.id) && total > 0;
+        let saved_err = st.install_errors.get(model.id).cloned();
+        (queued, active, total, saved_err)
+    };
     let missing = if queued {
         if active {
             total
@@ -389,11 +435,7 @@ pub fn status(model_id: &str) -> Value {
     let error = if queued || is_installed {
         Value::Null
     } else {
-        st.install_errors
-            .get(model.id)
-            .cloned()
-            .map(Value::String)
-            .unwrap_or(Value::Null)
+        saved_err.map(Value::String).unwrap_or(Value::Null)
     };
     let percent = if active {
         (INSTALL_DONE.load(Ordering::Relaxed) * 100 / total).clamp(0, 99) as i32
@@ -415,9 +457,10 @@ pub fn start_install(model_id: &str) -> Value {
     let Some(model) = find_model(model_id) else {
         return unknown_model();
     };
-    {
+    let already = installed(model);
+    if !already {
         let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
-        if !st.queued.contains(model.id) && !installed(model) {
+        if !st.queued.contains(model.id) {
             st.queued.insert(model.id.to_string());
             st.install_errors.remove(model.id);
             st.install_queue.push_back(model);
@@ -476,7 +519,7 @@ fn install_model(model: &Model) {
         if !engine_installed() {
             let archive = engine_archive();
             let mut zip_path = archive.clone();
-            if !matches_file(&zip_path, ENGINE_SHA256, None, ENGINE_MAX_BYTES) {
+            if !matches_file(&zip_path, ENGINE_SHA256, None, ENGINE_MAX_BYTES, false) {
                 zip_path = staging.join("engine.zip");
                 download_file(ENGINE_URL, &zip_path, ENGINE_MAX_BYTES, ENGINE_SHA256)?;
             }
@@ -633,7 +676,7 @@ pub fn start_transcribe(
     let Some(model) = find_model(model_id) else {
         return unknown_model();
     };
-    if !installed(model) {
+    if !installed_fresh(model) {
         return json!({ "ok": false, "message": locales::message("editor.autoSubtitlesAreNotSetUp", &[]) });
     }
     if !is_language(language) {
@@ -654,7 +697,7 @@ pub fn start_transcribe(
     let distinct: HashSet<i32> = tracks.iter().copied().collect();
     // stream 0 is the mix of all others so it is only ever listened to alone
     if tracks.is_empty()
-        || tracks.len() > 8
+        || tracks.len() > limits::AUDIO_ROWS_MAX
         || tracks.iter().any(|&t| !(0..=31).contains(&t))
         || distinct.len() != tracks.len()
         || (tracks.contains(&0) && tracks.len() > 1)
@@ -1338,24 +1381,26 @@ fn run_tool(
         .spawn()
         .map_err(|e| e.to_string())?;
 
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
     let done = Arc::new(AtomicBool::new(false));
+    let _done_guard = DoneGuard(done.clone());
     let timed_out = Arc::new(AtomicBool::new(false));
     let done_w = done.clone();
     let timed_w = timed_out.clone();
     let cancel_w = cancel.clone();
+    let killer_w = killer.clone();
     let limit = Duration::from_secs(30 * 60 + audio_seconds.max(0.0) as u64);
 
     let watchdog = std::thread::spawn(move || {
         let start = Instant::now();
-        while !done_w.load(Ordering::Relaxed) {
+        while !done_w.load(Ordering::Acquire) {
             if cancel_w.load(Ordering::Relaxed) {
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             if start.elapsed() >= limit {
                 timed_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -1398,10 +1443,11 @@ fn run_tool(
         }
     }
 
-    let status = child.wait().map_err(|e| e.to_string())?;
-    done.store(true, Ordering::Relaxed);
+    let status_res = child.wait().map_err(|e| e.to_string());
+    done.store(true, Ordering::Release);
     let _ = watchdog.join();
     let output = stdout_thread.join().unwrap_or_default();
+    let status = status_res?;
 
     if cancel.load(Ordering::Relaxed) {
         return Err("Cancelled".into());

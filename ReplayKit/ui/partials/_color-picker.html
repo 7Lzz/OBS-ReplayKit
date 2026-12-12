@@ -228,7 +228,7 @@
   }
   function cpSync(preview, skip) {
     var color = cpPaint(skip);
-    if (preview && cpRequest) cpRequest.apply(color);
+    if (preview && cpRequest) cpRequest.apply(color, { live: true });
     return color;
   }
   function cpLoad(value) {
@@ -257,12 +257,15 @@
   function cpClose(restore) {
     if (!cpRequest) return;
     var request = cpRequest;
+    var finalColor = cpColor();
     cpRequest = null;
-    if (restore) request.apply(request.original);
+    if (restore) request.apply(request.original, { done: true, cancelled: true });
+    else if (request.onDone) request.onDone(finalColor);
     cp.root.hidden = true;
     cpSetStatus("");
     document.removeEventListener("pointerdown", cpOutside, true);
   }
+  window.closeColorDialog = function (restore) { cpClose(!!restore); };
   function cpOutside(event) {
     if (cp.root.contains(event.target)) return;
     var anchor = cpRequest && cpRequest.anchor;
@@ -282,7 +285,7 @@
     var anchor = options.anchor || (document.activeElement !== document.body ? document.activeElement : null);
     var alpha = !!options.alpha;
     var original = alpha ? cleanAlphaColor(value, "#000000") : cleanHexColor(cleanAlphaColor(value, "#000000").slice(0, 7), "#000000");
-    cpRequest = { original:original, apply:apply, alpha:alpha, anchor:anchor };
+    cpRequest = { original:original, apply:apply, onDone:typeof options.onDone === "function" ? options.onDone : null, alpha:alpha, anchor:anchor };
     cp.root.setAttribute("aria-label", title || RK_M("settings.chooseColor"));
     cp.root.classList.toggle("has-alpha", alpha);
     cp.root.hidden = false;

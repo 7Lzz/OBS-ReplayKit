@@ -9,8 +9,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const MAX_PIECES: usize = 64;
-const MAX_OTHER_CLIPS: usize = 8;
+const MAX_PIECES: usize = limits::VIDEO_PIECES_MAX;
+const MAX_OTHER_CLIPS: usize = limits::VIDEO_OTHER_CLIPS_MAX;
 
 #[derive(Clone, Debug)]
 pub struct Piece {

@@ -4,8 +4,7 @@ use crate::storage::file_util;
 use serde_json::{Map, Value};
 use std::sync::atomic::{AtomicI32, Ordering};
 
-const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-const SEPIA: [f64; 9] = [0.393, 0.769, 0.189, 0.349, 0.686, 0.168, 0.272, 0.534, 0.131];
+use replaykit_shared::schema_data::{EDITOR_COLOR_LUMA as LUMA, EDITOR_COLOR_SEPIA as SEPIA};
 static LAST_TAG: AtomicI32 = AtomicI32::new(0);
 
 #[derive(Clone, Debug)]
@@ -211,7 +210,13 @@ impl VideoLook {
                 noise: noise_f as i32,
             })
         })();
-        inner.map_err(|e| locales::message("editor.badVideoLookError", &[("error", e)]))
+        inner.map_err(|detail| {
+            crate::log::write(&format!("VideoLook: {detail}"));
+            locales::message(
+                "editor.badVideoLookError",
+                &[("error", locales::message("editor.badVideoLookInvalid", &[]))],
+            )
+        })
     }
 
     fn overlays(&self, width: i32, height: i32, k: f64, tag: &str) -> Option<String> {
@@ -302,7 +307,7 @@ impl VideoLook {
 
     pub fn filter_with_tag(&self, width: i32, height: i32, tag: &str) -> Result<String, String> {
         if width <= 0 || height <= 0 {
-            return Err("the size of the video is not known".into());
+            return Err(locales::message("editor.videoSizeUnknown", &[]));
         }
         let k = height as f64 / 1080.0;
         let mut f: Vec<String> = Vec::new();

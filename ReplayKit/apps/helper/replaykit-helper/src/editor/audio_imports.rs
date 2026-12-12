@@ -1,5 +1,6 @@
 // audio files the editor brings in from outside the clip: each one is turned into a small aac file that the page plays next to the clip and the saved copy mixes in, with a waveform of it; a file comes from the picker the helper opens or as the bytes of a drop
-use crate::editor::job_coordinator;
+pub(crate) use crate::clips::util::Sha1;
+use crate::editor::{job_coordinator, limits};
 use crate::http::{HttpRequest, connection};
 use crate::locales;
 use crate::log;
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
 pub const UPLOAD_PATH: &str = "/import-audio/upload";
-pub const MAX_UPLOAD_BYTES: i64 = 512 * 1024 * 1024;
+pub const MAX_UPLOAD_BYTES: i64 = limits::AUDIO_IMPORT_MAX_BYTES;
 // every import is written at this rate, so the graph of a saved copy never has to line one up with the rest
 pub const SAMPLE_RATE: i32 = 48000;
 // a longer file is refused, since cutting it off without a word would hand over less than was asked for
@@ -25,113 +26,6 @@ const MIN_SECONDS: f64 = 0.1;
 const AUDIO_NAME: &str = "audio.m4a";
 const PEAKS_NAME: &str = "peaks.json";
 const INFO_NAME: &str = "info.json";
-
-// streaming SHA-1 (FIPS 180-4) for content-addressed import keys without buffering large uploads in memory
-pub(crate) struct Sha1 {
-    state: [u32; 5],
-    block: [u8; 64],
-    block_len: usize,
-    total_bytes: u64,
-}
-
-impl Sha1 {
-    pub(crate) fn new() -> Self {
-        Self {
-            state: [
-                0x6745_2301,
-                0xEFCD_AB89,
-                0x98BA_DCFE,
-                0x1032_5476,
-                0xC3D2_E1F0,
-            ],
-            block: [0u8; 64],
-            block_len: 0,
-            total_bytes: 0,
-        }
-    }
-
-    fn compress(state: &mut [u32; 5], chunk: &[u8; 64]) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) =
-            (state[0], state[1], state[2], state[3], state[4]);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-        state[4] = state[4].wrapping_add(e);
-    }
-
-    pub(crate) fn update(&mut self, mut data: &[u8]) {
-        self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
-        if self.block_len > 0 {
-            let take = (64 - self.block_len).min(data.len());
-            self.block[self.block_len..self.block_len + take].copy_from_slice(&data[..take]);
-            self.block_len += take;
-            data = &data[take..];
-            if self.block_len == 64 {
-                let block = self.block;
-                Self::compress(&mut self.state, &block);
-                self.block_len = 0;
-            }
-        }
-        while data.len() >= 64 {
-            let chunk: &[u8; 64] = data[..64].try_into().unwrap();
-            Self::compress(&mut self.state, chunk);
-            data = &data[64..];
-        }
-        if !data.is_empty() {
-            self.block[..data.len()].copy_from_slice(data);
-            self.block_len = data.len();
-        }
-    }
-
-    pub(crate) fn finalize_hex16(mut self) -> String {
-        let bit_len = self.total_bytes.wrapping_mul(8);
-        self.block[self.block_len] = 0x80;
-        self.block_len += 1;
-        if self.block_len > 56 {
-            self.block[self.block_len..64].fill(0);
-            let block = self.block;
-            Self::compress(&mut self.state, &block);
-            self.block_len = 0;
-        }
-        self.block[self.block_len..56].fill(0);
-        self.block[56..64].copy_from_slice(&bit_len.to_be_bytes());
-        let block = self.block;
-        Self::compress(&mut self.state, &block);
-        format!("{:08x}{:08x}", self.state[0], self.state[1])
-    }
-}
 
 pub(crate) fn sha1_file_hex16(path: &Path) -> std::io::Result<String> {
     let mut f = File::open(path)?;
@@ -151,7 +45,27 @@ struct ImportJob {
     name: String,
     running: bool,
     error: Option<String>,
+    no_audio: bool,
     finished_at: Instant,
+}
+
+enum ExtractErr {
+    NoAudio(String),
+    Other(String),
+}
+
+impl ExtractErr {
+    fn into_parts(self) -> (String, bool) {
+        match self {
+            Self::NoAudio(s) => (s, true),
+            Self::Other(s) => (s, false),
+        }
+    }
+    fn message(&self) -> &str {
+        match self {
+            Self::NoAudio(s) | Self::Other(s) => s,
+        }
+    }
 }
 
 struct Semaphore2 {
@@ -209,14 +123,12 @@ pub fn is_id(id: &str) -> bool {
 }
 
 pub fn is_usable_local_path(path: &str) -> bool {
-    if path.trim().is_empty() {
+    if path.trim().is_empty() || path.contains('\0') {
         return false;
     }
-    if path.starts_with(r"\\.\") || path.starts_with(r"\\?\") {
-        return false;
-    }
-    let root = file_util::path_root(Path::new(path));
-    root.len() >= 3
+    // require an explicit local drive root (X:\ or X:/); rejects UNC network paths (\\server\share, //server/share) and Win32 device namespaces (\\.\, \\?\, //./, //?/)
+    let b = path.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
 }
 
 fn last_part(raw: &str) -> &str {
@@ -297,7 +209,11 @@ pub fn describe(id: &str) -> Value {
             }
             if let Some(ref err) = job.error {
                 let mut v = state_json(id, &job.name, "failed");
-                v.as_object_mut().unwrap().insert("message".into(), json!(err));
+                let obj = v.as_object_mut().unwrap();
+                obj.insert("message".into(), json!(err));
+                if job.no_audio {
+                    obj.insert("noAudio".into(), json!(true));
+                }
                 return v;
             }
             g.remove(id);
@@ -434,6 +350,7 @@ fn begin(id: String, name: String, source: PathBuf, staging: Option<PathBuf>) ->
                     name: name.clone(),
                     running: true,
                     error: None,
+                    no_audio: false,
                     finished_at: Instant::now(),
                 },
             );
@@ -461,11 +378,11 @@ fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
         Ok(r) => r,
         Err(_) => {
             log::write_crash_report("audio_imports", "audio import worker panicked", false);
-            Err("internal error".to_string())
+            Err(ExtractErr::Other("internal error".to_string()))
         }
     };
     if let Err(ref e) = res {
-        log::write(&format!("AudioImports: {name}: {e}"));
+        log::write(&format!("AudioImports: {name}: {}", e.message()));
         if dir.exists() {
             let _ = fs::remove_dir_all(&dir);
         }
@@ -474,21 +391,32 @@ fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
     let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(job) = g.get_mut(id) {
         job.running = false;
-        job.error = res.err();
+        match res {
+            Ok(()) => {
+                job.error = None;
+                job.no_audio = false;
+            }
+            Err(err) => {
+                let (msg, no_audio) = err.into_parts();
+                job.error = Some(msg);
+                job.no_audio = no_audio;
+            }
+        }
         job.finished_at = Instant::now();
     }
 }
 
-fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), String> {
+fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), ExtractErr> {
     let ffmpeg = compression::ffmpeg_exe()
         .filter(|p| p.is_file())
-        .ok_or_else(|| locales::message("common.ffmpegWasNotFound", &[]))?;
+        .ok_or_else(|| ExtractErr::Other(locales::message("common.ffmpegWasNotFound", &[])))?;
     let ffmpeg_str = ffmpeg.to_string_lossy().to_string();
     file_util::clip_cache_prune(dir);
     if dir.exists() {
         let _ = fs::remove_dir_all(dir);
     }
-    fs::create_dir_all(dir).map_err(|_| locales::message("editor.audioCouldNotBeImported", &[]))?;
+    fs::create_dir_all(dir)
+        .map_err(|_| ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[])))?;
     let audio = dir.join(AUDIO_NAME);
     let raw = dir.join("audio.raw");
 
@@ -503,13 +431,13 @@ fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), String> {
         let _reader = job_coordinator::read_source(source);
         let mut r = run_extract(&ffmpeg_str, source, &audio, &raw, copy).map_err(|e| {
             log::write(&format!("AudioImports: {name}: {e}"));
-            locales::message("editor.audioCouldNotBeImported", &[])
+            ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[]))
         })?;
         if copy && r.exit_code != 0 {
             log::write(&format!("AudioImports: copy failed for {name}, encoding it instead"));
             r = run_extract(&ffmpeg_str, source, &audio, &raw, false).map_err(|e| {
                 log::write(&format!("AudioImports: {name}: {e}"));
-                locales::message("editor.audioCouldNotBeImported", &[])
+                ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[]))
             })?;
         }
         r
@@ -520,32 +448,32 @@ fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), String> {
         let short: String = trimmed.chars().take(300).collect();
         log::write(&format!("AudioImports: ffmpeg exit {} for {name}: {short}", run.exit_code));
         return Err(if no_audio_re().is_match(trimmed) {
-            locales::message("editor.thatFileHasNoAudio", &[])
+            ExtractErr::NoAudio(locales::message("editor.thatFileHasNoAudio", &[]))
         } else {
-            locales::message("editor.thatFileCouldNotBeReadAsAudio", &[])
+            ExtractErr::Other(locales::message("editor.thatFileCouldNotBeReadAsAudio", &[]))
         });
     }
     let audio_len = fs::metadata(&audio).map(|m| m.len()).unwrap_or(0);
     if audio_len == 0 || !raw.is_file() {
-        return Err(locales::message("editor.thatFileHasNoAudio", &[]));
+        return Err(ExtractErr::NoAudio(locales::message("editor.thatFileHasNoAudio", &[])));
     }
     let duration = file_util::write_peaks_from_raw(&raw, &dir.join(PEAKS_NAME))
-        .map_err(|_| locales::message("editor.audioCouldNotBeImported", &[]))?;
+        .map_err(|_| ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[])))?;
     let _ = fs::remove_file(&raw);
     if duration < MIN_SECONDS {
-        return Err(locales::message("editor.thatAudioIsTooShortTo", &[]));
+        return Err(ExtractErr::Other(locales::message("editor.thatAudioIsTooShortTo", &[])));
     }
     if duration > MAX_SECONDS {
-        return Err(locales::message("editor.thatAudioIsLongerThanAn", &[]));
+        return Err(ExtractErr::Other(locales::message("editor.thatAudioIsLongerThanAn", &[])));
     }
     let info = json!({
         "name": name,
         "duration": (duration * 1000.0).round_ties_even() / 1000.0,
     });
     fs::write(dir.join(INFO_NAME), info.to_string())
-        .map_err(|_| locales::message("editor.audioCouldNotBeImported", &[]))?;
+        .map_err(|_| ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[])))?;
     fs::write(dir.join(CACHE_DONE_MARKER), "ok")
-        .map_err(|_| locales::message("editor.audioCouldNotBeImported", &[]))?;
+        .map_err(|_| ExtractErr::Other(locales::message("editor.audioCouldNotBeImported", &[])))?;
     Ok(())
 }
 

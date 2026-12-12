@@ -19,50 +19,52 @@ use crate::notifications;
 use crate::pipe_client;
 use crate::settings::{
     bridge, input_overlay_layouts, obs_config, recording,
-    scene_json, store, themes,
+    scene_json, store,
 };
 use crate::shared::{overlay_scene, windows_env};
 use crate::shared_values::*;
 use crate::state::state;
 use crate::win32;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_SEPARATE_AUDIO_TRACKS: bool = DEFAULT_RECORDING_SEPARATE_AUDIO_TRACKS;
-pub const OUTPUT_DEVICE_RECORDING_MODE: &str = "output_device";
-pub const DEFAULT_FPS: i32 = 60;
-pub const DEFAULT_DOWNSCALE_HEIGHT: i32 = 1080;
-pub const DEFAULT_DOWNSCALE_FILTER: &str = "lanczos";
-pub const DEFAULT_DELETED_HISTORY_DAYS: i32 = 7;
-pub const DEFAULT_GIF_FRAME_DELAY: i32 = 3;
+use replaykit_shared::schema_data;
 
-pub const DOWNSCALE_HEIGHT_MIN: i32 = 240;
-pub const DOWNSCALE_HEIGHT_MAX: i32 = 4320;
-pub const SWITCH_DELAY_SECONDS_MIN: f64 = 0.05;
-pub const SWITCH_DELAY_SECONDS_MAX: f64 = 5.0;
-pub const BONGO_SPEED_MIN: f64 = 0.1;
-pub const BONGO_SPEED_MAX: f64 = 3.0;
-pub const DELETED_HISTORY_DAYS_MAX: i32 = 30;
-pub const SCREENSHARE_GAME_OVERRIDES_MAX: usize = 32;
-pub const FPS_DENOMINATOR_MAX: i32 = 1000;
-pub const FPS_LEGACY_MAX: i32 = 1000;
-pub const GAME_WINDOW_TITLE_MAX: usize = 160;
-pub const GAME_WINDOW_CLASS_MAX: usize = 120;
-pub const GAME_WINDOW_EXE_MAX: usize = 96;
-pub const STORAGE_LIMIT_GB_MAX: i32 = 1_000_000;
-pub const SHARE_COVER_LAYOUT_POSITION_MIN: f64 = 0.0;
-pub const SHARE_COVER_LAYOUT_POSITION_MAX: f64 = 100.0;
-pub const SHARE_COVER_LAYOUT_SCALE_MIN: i32 = 25;
-pub const SHARE_COVER_LAYOUT_SCALE_MAX: i32 = 400;
-pub const SHARE_COVER_LAYOUT_ROTATION_MIN: i32 = -180;
-pub const SHARE_COVER_LAYOUT_ROTATION_MAX: i32 = 180;
-pub const WANTED_MONITOR_KEY: &str = "replaykit_wanted_monitor_id";
+pub const DEFAULT_SEPARATE_AUDIO_TRACKS: bool = DEFAULT_RECORDING_SEPARATE_AUDIO_TRACKS;
+pub const OUTPUT_DEVICE_RECORDING_MODE: &str = schema_data::OUTPUT_DEVICE_RECORDING_MODE;
+pub const DEFAULT_FPS: i32 = schema_data::DEFAULT_FPS;
+pub const DEFAULT_DOWNSCALE_HEIGHT: i32 = schema_data::DEFAULT_DOWNSCALE_HEIGHT;
+pub const DEFAULT_DOWNSCALE_FILTER: &str = schema_data::DEFAULT_DOWNSCALE_FILTER;
+pub const DEFAULT_DELETED_HISTORY_DAYS: i32 = schema_data::DEFAULT_DELETED_HISTORY_DAYS;
+pub const DEFAULT_GIF_FRAME_DELAY: i32 = schema_data::DEFAULT_GIF_FRAME_DELAY;
+
+pub const DOWNSCALE_HEIGHT_MIN: i32 = schema_data::DOWNSCALE_HEIGHT_MIN;
+pub const DOWNSCALE_HEIGHT_MAX: i32 = schema_data::DOWNSCALE_HEIGHT_MAX;
+pub const SWITCH_DELAY_SECONDS_MIN: f64 = LIMIT_SCREENSHARE_SWITCH_DELAY_MIN;
+pub const SWITCH_DELAY_SECONDS_MAX: f64 = LIMIT_SCREENSHARE_SWITCH_DELAY_MAX;
+pub const BONGO_SPEED_MIN: f64 = schema_data::BONGO_SPEED_MIN;
+pub const BONGO_SPEED_MAX: f64 = schema_data::BONGO_SPEED_MAX;
+pub const DELETED_HISTORY_DAYS_MAX: i32 = schema_data::DELETED_HISTORY_DAYS_MAX;
+pub const SCREENSHARE_GAME_OVERRIDES_MAX: usize = LIMIT_SCREENSHARE_GAME_OVERRIDES_MAX;
+pub const FPS_DENOMINATOR_MAX: i32 = schema_data::FPS_DENOMINATOR_MAX;
+pub const FPS_LEGACY_MAX: i32 = schema_data::FPS_LEGACY_MAX;
+pub const GAME_WINDOW_TITLE_MAX: usize = LIMIT_GAME_WINDOW_TITLE_MAX;
+pub const GAME_WINDOW_CLASS_MAX: usize = LIMIT_GAME_WINDOW_CLASS_MAX;
+pub const GAME_WINDOW_EXE_MAX: usize = LIMIT_GAME_WINDOW_EXE_MAX;
+pub const STORAGE_LIMIT_GB_MAX: i32 = LIMIT_STORAGE_LIMIT_GB_MAX;
+pub const SHARE_COVER_LAYOUT_POSITION_MIN: f64 = schema_data::SHARE_COVER_LAYOUT_POSITION_MIN;
+pub const SHARE_COVER_LAYOUT_POSITION_MAX: f64 = schema_data::SHARE_COVER_LAYOUT_POSITION_MAX;
+pub const SHARE_COVER_LAYOUT_SCALE_MIN: i32 = schema_data::SHARE_COVER_LAYOUT_SCALE_MIN;
+pub const SHARE_COVER_LAYOUT_SCALE_MAX: i32 = schema_data::SHARE_COVER_LAYOUT_SCALE_MAX;
+pub const SHARE_COVER_LAYOUT_ROTATION_MIN: i32 = schema_data::SHARE_COVER_LAYOUT_ROTATION_MIN;
+pub const SHARE_COVER_LAYOUT_ROTATION_MAX: i32 = schema_data::SHARE_COVER_LAYOUT_ROTATION_MAX;
+pub const WANTED_MONITOR_KEY: &str = OVERLAY_SCENE_WANTED_MONITOR_KEY;
 pub const REPLAY_BUFFER_OUTPUT_NAME: &str = "Replay Buffer";
 
 pub const APP_ICON_EXTS: &[&str] = &[".ico", ".png", ".jpg", ".jpeg", ".bmp"];
 // time each gif frame shows, in hundredths of a second: only rates that divide 100 evenly play at an even pace (2 = 50 fps, 3 = 33 fps, 4 = 25 fps, 5 = 20 fps, 10 = 10 fps)
-pub const GIF_FRAME_DELAYS: &[&str] = &["2", "3", "4", "5", "10"];
+pub const GIF_FRAME_DELAYS: &[&str] = schema_data::GIF_FRAME_DELAYS;
 
 // the plugin only accepts a specific subset of transform fields in SetSceneItemTransform
 // (a full GetSceneItemTransform readback includes derived/readonly fields like sourceWidth that the setter rejects)
@@ -87,180 +89,15 @@ pub fn uses_output_device_recording(settings: &Value) -> bool {
 }
 
 pub fn default_share_cover_layout() -> Value {
-    json!({
-        "icon": { "x": 5.5, "y": 92.0, "scale": 40, "rotation": 0 },
-        "text": { "x": 50.0, "y": 50.0, "scale": 100, "rotation": 0 },
-    })
+    schema_data::default_share_cover_layout()
 }
 
 pub fn get_default_settings() -> Value {
-    let mut open_clips = Map::new();
-    open_clips.insert(DEFAULT_OPEN_CLIPS_MODIFIER.to_string(), Value::Bool(true));
-    open_clips.insert("key".to_string(), Value::String(DEFAULT_OPEN_CLIPS_KEY.to_string()));
-
-    json!({
-        "recordingPreset": DEFAULT_RECORDING_PRESET,
-        "compressionMode": DEFAULT_COMPRESSION_MODE,
-        "codecPreference": DEFAULT_CODEC_PREFERENCE,
-        "replaySeconds": DEFAULT_REPLAY_SECONDS,
-        "fps": DEFAULT_FPS,
-        "fpsNumerator": DEFAULT_FPS,
-        "fpsDenominator": 1,
-        "recordingScaleMode": recording::default_recording_scale_mode(),
-        "downscaleHeight": DEFAULT_DOWNSCALE_HEIGHT,
-        "downscaleFilter": DEFAULT_DOWNSCALE_FILTER,
-        "recordingBuffer": bridge::CLIP_BUFFER_DISK,
-        "showCursorDisplayCapture": true,
-        "showCursorGameCapture": true,
-        "showCursorWindowCapture": true,
-        "captureDisplay": "primary",
-        "clipDir": "",
-        "storageLimitGb": 0,
-        "storageCompressionType": "fast",
-        "deletedHistoryDays": DEFAULT_DELETED_HISTORY_DAYS,
-        "clipKeybind": { "key": DEFAULT_CLIP_KEY },
-        "recordingKeybind": {},
-        "openClipsKeybind": Value::Object(open_clips),
-        "screenshotKeybind": {},
-        "clipKeybindExtra": {},
-        "recordingKeybindExtra": {},
-        "recordingStopKeybind": Value::Null,
-        "recordingStopKeybindExtra": Value::Null,
-        "openClipsKeybindExtra": {},
-        "screenshotKeybindExtra": {},
-        "overlayStyle": DEFAULT_OVERLAY_STYLE,
-        "bongoMode": DEFAULT_BONGO_MODE,
-        "bongoKeys": {},
-        "bongoLive2d": true,
-        "bongoTrack": true,
-        "bongoBreath": true,
-        "bongoBlink": true,
-        "bongoFaces": false,
-        "bongoRelativeMouse": true,
-        "bongoSpeed": 1.0,
-        "inputOverlayKeyboard": overlay_scene::DEFAULT_KEYBOARD,
-        "inputOverlayCustomKeys": input_overlay_layouts::DEFAULT_CUSTOM_KEYS,
-        "inputOverlayMouse": overlay_scene::DEFAULT_MOUSE,
-        "overlayOpacity": DEFAULT_OVERLAY_OPACITY,
-        "overlayScale": DEFAULT_OVERLAY_SCALE,
-        "overlayRotation": DEFAULT_OVERLAY_ROTATION,
-        "overlayFlipH": DEFAULT_OVERLAY_FLIP_H,
-        "overlayHueShift": DEFAULT_OVERLAY_HUE_SHIFT,
-        "overlayColorMultiply": DEFAULT_OVERLAY_COLOR_MULTIPLY,
-        "overlayColorAdd": DEFAULT_OVERLAY_COLOR_ADD,
-        "overlayPosition": {},
-        "obsStartupEnabled": DEFAULT_OBS_STARTUP_ENABLED,
-        "runObsAsAdmin": false,
-        "disableObsCloseWarning": DEFAULT_DISABLE_OBS_CLOSE_WARNING,
-        "disableObsCrashPopup": true,
-        "closeToTray": DEFAULT_CLOSE_TO_TRAY,
-        "alwaysOnTop": false,
-        "browserSleepSeconds": 30,
-        "allowSleepWhileActive": DEFAULT_ALLOW_SLEEP_WHILE_ACTIVE,
-        "pinObsTrayIcon": DEFAULT_PIN_OBS_TRAY_ICON,
-        "clipNotificationEnabled": DEFAULT_CLIP_NOTIFICATION_ENABLED,
-        "recordingNotificationEnabled": DEFAULT_RECORDING_NOTIFICATION_ENABLED,
-        "hideNotificationsFromCapture": true,
-        "autoCopyLink": true,
-        "hevcFixEnabled": true,
-        "linkNotificationEnabled": true,
-        "startMinimized": true,
-        "compressSkipFavorites": true,
-        "developmentMode": false,
-        "sdkMode": false,
-        "checkObsUpdates": false,
-        "logInterfaceEvents": false,
-        "trimPreciseDefault": DEFAULT_TRIM_PRECISE_DEFAULT,
-        "trimGpuEncode": true,
-        "showCodecTags": false,
-        "gameRecognition": true,
-        "discordRichPresence": true,
-        "cardDateFormat": "date",
-        "uiFont": "Segoe UI",
-        "editorAutoplay": false,
-        "editorLoopPreview": false,
-        "editorSeekStep": 5,
-        "gifFrameDelay": DEFAULT_GIF_FRAME_DELAY,
-        "editorWheelZoom": true,
-        "editorZoomScaling": "smooth",
-        "clipAntialiasing": "none",
-        "debugLoggingEnabled": DEFAULT_DEBUG_LOGGING_ENABLED,
-        "autoDeleteLogsOnLaunch": true,
-        "lastUpdatePromptVersion": "",
-        "clipSoundVolume": DEFAULT_CLIP_SOUND_VOLUME,
-        "recordingSoundVolume": DEFAULT_RECORDING_SOUND_VOLUME,
-        "micDeviceId": DEFAULT_MIC_DEVICE_ID,
-        "micVolume": 100,
-        "micNoiseSuppression": true,
-        "micInputSensitivity": bridge::MIC_SENSITIVITY_DEFAULT,
-        "desktopAudioVolume": 100,
-        "discordAudioVolume": 100,
-        "recordingAudioMode": "all",
-        "recordingAudioApps": {},
-        "recordingSeparateAudioTracks": DEFAULT_SEPARATE_AUDIO_TRACKS,
-        "motionBlurEnabled": DEFAULT_MOTION_BLUR_ENABLED,
-        "motionBlurStrength": DEFAULT_MOTION_BLUR_STRENGTH,
-        "shareMode": DEFAULT_SHARE_MODE,
-        "discord_screenshare_enabled": DEFAULT_DISCORD_SCREENSHARE_ENABLED,
-        "discord_output_mode": DEFAULT_DISCORD_OUTPUT_MODE,
-        "discord_projector_enabled": DEFAULT_DISCORD_PROJECTOR_ENABLED,
-        "discord_projector_width": DEFAULT_DISCORD_PROJECTOR_WIDTH,
-        "discord_projector_height": DEFAULT_DISCORD_PROJECTOR_HEIGHT,
-        "discord_projector_visible_pixels": DEFAULT_DISCORD_PROJECTOR_VISIBLE_PIXELS,
-        "discord_projector_monitor_index": DEFAULT_DISCORD_PROJECTOR_MONITOR_INDEX,
-        "discord_projector_edge": DEFAULT_DISCORD_PROJECTOR_EDGE,
-        "discord_projector_title_hint": DEFAULT_DISCORD_PROJECTOR_TITLE_HINT,
-        "discord_projector_hide_taskbar": DEFAULT_DISCORD_PROJECTOR_HIDE_TASKBAR,
-        "share_window_keep": DEFAULT_SHARE_WINDOW_KEEP,
-        "share_cover_background": DEFAULT_SHARE_COVER_BACKGROUND,
-        "share_cover_fit": DEFAULT_SHARE_COVER_FIT,
-        "share_cover_text": Value::Null,
-        "share_cover_text_color": DEFAULT_SHARE_COVER_TEXT_COLOR,
-        "share_cover_box_color": DEFAULT_SHARE_COVER_BOX_COLOR,
-        "share_cover_video_sound": DEFAULT_SHARE_COVER_VIDEO_SOUND,
-        "share_cover_sound": DEFAULT_SHARE_COVER_SOUND,
-        "share_cover_sound_volume": DEFAULT_SHARE_COVER_SOUND_VOLUME,
-        "share_cover_layout": default_share_cover_layout(),
-        "screenshareCaptureMode": DEFAULT_SCREENSHARE_CAPTURE_MODE,
-        "screenshareGameWindow": DEFAULT_SCREENSHARE_GAME_WINDOW,
-        "screenshareGameOverrides": [],
-        "screenshareAutoGameKeepFocused": DEFAULT_SCREENSHARE_AUTO_GAME_KEEP_FOCUSED,
-        "screenshareAutoGameOutOfFocus": DEFAULT_SCREENSHARE_AUTO_GAME_OUT_OF_FOCUS,
-        "screenshareSwitchDelaySeconds": 1.0,
-        "appIcon": "default",
-        "appIconCustomPath": "",
-        "appIconRecordingDot": true,
-        "theme": "default",
-        "themeCustom": themes::default_custom(),
-        "interfaceLayout": "clean",
-        "setupWizardPending": false,
-    })
+    schema_data::setting_defaults_json(recording::default_recording_scale_mode())
 }
 
 pub fn get_setting_limits() -> Value {
-    json!({
-        "replaySeconds": { "min": LIMIT_REPLAY_SECONDS_MIN, "max": LIMIT_REPLAY_SECONDS_MAX },
-        "fps": { "min": LIMIT_FPS_MIN, "max": LIMIT_FPS_MAX },
-        "storageLimitGb": { "min": 0, "max": STORAGE_LIMIT_GB_MAX },
-        "downscaleHeight": { "min": DOWNSCALE_HEIGHT_MIN, "max": DOWNSCALE_HEIGHT_MAX },
-        "screenshareSwitchDelaySeconds": { "min": SWITCH_DELAY_SECONDS_MIN, "max": SWITCH_DELAY_SECONDS_MAX },
-        "clipSoundVolume": { "min": LIMIT_SOUND_VOLUME_MIN, "max": LIMIT_SOUND_VOLUME_MAX },
-        "recordingSoundVolume": { "min": LIMIT_SOUND_VOLUME_MIN, "max": LIMIT_SOUND_VOLUME_MAX },
-        "share_cover_sound_volume": { "min": LIMIT_SOUND_VOLUME_MIN, "max": LIMIT_SOUND_VOLUME_MAX },
-        "share_cover_layout_position": { "min": SHARE_COVER_LAYOUT_POSITION_MIN, "max": SHARE_COVER_LAYOUT_POSITION_MAX },
-        "share_cover_layout_scale": { "min": SHARE_COVER_LAYOUT_SCALE_MIN, "max": SHARE_COVER_LAYOUT_SCALE_MAX },
-        "share_cover_layout_rotation": { "min": SHARE_COVER_LAYOUT_ROTATION_MIN, "max": SHARE_COVER_LAYOUT_ROTATION_MAX },
-        "desktopAudioVolume": { "min": 0, "max": bridge::MIC_VOLUME_MAX },
-        "discordAudioVolume": { "min": 0, "max": bridge::MIC_VOLUME_MAX },
-        "micVolume": { "min": 0, "max": bridge::MIC_VOLUME_MAX },
-        "micInputSensitivity": { "min": bridge::MIC_SENSITIVITY_MIN, "max": bridge::MIC_SENSITIVITY_MAX },
-        "bongoSpeed": { "min": BONGO_SPEED_MIN, "max": BONGO_SPEED_MAX },
-        "overlayOpacity": { "min": LIMIT_OVERLAY_OPACITY_MIN, "max": LIMIT_OVERLAY_OPACITY_MAX },
-        "overlayScale": { "min": LIMIT_OVERLAY_SCALE_MIN, "max": LIMIT_OVERLAY_SCALE_MAX },
-        "overlayRotation": { "min": LIMIT_OVERLAY_ROTATION_MIN, "max": LIMIT_OVERLAY_ROTATION_MAX },
-        "overlayHueShift": { "min": LIMIT_OVERLAY_HUE_SHIFT_MIN, "max": LIMIT_OVERLAY_HUE_SHIFT_MAX },
-        "motionBlurStrength": { "min": LIMIT_MOTION_BLUR_STRENGTH_MIN, "max": LIMIT_MOTION_BLUR_STRENGTH_MAX },
-    })
+    schema_data::setting_limits_json()
 }
 
 // a page of another release can still send a value this one refuses, so the reason reaches it as a message
@@ -281,14 +118,8 @@ pub fn normalize_checked(raw: &Value) -> Result<Value, String> {
     let def_f64 = |k: &str| defaults.get(k).and_then(Value::as_f64).unwrap_or(0.0);
     let def_bool = |k: &str| defaults.get(k).and_then(Value::as_bool).unwrap_or(false);
 
-    let preset = get_enum_setting(&data, "recordingPreset", def_str("recordingPreset"), &["performance", "balanced", "quality"])?;
-    let comp_def = if preset == "performance" {
-        "lower_gpu"
-    } else if preset == "quality" {
-        "smaller_files"
-    } else {
-        "balanced"
-    };
+    let preset = get_enum_setting(&data, "recordingPreset", def_str("recordingPreset"), LIMIT_RECORDING_PRESETS)?;
+    let comp_def = schema_data::compression_for_preset(&preset);
     let compression = get_enum_setting(&data, "compressionMode", comp_def, LIMIT_COMPRESSION_MODES)?;
     let clip_dir = resolve_clip_dir_setting(data.get("clipDir").and_then(Value::as_str))?;
     let replay_seconds = get_int_setting(
@@ -604,16 +435,17 @@ pub fn read_settings() -> Value {
     read_settings_checked().unwrap_or_else(|_| get_default_settings())
 }
 
-pub fn write_settings(settings: &Value) {
-    store::with_gate(|| {
+pub fn write_settings(settings: &Value) -> Result<(), String> {
+    store::with_gate(|| -> Result<(), String> {
         let path = config::get_settings_path();
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let text = serde_json::to_string_pretty(settings).unwrap_or_else(|_| "{}".into());
-        if let Err(e) = config::write_utf8(&path, &text) {
+        let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+        config::write_utf8(&path, &text).map_err(|e| {
             log::write(&format!("WriteSettings failed: {e}"));
-        }
+            e.to_string()
+        })?;
         sync_clip_dir_to_runtime_config(settings);
         let rec = settings
             .get("gameRecognition")
@@ -626,8 +458,10 @@ pub fn write_settings(settings: &Value) {
             .unwrap_or(false);
         crate::discord::discord_presence::set_enabled(rpc);
         crate::update::obs_update::set_enabled(development_flag(settings, "checkObsUpdates"));
-    });
+        Ok(())
+    })?;
     pipe_client::send_poll_settings();
+    Ok(())
 }
 
 pub fn sync_clip_dir_to_runtime_config(settings: &Value) {
@@ -675,7 +509,7 @@ pub fn set_setup_complete() -> Result<Value, String> {
         if let Some(obj) = settings.as_object_mut() {
             obj.insert("setupWizardPending".into(), Value::Bool(false));
         }
-        write_settings(&settings);
+        write_settings(&settings)?;
         Ok(json!({ "ok": true }))
     })
 }
@@ -761,7 +595,7 @@ pub fn keep_legacy_default_clip_dir() {
     if let Some(obj) = settings.as_object_mut() {
         obj.insert("clipDir".into(), Value::String(legacy_s.replace('\\', "/")));
     }
-    write_settings(&settings);
+    let _ = write_settings(&settings);
     log::write(&format!(
         "clip folder: kept {legacy_s}, the default before it followed the videos known folder"
     ));

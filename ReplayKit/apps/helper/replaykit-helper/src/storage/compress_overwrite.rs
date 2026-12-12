@@ -6,7 +6,7 @@ use crate::notifications;
 use crate::state::{constants, state};
 use crate::storage::compression::{self, MARKER_PREFIX};
 use crate::storage::compression_history;
-use crate::storage::compression_output::{self, kill_child_pid};
+use crate::storage::compression_output::{self, ChildKiller, DoneGuard};
 use crate::storage::compression_profile;
 use crate::storage::file_util::{self, ClipPath, JobUpdate};
 use crate::storage::storage_ops;
@@ -511,23 +511,25 @@ fn encode(
         }
     };
 
-    let pid = child.id();
+    let killer = ChildKiller::from_child(&child);
     let done = Arc::new(AtomicBool::new(false));
+    let _done_guard = DoneGuard(done.clone());
     let timed_out = Arc::new(AtomicBool::new(false));
     let done_w = done.clone();
     let timed_w = timed_out.clone();
     let cancel_w = cancel.clone();
+    let killer_w = killer.clone();
     let watchdog = std::thread::spawn(move || {
         let start = Instant::now();
         let limit = Duration::from_secs(7200);
-        while !done_w.load(Ordering::Relaxed) {
+        while !done_w.load(Ordering::Acquire) {
             if cancel_w.load(Ordering::Relaxed) {
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             if start.elapsed() >= limit {
                 timed_w.store(true, Ordering::Relaxed);
-                kill_child_pid(pid);
+                killer_w.kill();
                 break;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -535,9 +537,10 @@ fn encode(
     });
 
     let stderr_pipe = child.stderr.take();
+    let killer_err = killer.clone();
     let stderr_thread = std::thread::spawn(move || {
         stderr_pipe
-            .map(|r| compression_output::read_bounded_for_child(r, pid))
+            .map(|r| compression_output::read_bounded_for_child(r, killer_err))
             .unwrap_or_default()
     });
 

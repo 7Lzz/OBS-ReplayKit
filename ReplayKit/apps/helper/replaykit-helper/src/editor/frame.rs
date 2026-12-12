@@ -1,15 +1,9 @@
 // aspect ratio catalog, cropped even dimensions, and crop filter for the clip editor
+use crate::editor::limits;
 use crate::locales;
 use serde_json::{Value, json};
 
-pub const RATIOS: &[(&str, i32, i32)] = &[
-    ("9:16", 9, 16),
-    ("16:9", 16, 9),
-    ("16:10", 8, 5),
-    ("21:9", 7, 3),
-    ("4:3", 4, 3),
-    ("1:1", 1, 1),
-];
+pub const RATIOS: &[(&str, i32, i32)] = limits::FRAME_RATIOS;
 
 pub fn is_valid(aspect: &str) -> bool {
     aspect == "original" || RATIOS.iter().any(|(k, _, _)| *k == aspect)

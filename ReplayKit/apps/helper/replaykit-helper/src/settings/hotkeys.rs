@@ -136,7 +136,7 @@ pub fn sync_hotkeys_from_obs(mut settings: Value) -> Value {
     settings = sync_recording_keybind_from_obs(settings);
     settings = sync_screenshot_keybind_from_obs(settings);
     if before != hotkey_signature(&settings) {
-        schema::write_settings(&settings);
+        let _ = schema::write_settings(&settings);
     }
     settings
 }
@@ -155,15 +155,19 @@ pub fn sync_replay_buffer_seconds_from_obs(mut settings: Value) -> Value {
     else {
         return settings;
     };
+    let clamped = secs.clamp(
+        crate::shared_values::LIMIT_REPLAY_SECONDS_MIN,
+        crate::shared_values::LIMIT_REPLAY_SECONDS_MAX,
+    );
     if secs <= 0
-        || settings.get("replaySeconds").and_then(Value::as_i64) == Some(secs as i64)
+        || settings.get("replaySeconds").and_then(Value::as_i64) == Some(clamped as i64)
     {
         return settings;
     }
     if let Some(obj) = settings.as_object_mut() {
-        obj.insert("replaySeconds".into(), json!(secs));
+        obj.insert("replaySeconds".into(), json!(clamped));
     }
-    schema::write_settings(&settings);
+    let _ = schema::write_settings(&settings);
     settings
 }
 

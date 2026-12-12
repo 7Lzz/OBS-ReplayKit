@@ -278,109 +278,107 @@ fn restart_setting_keys_for_page() -> Value {
 }
 
 pub fn get_settings_payload() -> Result<Value, String> {
-    store::with_gate(|| {
-        config::load_config();
-        let mut settings = schema::read_settings_checked()?;
-        settings = hotkeys::sync_hotkeys_from_obs(settings);
-        settings = hotkeys::sync_replay_buffer_seconds_from_obs(settings);
-        settings = live_apply::sync_mic_from_obs(settings);
-        settings = live_apply::sync_audio_volumes_from_obs(settings);
-        settings = schema::sync_capture_display_from_obs(settings);
-        let mut overlay_opacity = overlay_live::get_live_overlay_opacity_percent(&settings);
-        if overlay_opacity.get("ok").and_then(Value::as_bool) != Some(true) {
-            overlay_opacity = overlay_live::get_scene_file_overlay_opacity_percent(&settings);
-        }
-        if overlay_opacity.get("ok").and_then(Value::as_bool) == Some(true)
-            && let Some(op) = overlay_opacity.get("opacity").and_then(Value::as_i64)
-            && settings.get("overlayOpacity").and_then(Value::as_i64) != Some(op)
-        {
-            if let Some(obj) = settings.as_object_mut() {
-                obj.insert("overlayOpacity".into(), json!(op));
-            }
-            schema::write_settings(&settings);
-        }
-        // language lives in OBS user.ini, so it joins the payload only here, never the file
+    config::load_config();
+    let mut settings = store::with_gate(schema::read_settings_checked)?;
+    settings = hotkeys::sync_hotkeys_from_obs(settings);
+    settings = hotkeys::sync_replay_buffer_seconds_from_obs(settings);
+    settings = live_apply::sync_mic_from_obs(settings);
+    settings = live_apply::sync_audio_volumes_from_obs(settings);
+    settings = schema::sync_capture_display_from_obs(settings);
+    let mut overlay_opacity = overlay_live::get_live_overlay_opacity_percent(&settings);
+    if overlay_opacity.get("ok").and_then(Value::as_bool) != Some(true) {
+        overlay_opacity = overlay_live::get_scene_file_overlay_opacity_percent(&settings);
+    }
+    if overlay_opacity.get("ok").and_then(Value::as_bool) == Some(true)
+        && let Some(op) = overlay_opacity.get("opacity").and_then(Value::as_i64)
+        && settings.get("overlayOpacity").and_then(Value::as_i64) != Some(op)
+    {
         if let Some(obj) = settings.as_object_mut() {
-            obj.insert("language".into(), Value::String(locales::picked()));
+            obj.insert("overlayOpacity".into(), json!(op));
         }
-        let empty = Map::new();
-        let map = settings.as_object().unwrap_or(&empty);
-        let ui_font = settings.get("uiFont").and_then(Value::as_str).unwrap_or("");
-        let saved_game_window = settings
-            .get("screenshareGameWindow")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let capture_display = settings
-            .get("captureDisplay")
-            .and_then(Value::as_str)
-            .unwrap_or("primary");
-        let menu_colors = active_menu_colors(&settings);
-        let ui_font_file = fonts::native_path(ui_font);
-        let clip_buffer_mode = clip_buffer::effective_mode(map);
-        let game_windows = overlay_live::get_game_window_candidates(saved_game_window);
-        let capture_displays = schema::capture_display_options(capture_display);
+        let _ = schema::write_settings(&settings);
+    }
+    // language lives in OBS user.ini, so it joins the payload only here, never the file
+    if let Some(obj) = settings.as_object_mut() {
+        obj.insert("language".into(), Value::String(locales::picked()));
+    }
+    let empty = Map::new();
+    let map = settings.as_object().unwrap_or(&empty);
+    let ui_font = settings.get("uiFont").and_then(Value::as_str).unwrap_or("");
+    let saved_game_window = settings
+        .get("screenshareGameWindow")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let capture_display = settings
+        .get("captureDisplay")
+        .and_then(Value::as_str)
+        .unwrap_or("primary");
+    let menu_colors = active_menu_colors(&settings);
+    let ui_font_file = fonts::native_path(ui_font);
+    let clip_buffer_mode = clip_buffer::effective_mode(map);
+    let game_windows = overlay_live::get_game_window_candidates(saved_game_window);
+    let capture_displays = schema::capture_display_options(capture_display);
 
-        Ok(json!({
-            "ok": true,
-            "settings": settings,
-            "restartKeys": restart_setting_keys_for_page(),
-            "menuColors": menu_colors,
-            "uiFontFile": ui_font_file,
-            "clipBufferMode": clip_buffer_mode,
-            "systemMemoryGb": clip_buffer::system_memory_gb(),
-            "shareAudioInstalled": schema::is_share_audio_driver_installed(),
-            "options": {
-                "recordingPresets": [
-                    { "value": "performance", "label": locales::message("wizard.performance", &[]), "blurb": locales::message("settings.presetPerformanceBlurb", &[]) },
-                    { "value": "balanced", "label": locales::message("wizard.balanced", &[]), "blurb": locales::message("settings.presetBalancedBlurb", &[]) },
-                    { "value": "quality", "label": locales::message("wizard.quality", &[]), "blurb": locales::message("settings.presetQualityBlurb", &[]) },
-                ],
-                "compressionModes": [
-                    { "value": "lower_gpu", "label": locales::message("settings.lowestGpuUse", &[]), "blurb": locales::message("settings.compressionLowerGpuBlurb", &[]) },
-                    { "value": "balanced", "label": locales::message("wizard.balanced", &[]), "blurb": locales::message("settings.compressionBalancedBlurb", &[]) },
-                    { "value": "smaller_files", "label": locales::message("settings.smallestClips", &[]), "blurb": locales::message("settings.compressionSmallerBlurb", &[]) },
-                    { "value": "tiniest", "label": locales::message("settings.microscopicGpuCooker", &[]), "blurb": locales::message("settings.compressionTiniestBlurb", &[]) },
-                ],
-                "codecs": [
-                    { "value": "h264", "label": "H.264", "blurb": locales::message("settings.codecH264Blurb", &[]) },
-                    { "value": "h265", "label": locales::message("settings.hevcH265", &[]), "blurb": locales::message("settings.codecH265Blurb", &[]) },
-                ],
-                "recordingScaleModes": [
-                    { "value": "native", "label": locales::message("settings.scaleNative", &[]), "blurb": locales::message("settings.scaleNativeBlurb", &[]) },
-                    { "value": "downscale", "label": locales::message("settings.scaleDownscale", &[]), "blurb": locales::message("settings.scaleDownscaleBlurb", &[]) },
-                ],
-                "downscaleResolutions": recording::build_downscale_resolution_list(),
-                "recordingBuffers": clip_buffer::options(),
-                "downscaleFilters": [
-                    { "value": "lanczos", "label": "Lanczos", "blurb": locales::message("settings.filterLanczosBlurb", &[]) },
-                    { "value": "bicubic", "label": "Bicubic", "blurb": locales::message("settings.filterBicubicBlurb", &[]) },
-                    { "value": "area", "label": "Area", "blurb": locales::message("settings.filterAreaBlurb", &[]) },
-                    { "value": "bilinear", "label": "Bilinear", "blurb": locales::message("settings.filterBilinearBlurb", &[]) },
-                ],
-                "overlays": [
-                    { "value": "input_overlay", "label": locales::message("settings.wasdMouse", &[]), "blurb": locales::message("settings.simpleKeyboardAndMouseOverlay", &[]) },
-                    { "value": "bongo_cat", "label": locales::message("settings.bongoCat", &[]), "blurb": locales::message("settings.animatedKeyboardAndMouseOverlay", &[]) },
-                    { "value": "off", "label": locales::message("settings.off", &[]), "blurb": locales::message("settings.noInputOverlayInTheObs", &[]) },
-                ],
-                "inputOverlay": input_overlay_layouts::options(),
-                "bongoModes": [
-                    { "value": "standard", "label": locales::message("common.standard", &[]), "blurb": locales::message("settings.mousePawPlus1To7", &[]) },
-                    { "value": "keyboard", "label": locales::message("settings.keyboard", &[]), "blurb": locales::message("settings.twoPawsOnTheArrowKeys", &[]) },
-                    { "value": "feixue", "label": locales::message("settings.feixue", &[]), "blurb": locales::message("settings.gamePanelWithWAS", &[]) },
-                    { "value": "mania", "label": locales::message("settings.mania", &[]), "blurb": locales::message("settings.rhythmGameKeysZXComma", &[]) },
-                ],
-                "screenshareCaptureModes": [
-                    { "value": "hybrid_auto", "label": locales::message("settings.captureAuto", &[]), "blurb": locales::message("settings.captureAutoBlurb", &[]) },
-                    { "value": "desktop", "label": locales::message("clips.desktop", &[]), "blurb": locales::message("settings.captureDesktopBlurb", &[]) },
-                    { "value": "game_auto", "label": locales::message("settings.gameOnly", &[]), "blurb": locales::message("settings.captureGameBlurb", &[]) },
-                    { "value": "game_window", "label": locales::message("settings.specificGame", &[]), "blurb": locales::message("settings.captureWindowBlurb", &[]) },
-                ],
-                "screenshareGameWindows": game_windows,
-                "captureDisplays": capture_displays,
-            },
-            "defaultClipDir": config::get_default_clip_dir().to_string_lossy().to_string(),
-        }))
-    })
+    Ok(json!({
+        "ok": true,
+        "settings": settings,
+        "restartKeys": restart_setting_keys_for_page(),
+        "menuColors": menu_colors,
+        "uiFontFile": ui_font_file,
+        "clipBufferMode": clip_buffer_mode,
+        "systemMemoryGb": clip_buffer::system_memory_gb(),
+        "shareAudioInstalled": schema::is_share_audio_driver_installed(),
+        "options": {
+            "recordingPresets": [
+                { "value": "performance", "label": locales::message("wizard.performance", &[]), "blurb": locales::message("settings.presetPerformanceBlurb", &[]) },
+                { "value": "balanced", "label": locales::message("wizard.balanced", &[]), "blurb": locales::message("settings.presetBalancedBlurb", &[]) },
+                { "value": "quality", "label": locales::message("wizard.quality", &[]), "blurb": locales::message("settings.presetQualityBlurb", &[]) },
+            ],
+            "compressionModes": [
+                { "value": "lower_gpu", "label": locales::message("settings.lowestGpuUse", &[]), "blurb": locales::message("settings.compressionLowerGpuBlurb", &[]) },
+                { "value": "balanced", "label": locales::message("wizard.balanced", &[]), "blurb": locales::message("settings.compressionBalancedBlurb", &[]) },
+                { "value": "smaller_files", "label": locales::message("settings.smallestClips", &[]), "blurb": locales::message("settings.compressionSmallerBlurb", &[]) },
+                { "value": "tiniest", "label": locales::message("settings.microscopicGpuCooker", &[]), "blurb": locales::message("settings.compressionTiniestBlurb", &[]) },
+            ],
+            "codecs": [
+                { "value": "h264", "label": "H.264", "blurb": locales::message("settings.codecH264Blurb", &[]) },
+                { "value": "h265", "label": locales::message("settings.hevcH265", &[]), "blurb": locales::message("settings.codecH265Blurb", &[]) },
+            ],
+            "recordingScaleModes": [
+                { "value": "native", "label": locales::message("settings.scaleNative", &[]), "blurb": locales::message("settings.scaleNativeBlurb", &[]) },
+                { "value": "downscale", "label": locales::message("settings.scaleDownscale", &[]), "blurb": locales::message("settings.scaleDownscaleBlurb", &[]) },
+            ],
+            "downscaleResolutions": recording::build_downscale_resolution_list(),
+            "recordingBuffers": clip_buffer::options(),
+            "downscaleFilters": [
+                { "value": "lanczos", "label": "Lanczos", "blurb": locales::message("settings.filterLanczosBlurb", &[]) },
+                { "value": "bicubic", "label": "Bicubic", "blurb": locales::message("settings.filterBicubicBlurb", &[]) },
+                { "value": "area", "label": "Area", "blurb": locales::message("settings.filterAreaBlurb", &[]) },
+                { "value": "bilinear", "label": "Bilinear", "blurb": locales::message("settings.filterBilinearBlurb", &[]) },
+            ],
+            "overlays": [
+                { "value": "input_overlay", "label": locales::message("settings.wasdMouse", &[]), "blurb": locales::message("settings.simpleKeyboardAndMouseOverlay", &[]) },
+                { "value": "bongo_cat", "label": locales::message("settings.bongoCat", &[]), "blurb": locales::message("settings.animatedKeyboardAndMouseOverlay", &[]) },
+                { "value": "off", "label": locales::message("settings.off", &[]), "blurb": locales::message("settings.noInputOverlayInTheObs", &[]) },
+            ],
+            "inputOverlay": input_overlay_layouts::options(),
+            "bongoModes": [
+                { "value": "standard", "label": locales::message("common.standard", &[]), "blurb": locales::message("settings.mousePawPlus1To7", &[]) },
+                { "value": "keyboard", "label": locales::message("settings.keyboard", &[]), "blurb": locales::message("settings.twoPawsOnTheArrowKeys", &[]) },
+                { "value": "feixue", "label": locales::message("settings.feixue", &[]), "blurb": locales::message("settings.gamePanelWithWAS", &[]) },
+                { "value": "mania", "label": locales::message("settings.mania", &[]), "blurb": locales::message("settings.rhythmGameKeysZXComma", &[]) },
+            ],
+            "screenshareCaptureModes": [
+                { "value": "hybrid_auto", "label": locales::message("settings.captureAuto", &[]), "blurb": locales::message("settings.captureAutoBlurb", &[]) },
+                { "value": "desktop", "label": locales::message("clips.desktop", &[]), "blurb": locales::message("settings.captureDesktopBlurb", &[]) },
+                { "value": "game_auto", "label": locales::message("settings.gameOnly", &[]), "blurb": locales::message("settings.captureGameBlurb", &[]) },
+                { "value": "game_window", "label": locales::message("settings.specificGame", &[]), "blurb": locales::message("settings.captureWindowBlurb", &[]) },
+            ],
+            "screenshareGameWindows": game_windows,
+            "captureDisplays": capture_displays,
+        },
+        "defaultClipDir": config::get_default_clip_dir().to_string_lossy().to_string(),
+    }))
 }
 
 pub fn test_restart_required(previous: &Value, settings: &Value) -> bool {
@@ -1094,38 +1092,48 @@ fn take_language(incoming: &mut Map<String, Value>) -> Result<Option<String>, St
     Ok(Some(code.to_string()))
 }
 
+fn save_apply_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
 // language lives in OBS user.ini rather than the settings file: it is extracted and validated before saving,
 // then written to OBS once the rest has saved; switching language restarts OBS since it reads language only on start
 pub fn save_settings_from_request(body: &str) -> Result<Value, String> {
-    store::with_gate(|| {
-        if body.trim().is_empty() {
-            return Err(locales::message("settings.missingSettingsBody", &[]));
+    // serialize concurrent saves without holding store::gate() across UAC prompts or slow OBS IPC
+    let _save_guard = save_apply_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if body.trim().is_empty() {
+        return Err(locales::message("settings.missingSettingsBody", &[]));
+    }
+    let parsed: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    let Some(mut incoming) = parsed.as_object().cloned() else {
+        return Err(locales::message("settings.missingSettingsBody", &[]));
+    };
+    let language = take_language(&mut incoming)?;
+    let (mut result, restart_language) = save_settings(&incoming, language.as_deref())?;
+    if restart_language
+        && result.get("ok").and_then(Value::as_bool) == Some(true)
+        && let Some(obj) = result.as_object_mut()
+    {
+        obj.insert("restartRequired".into(), Value::Bool(true));
+        let empty_reason = obj
+            .get("restartReason")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty);
+        if empty_reason {
+            obj.insert(
+                "restartReason".into(),
+                Value::String(locales::message(
+                    "settings.changingLanguageRequiresObsRestart",
+                    &[],
+                )),
+            );
         }
-        let parsed: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
-        let Some(mut incoming) = parsed.as_object().cloned() else {
-            return Err(locales::message("settings.missingSettingsBody", &[]));
-        };
-        let language = take_language(&mut incoming)?;
-        let (mut result, restart_language) = save_settings(&incoming, language.as_deref())?;
-        if restart_language && result.get("ok").and_then(Value::as_bool) == Some(true)
-            && let Some(obj) = result.as_object_mut() {
-                obj.insert("restartRequired".into(), Value::Bool(true));
-                let empty_reason = obj
-                    .get("restartReason")
-                    .and_then(Value::as_str)
-                    .is_none_or(str::is_empty);
-                if empty_reason {
-                    obj.insert(
-                        "restartReason".into(),
-                        Value::String("Changing the language requires OBS to restart.".into()),
-                    );
-                }
-            }
-        if let Some(saved) = result.get_mut("settings").and_then(Value::as_object_mut) {
-            saved.insert("language".into(), Value::String(locales::picked()));
-        }
-        Ok(result)
-    })
+    }
+    if let Some(saved) = result.get_mut("settings").and_then(Value::as_object_mut) {
+        saved.insert("language".into(), Value::String(locales::picked()));
+    }
+    Ok(result)
 }
 
 fn save_settings(
@@ -1133,7 +1141,7 @@ fn save_settings(
     language: Option<&str>,
 ) -> Result<(Value, bool), String> {
     let mut restart_language = false;
-    store::with_gate(|| {
+    let (previous, mut settings) = store::with_gate(|| -> Result<(Value, Value), String> {
         let mut current = schema::read_settings_checked()?;
         let previous = schema::normalize_checked(&current)?;
         {
@@ -1150,299 +1158,300 @@ fn save_settings(
                 cur_obj.insert(k.clone(), v.clone());
             }
         }
-        let mut settings = schema::normalize_checked(&current)?;
-        let recording_changed = previous.get("recordingKeybind") != settings.get("recordingKeybind")
-            || previous.get("recordingKeybindExtra") != settings.get("recordingKeybindExtra");
-        if recording_changed && let Some(obj) = settings.as_object_mut() {
-            obj.insert("recordingStopKeybind".into(), Value::Null);
-            obj.insert("recordingStopKeybindExtra".into(), Value::Null);
+        let settings = schema::normalize_checked(&current)?;
+        Ok((previous, settings))
+    })?;
+    let recording_changed = previous.get("recordingKeybind") != settings.get("recordingKeybind")
+        || previous.get("recordingKeybindExtra") != settings.get("recordingKeybindExtra");
+    if recording_changed && let Some(obj) = settings.as_object_mut() {
+        obj.insert("recordingStopKeybind".into(), Value::Null);
+        obj.insert("recordingStopKeybindExtra".into(), Value::Null);
+    }
+    let open_clips_changed = previous.get("openClipsKeybind") != settings.get("openClipsKeybind")
+        || previous.get("openClipsKeybindExtra") != settings.get("openClipsKeybindExtra");
+    if open_clips_changed && !hotkeys::apply_open_clips_hotkeys(&settings) {
+        return Ok((
+            json!({ "ok": false, "message": locales::message("controls.couldNotSaveTheHotkey", &[]) }),
+            false,
+        ));
+    }
+    if let Some(lang) = language {
+        let (ok, restart) = locales::apply_to_obs(lang);
+        if !ok {
+            return Err(locales::message("settings.languageNotSaved", &[]));
         }
-        let open_clips_changed = previous.get("openClipsKeybind") != settings.get("openClipsKeybind")
-            || previous.get("openClipsKeybindExtra") != settings.get("openClipsKeybindExtra");
-        if open_clips_changed && !hotkeys::apply_open_clips_hotkeys(&settings) {
-            return Ok((
-                json!({ "ok": false, "message": locales::message("controls.couldNotSaveTheHotkey", &[]) }),
-                false,
-            ));
-        }
-        if let Some(lang) = language {
-            let (ok, restart) = locales::apply_to_obs(lang);
-            if !ok {
-                return Err(locales::message("settings.languageNotSaved", &[]));
+        restart_language = restart;
+    }
+    if settings.get("appIcon").and_then(Value::as_str) == Some("custom") {
+        let custom_path = settings
+            .get("appIconCustomPath")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(imported) = schema::import_custom_icon(custom_path) {
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("appIcon".into(), Value::String(imported));
+                obj.insert("appIconCustomPath".into(), Value::String(String::new()));
             }
-            restart_language = restart;
+            settings = schema::normalize_checked(&settings)?;
         }
-        if settings.get("appIcon").and_then(Value::as_str) == Some("custom") {
-            let custom_path = settings
-                .get("appIconCustomPath")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if let Some(imported) = schema::import_custom_icon(custom_path) {
-                if let Some(obj) = settings.as_object_mut() {
-                    obj.insert("appIcon".into(), Value::String(imported));
-                    obj.insert("appIconCustomPath".into(), Value::String(String::new()));
-                }
-                settings = schema::normalize_checked(&settings)?;
-            }
-        }
-        state().log_enabled.store(
-            schema::development_flag(&settings, "debugLoggingEnabled"),
-            Ordering::Relaxed,
-        );
-        let mut hotkey_release = hotkeys::ensure_hotkey_capture_released(
-            hotkeys::hotkey_signature(&previous) != hotkeys::hotkey_signature(&settings),
-        );
+    }
+    state().log_enabled.store(
+        schema::development_flag(&settings, "debugLoggingEnabled"),
+        Ordering::Relaxed,
+    );
+    let mut hotkey_release = hotkeys::ensure_hotkey_capture_released(
+        hotkeys::hotkey_signature(&previous) != hotkeys::hotkey_signature(&settings),
+    );
 
-        let wrap_live = |settings: Value, hr: &Value, live: &Value| -> Value {
+    let wrap_live = |settings: Value, hr: &Value, live: &Value| -> Value {
+        json!({
+            "ok": true,
+            "settings": settings,
+            "applied": concat_arrays(hr.get("applied"), live.get("applied")),
+            "warnings": concat_arrays(hr.get("warnings"), live.get("warnings")),
+            "restartRequired": false,
+            "restartReason": "",
+        })
+    };
+
+    if !test_incoming_settings_changed(incoming, &previous, &settings) {
+        if overlay_live::test_overlay_color_request(incoming) {
+            let live = overlay_live::apply_overlay_opacity_for_style_live(&settings);
+            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+        }
+        return Ok((
             json!({
                 "ok": true,
                 "settings": settings,
-                "applied": concat_arrays(hr.get("applied"), live.get("applied")),
-                "warnings": concat_arrays(hr.get("warnings"), live.get("warnings")),
+                "applied": hotkey_release["applied"],
+                "warnings": hotkey_release["warnings"],
                 "restartRequired": false,
                 "restartReason": "",
-            })
-        };
+            }),
+            restart_language,
+        ));
+    }
 
-        if !test_incoming_settings_changed(incoming, &previous, &settings) {
-            if overlay_live::test_overlay_color_request(incoming) {
-                let live = overlay_live::apply_overlay_opacity_for_style_live(&settings);
-                return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-            }
-            return Ok((
-                json!({
-                    "ok": true,
-                    "settings": settings,
-                    "applied": hotkey_release["applied"],
-                    "warnings": hotkey_release["warnings"],
-                    "restartRequired": false,
-                    "restartReason": "",
-                }),
-                restart_language,
-            ));
-        }
-
-        if test_screenshare_capture_only_request(incoming) {
-            schema::write_settings(&settings);
-            let preset = recording::get_preset_spec(
-                settings.get("recordingPreset").and_then(Value::as_str).unwrap_or(""),
-                &settings,
-            );
-            let live = overlay_live::apply_screenshare_capture_live(&settings, Some(&preset));
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-
-        if test_discord_output_only_request(incoming) {
-            let live = live_apply::apply_discord_output_live(&settings);
-            if live.get("ok").and_then(Value::as_bool) != Some(true) {
-                return Ok((
-                    json!({
-                        "ok": false,
-                        "settings": previous,
-                        "applied": live["applied"],
-                        "warnings": live["warnings"],
-                        "message": live["message"],
-                        "restartRequired": false,
-                        "restartReason": "",
-                    }),
-                    restart_language,
-                ));
-            }
-            schema::write_settings(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-
-        schema::write_settings(&settings);
-
-        if test_only_storage_limit_changed(&previous, &settings)
-            || test_only_keys_changed(&previous, &settings, BEHAVIOR_KEYS)
-        {
-            return Ok((
-                json!({
-                    "ok": true,
-                    "settings": settings,
-                    "applied": hotkey_release["applied"],
-                    "warnings": hotkey_release["warnings"],
-                    "restartRequired": false,
-                    "restartReason": "",
-                }),
-                restart_language,
-            ));
-        }
-        if test_only_keys_changed(&previous, &settings, CAPTURE_DISPLAY_KEYS) {
-            let live = schema::apply_capture_display_live(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_keys_changed(&previous, &settings, CURSOR_KEYS) {
-            let live = overlay_live::apply_cursor_live(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_keys_changed(&previous, &settings, STARTUP_KEYS) {
-            let startup = obs_config::set_obs_startup_setting(
-                settings
-                    .get("obsStartupEnabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            );
-            let mut applied = Vec::new();
-            let mut warned = Vec::new();
-            if startup.get("ok").and_then(Value::as_bool) == Some(true) {
-                applied.push(json!("Windows startup"));
-            } else {
-                let err = startup
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                warned.push(json!(locales::message(
-                    "settings.startupRejectedError",
-                    &[("error", err)],
-                )));
-            }
-            let live = json!({ "applied": applied, "warnings": warned });
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_sleep_override_changed(&previous, &settings) {
-            let live = obs_config::apply_sleep_override_setting(
-                settings
-                    .get("allowSleepWhileActive")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            );
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_motion_blur_changed(&previous, &settings) {
-            let live = live_apply::apply_motion_blur_live(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if live_apply::test_only_mic_changed(&previous, &settings) {
-            let live = live_apply::apply_mic_live(&mut settings, &previous);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if live_apply::test_only_recording_audio_changed(&previous, &settings) {
-            let live = live_apply::apply_recording_audio_live(&settings, None);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if live_apply::test_only_audio_volumes_changed(&previous, &settings) {
-            let live = live_apply::apply_audio_volumes_live(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_overlay_visual_changed(&previous, &settings) {
-            let live = overlay_live::apply_overlay_visual_settings_live(&previous, &settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_screenshare_capture_changed(&previous, &settings) {
-            let preset = recording::get_preset_spec(
-                settings.get("recordingPreset").and_then(Value::as_str).unwrap_or(""),
-                &settings,
-            );
-            let live = overlay_live::apply_screenshare_capture_live(&settings, Some(&preset));
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-        if test_only_app_icon_changed(&previous, &settings) {
-            let live = apply_app_icon_live(&settings);
-            return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
-        }
-
-        let next_theme = settings.get("theme").and_then(Value::as_str).unwrap_or("default");
-        if previous.get("theme").and_then(Value::as_str) != Some(next_theme)
-            || ((next_theme == "custom" || next_theme.starts_with("user/"))
-                && previous.get("themeCustom") != settings.get("themeCustom"))
-        {
-            let _ = themes::apply_to_obs(&settings);
-        }
-
-        let overlay_style_changed = previous.get("overlayStyle") != settings.get("overlayStyle");
-        let overlay_geometry_changed = [
-            "overlayPosition",
-            "recordingPreset",
-            "overlayOpacity",
-            "overlayScale",
-            "overlayRotation",
-            "overlayFlipH",
-            "overlayHueShift",
-            "overlayColorMultiply",
-            "overlayColorAdd",
-        ]
-        .iter()
-        .any(|k| previous.get(*k) != settings.get(*k));
-        let motion_blur_changed = previous.get("motionBlurEnabled")
-            != settings.get("motionBlurEnabled")
-            || previous.get("motionBlurStrength") != settings.get("motionBlurStrength");
-        let bongo_mode_changed = scene_json::bongo_settings_changed(&previous, &settings);
-        let input_overlay_layout_changed =
-            scene_json::input_overlay_layout_changed(&previous, &settings);
-        let apply_overlay = overlay_style_changed
-            || overlay_geometry_changed
-            || bongo_mode_changed
-            || input_overlay_layout_changed;
-        let recreate_bongo = (overlay_style_changed || bongo_mode_changed)
-            && settings.get("overlayStyle").and_then(Value::as_str) == Some("bongo_cat");
-        let restart_obs = test_restart_required(&previous, &settings);
-        let apply_video_settings = test_runtime_video_settings_changed(&previous, &settings);
-        let apply_replay_buffer_output = test_replay_buffer_output_changed(&previous, &settings);
-        let apply_runtime_outputs =
-            restart_obs || apply_video_settings || apply_replay_buffer_output;
-
-        if previous.get("captureDisplay") != settings.get("captureDisplay") {
-            let display = schema::apply_capture_display_live(&settings);
-            let next_applied = concat_arrays(hotkey_release.get("applied"), display.get("applied"));
-            let next_warnings =
-                concat_arrays(hotkey_release.get("warnings"), display.get("warnings"));
-            if let Some(obj) = hotkey_release.as_object_mut() {
-                obj.insert("applied".into(), next_applied);
-                obj.insert("warnings".into(), next_warnings);
-            }
-        }
-
-        let rebuild_io = input_overlay_layout_changed
-            && settings.get("overlayStyle").and_then(Value::as_str) == Some("input_overlay");
-        let apply_sleep =
-            previous.get("allowSleepWhileActive") != settings.get("allowSleepWhileActive");
-        let mic_changed = live_apply::mic_keys_changed(&previous, &settings);
-        let audio_vol_changed = live_apply::audio_volume_keys_changed(&previous, &settings);
-        let apply_screenshare_capture = !test_only_keys_changed(&previous, &settings, OVERLAY_PLACEMENT_KEYS);
-        let mut live_result = live_apply::apply_live_settings(
-            &mut settings,
-            live_apply::ApplyLiveOptions {
-                restart_obs,
-                apply_overlay,
-                recreate_bongo,
-                apply_motion_blur: motion_blur_changed,
-                apply_runtime_outputs,
-                apply_video_settings,
-                apply_replay_buffer_output,
-                previous_mic: if mic_changed { Some(&previous) } else { None },
-                apply_audio_volumes: audio_vol_changed,
-                rebuild_input_overlay: rebuild_io,
-                apply_sleep,
-                apply_screenshare_capture,
-            },
+    if test_screenshare_capture_only_request(incoming) {
+        schema::write_settings(&settings)?;
+        let preset = recording::get_preset_spec(
+            settings.get("recordingPreset").and_then(Value::as_str).unwrap_or(""),
+            &settings,
         );
+        let live = overlay_live::apply_screenshare_capture_live(&settings, Some(&preset));
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
 
-        if previous.get("appIcon") != settings.get("appIcon")
-            || previous.get("appIconCustomPath") != settings.get("appIconCustomPath")
-            || previous.get("appIconRecordingDot") != settings.get("appIconRecordingDot")
-        {
-            let icon_live = apply_app_icon_live(&settings);
-            let merged = concat_arrays(live_result.get("applied"), icon_live.get("applied"));
-            if let Some(obj) = live_result.as_object_mut() {
-                obj.insert("applied".into(), merged);
-            }
+    if test_discord_output_only_request(incoming) {
+        let live = live_apply::apply_discord_output_live(&settings);
+        if live.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Ok((
+                json!({
+                    "ok": false,
+                    "settings": previous,
+                    "applied": live["applied"],
+                    "warnings": live["warnings"],
+                    "message": live["message"],
+                    "restartRequired": false,
+                    "restartReason": "",
+                }),
+                restart_language,
+            ));
         }
+        schema::write_settings(&settings)?;
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
 
-        Ok((
+    schema::write_settings(&settings)?;
+
+    if test_only_storage_limit_changed(&previous, &settings)
+        || test_only_keys_changed(&previous, &settings, BEHAVIOR_KEYS)
+    {
+        return Ok((
             json!({
                 "ok": true,
                 "settings": settings,
-                "applied": concat_arrays(hotkey_release.get("applied"), live_result.get("applied")),
-                "warnings": concat_arrays(hotkey_release.get("warnings"), live_result.get("warnings")),
-                "restartRequired": live_result["restartRequired"],
-                "restartReason": live_result["restartReason"],
+                "applied": hotkey_release["applied"],
+                "warnings": hotkey_release["warnings"],
+                "restartRequired": false,
+                "restartReason": "",
             }),
             restart_language,
-        ))
-    })
+        ));
+    }
+    if test_only_keys_changed(&previous, &settings, CAPTURE_DISPLAY_KEYS) {
+        let live = schema::apply_capture_display_live(&settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_keys_changed(&previous, &settings, CURSOR_KEYS) {
+        let live = overlay_live::apply_cursor_live(&settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_keys_changed(&previous, &settings, STARTUP_KEYS) {
+        let startup = obs_config::set_obs_startup_setting(
+            settings
+                .get("obsStartupEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+        let mut applied = Vec::new();
+        let mut warned = Vec::new();
+        if startup.get("ok").and_then(Value::as_bool) == Some(true) {
+            applied.push(json!("Windows startup"));
+        } else {
+            let err = startup
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            warned.push(json!(locales::message(
+                "settings.startupRejectedError",
+                &[("error", err)],
+            )));
+        }
+        let live = json!({ "applied": applied, "warnings": warned });
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_sleep_override_changed(&previous, &settings) {
+        let live = obs_config::apply_sleep_override_setting(
+            settings
+                .get("allowSleepWhileActive")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_motion_blur_changed(&previous, &settings) {
+        let live = live_apply::apply_motion_blur_live(&settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if live_apply::test_only_mic_changed(&previous, &settings) {
+        let live = live_apply::apply_mic_live(&mut settings, &previous);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if live_apply::test_only_recording_audio_changed(&previous, &settings) {
+        let live = live_apply::apply_recording_audio_live(&settings, None);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if live_apply::test_only_audio_volumes_changed(&previous, &settings) {
+        let live = live_apply::apply_audio_volumes_live(&settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_overlay_visual_changed(&previous, &settings) {
+        let live = overlay_live::apply_overlay_visual_settings_live(&previous, &settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_screenshare_capture_changed(&previous, &settings) {
+        let preset = recording::get_preset_spec(
+            settings.get("recordingPreset").and_then(Value::as_str).unwrap_or(""),
+            &settings,
+        );
+        let live = overlay_live::apply_screenshare_capture_live(&settings, Some(&preset));
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+    if test_only_app_icon_changed(&previous, &settings) {
+        let live = apply_app_icon_live(&settings);
+        return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
+    }
+
+    let next_theme = settings.get("theme").and_then(Value::as_str).unwrap_or("default");
+    if previous.get("theme").and_then(Value::as_str) != Some(next_theme)
+        || ((next_theme == "custom" || next_theme.starts_with("user/"))
+            && previous.get("themeCustom") != settings.get("themeCustom"))
+    {
+        let _ = themes::apply_to_obs(&settings);
+    }
+
+    let overlay_style_changed = previous.get("overlayStyle") != settings.get("overlayStyle");
+    let overlay_geometry_changed = [
+        "overlayPosition",
+        "recordingPreset",
+        "overlayOpacity",
+        "overlayScale",
+        "overlayRotation",
+        "overlayFlipH",
+        "overlayHueShift",
+        "overlayColorMultiply",
+        "overlayColorAdd",
+    ]
+    .iter()
+    .any(|k| previous.get(*k) != settings.get(*k));
+    let motion_blur_changed = previous.get("motionBlurEnabled")
+        != settings.get("motionBlurEnabled")
+        || previous.get("motionBlurStrength") != settings.get("motionBlurStrength");
+    let bongo_mode_changed = scene_json::bongo_settings_changed(&previous, &settings);
+    let input_overlay_layout_changed =
+        scene_json::input_overlay_layout_changed(&previous, &settings);
+    let apply_overlay = overlay_style_changed
+        || overlay_geometry_changed
+        || bongo_mode_changed
+        || input_overlay_layout_changed;
+    let recreate_bongo = (overlay_style_changed || bongo_mode_changed)
+        && settings.get("overlayStyle").and_then(Value::as_str) == Some("bongo_cat");
+    let restart_obs = test_restart_required(&previous, &settings);
+    let apply_video_settings = test_runtime_video_settings_changed(&previous, &settings);
+    let apply_replay_buffer_output = test_replay_buffer_output_changed(&previous, &settings);
+    let apply_runtime_outputs =
+        restart_obs || apply_video_settings || apply_replay_buffer_output;
+
+    if previous.get("captureDisplay") != settings.get("captureDisplay") {
+        let display = schema::apply_capture_display_live(&settings);
+        let next_applied = concat_arrays(hotkey_release.get("applied"), display.get("applied"));
+        let next_warnings =
+            concat_arrays(hotkey_release.get("warnings"), display.get("warnings"));
+        if let Some(obj) = hotkey_release.as_object_mut() {
+            obj.insert("applied".into(), next_applied);
+            obj.insert("warnings".into(), next_warnings);
+        }
+    }
+
+    let rebuild_io = input_overlay_layout_changed
+        && settings.get("overlayStyle").and_then(Value::as_str) == Some("input_overlay");
+    let apply_sleep =
+        previous.get("allowSleepWhileActive") != settings.get("allowSleepWhileActive");
+    let mic_changed = live_apply::mic_keys_changed(&previous, &settings);
+    let audio_vol_changed = live_apply::audio_volume_keys_changed(&previous, &settings);
+    let apply_screenshare_capture = !test_only_keys_changed(&previous, &settings, OVERLAY_PLACEMENT_KEYS);
+    let mut live_result = live_apply::apply_live_settings(
+        &mut settings,
+        live_apply::ApplyLiveOptions {
+            restart_obs,
+            apply_overlay,
+            recreate_bongo,
+            apply_motion_blur: motion_blur_changed,
+            apply_runtime_outputs,
+            apply_video_settings,
+            apply_replay_buffer_output,
+            previous_mic: if mic_changed { Some(&previous) } else { None },
+            apply_audio_volumes: audio_vol_changed,
+            rebuild_input_overlay: rebuild_io,
+            apply_sleep,
+            apply_screenshare_capture,
+        },
+    );
+
+    if previous.get("appIcon") != settings.get("appIcon")
+        || previous.get("appIconCustomPath") != settings.get("appIconCustomPath")
+        || previous.get("appIconRecordingDot") != settings.get("appIconRecordingDot")
+    {
+        let icon_live = apply_app_icon_live(&settings);
+        let merged = concat_arrays(live_result.get("applied"), icon_live.get("applied"));
+        if let Some(obj) = live_result.as_object_mut() {
+            obj.insert("applied".into(), merged);
+        }
+    }
+
+    Ok((
+        json!({
+            "ok": true,
+            "settings": settings,
+            "applied": concat_arrays(hotkey_release.get("applied"), live_result.get("applied")),
+            "warnings": concat_arrays(hotkey_release.get("warnings"), live_result.get("warnings")),
+            "restartRequired": live_result["restartRequired"],
+            "restartReason": live_result["restartReason"],
+        }),
+        restart_language,
+    ))
 }
 
 #[cfg(test)]

@@ -498,7 +498,7 @@ pub fn apply_scenes_json(
                     .map(|d| d.device_id.as_str())
                     .unwrap_or(&prim.device_id);
                 mon_settings.insert("monitor_id".into(), json!(mon_id));
-                mon_settings.insert("replaykit_wanted_monitor_id".into(), json!(wanted));
+                mon_settings.insert(OVERLAY_SCENE_WANTED_MONITOR_KEY.into(), json!(wanted));
                 mon_settings.insert(
                     "capture_cursor".into(),
                     json!(cursor_setting("showCursorDisplayCapture")),

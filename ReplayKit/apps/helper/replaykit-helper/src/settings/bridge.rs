@@ -1,166 +1,59 @@
-// cross-domain bridge helpers and self-contained pure utilities (audio exclusions, mic id validation, clip buffer options, md5/sha1)
+// cross-domain bridge helpers delegating to canonical owners (audio::audio_apps, audio::mic_audio, clips::clip_buffer, clips::util) plus MD5 for Bongo Cat
+use crate::audio::{audio_apps, mic_audio};
+use crate::clips::{clip_buffer, util as clips_util};
 use crate::locales;
-use crate::shared::{audio_volume, windows_env};
-use crate::shared_values::{
-    DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS, SHARE_WINDOW_EXE_NAME,
-};
-use regex::Regex;
-use serde_json::{Map, Value, json};
+use crate::shared::windows_env;
+use replaykit_shared::schema_data;
+use serde_json::{Map, Value};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
-use std::sync::OnceLock;
-use windows::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
 
-pub const CLIP_BUFFER_DISK: &str = "disk";
-pub const CLIP_BUFFER_MEMORY: &str = "memory";
-pub const MIC_DEFAULT_ID: &str = "default";
-pub const MIC_VOLUME_MAX: i32 = audio_volume::MAX;
-pub const MIC_SENSITIVITY_MIN: i32 = -96;
-pub const MIC_SENSITIVITY_MAX: i32 = 0;
-pub const MIC_SENSITIVITY_DEFAULT: i32 = -50;
-pub const AUDIO_APPS_NO_APP_EXE: &str = "replaykit-no-app.exe";
-const AUDIO_APPS_MAX: usize = 200;
+pub const CLIP_BUFFER_DISK: &str = schema_data::CLIP_BUFFER_DISK;
+pub const CLIP_BUFFER_MEMORY: &str = schema_data::CLIP_BUFFER_MEMORY;
+pub const MIC_DEFAULT_ID: &str = crate::shared_values::DEFAULT_MIC_DEVICE_ID;
+pub const MIC_VOLUME_MAX: i32 = schema_data::MIC_VOLUME_MAX;
+pub const MIC_SENSITIVITY_MIN: i32 = schema_data::MIC_SENSITIVITY_MIN;
+pub const MIC_SENSITIVITY_MAX: i32 = schema_data::MIC_SENSITIVITY_MAX;
+pub const MIC_SENSITIVITY_DEFAULT: i32 = schema_data::DEFAULT_MIC_SENSITIVITY;
+pub const AUDIO_APPS_NO_APP_EXE: &str = audio_apps::NO_APP_EXE;
 
 pub fn desktop_audio_exclude_list() -> Vec<&'static str> {
-    let mut list: Vec<&'static str> = DESKTOP_EXCLUSIONS_DISCORD_PROGRAMS.to_vec();
-    list.extend_from_slice(&[
-        "obs64.exe",
-        "obs32.exe",
-        "obs.exe",
-        "obs-browser-page.exe",
-        "OBSReplayKit.exe",
-        SHARE_WINDOW_EXE_NAME,
-    ]);
-    list
+    audio_apps::desktop_audio_exclude_list()
 }
 
 pub fn clean_exe(raw: &str) -> Option<String> {
-    let mut name = raw.trim();
-    if name.is_empty() {
-        return None;
-    }
-    if name.starts_with('[')
-        && let Some(close) = name.find(']')
-        && close > 0
-    {
-        name = name[close + 1..].trim();
-    }
-    if name.len() < 5 || name.len() > 64 {
-        return None;
-    }
-    if !name.to_ascii_lowercase().ends_with(".exe") {
-        return None;
-    }
-    for c in name.chars() {
-        if (c as u32) < 32
-            || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        {
-            return None;
-        }
-    }
-    Some(name.to_string())
+    audio_apps::clean_exe(Some(raw))
 }
 
 pub fn is_builtin_audio_excluded(exe: &str) -> bool {
-    desktop_audio_exclude_list()
-        .iter()
-        .any(|e| e.eq_ignore_ascii_case(exe))
+    audio_apps::is_builtin_excluded(exe)
 }
 
 pub fn normalize_audio_app_choices(raw: Option<&Value>) -> Map<String, Value> {
-    let mut result = Map::new();
-    let Some(source) = raw.and_then(Value::as_object) else {
-        return result;
-    };
-    for (k, v) in source {
-        if result.len() >= AUDIO_APPS_MAX {
-            break;
-        }
-        let Some(exe) = clean_exe(k) else {
-            continue;
-        };
-        let Some(b) = v.as_bool() else {
-            continue;
-        };
-        if result.keys().any(|existing| existing.eq_ignore_ascii_case(&exe)) {
-            continue;
-        }
-        result.insert(exe, Value::Bool(b));
-    }
-    result
+    audio_apps::normalize_choices(raw)
 }
 
 pub fn build_audio_capture_list(mode: &str, choices: Option<&Map<String, Value>>) -> (Value, bool) {
-    let mut entries = Vec::new();
-    if mode == "specific" {
-        if let Some(map) = choices {
-            for (k, v) in map {
-                if v.as_bool() != Some(true) {
-                    continue;
-                }
-                if is_builtin_audio_excluded(k) {
-                    continue;
-                }
-                entries.push(json!({ "value": k }));
-            }
-        }
-        if entries.is_empty() {
-            entries.push(json!({ "value": AUDIO_APPS_NO_APP_EXE }));
-        }
-        return (Value::Array(entries), false);
-    }
-    for name in desktop_audio_exclude_list() {
-        entries.push(json!({ "value": name }));
-    }
-    (Value::Array(entries), true)
-}
-
-fn mic_endpoint_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^\{0\.0\.1\.00000000\}\.\{[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}$")
-            .unwrap()
-    })
+    let (entries, exclude) = audio_apps::build_capture_list(mode, choices);
+    (Value::Array(entries), exclude)
 }
 
 pub fn is_valid_mic_id(id: &str) -> bool {
-    id == MIC_DEFAULT_ID || mic_endpoint_re().is_match(id)
+    mic_audio::is_valid_mic_id(id)
 }
 
 pub fn effective_clip_buffer_mode(settings: &Value) -> &'static str {
-    if settings.get("recordingBuffer").and_then(Value::as_str) == Some(CLIP_BUFFER_MEMORY) {
-        CLIP_BUFFER_MEMORY
-    } else {
-        CLIP_BUFFER_DISK
-    }
+    let empty = Map::new();
+    clip_buffer::effective_mode(settings.as_object().unwrap_or(&empty))
 }
 
 pub fn clip_buffer_options() -> Value {
-    json!([
-        {
-            "value": CLIP_BUFFER_DISK,
-            "label": locales::message("wizard.disk", &[]),
-            "blurb": locales::message("settings.bufferDiskBlurb", &[]),
-        },
-        {
-            "value": CLIP_BUFFER_MEMORY,
-            "label": locales::message("wizard.memory", &[]),
-            "blurb": locales::message("settings.bufferMemoryBlurb", &[]),
-        },
-    ])
+    clip_buffer::options()
 }
 
 pub fn system_memory_gb() -> i32 {
-    static GB: OnceLock<i32> = OnceLock::new();
-    *GB.get_or_init(|| {
-        let mut kb = 0u64;
-        if unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) }.is_ok() && kb > 0 {
-            ((kb as f64) / (1024.0 * 1024.0)).round() as i32
-        } else {
-            0
-        }
-    })
+    clip_buffer::system_memory_gb()
 }
 
 pub struct ShareRenderDevice {
@@ -255,63 +148,22 @@ pub fn md5_file_hex(path: &Path) -> io::Result<String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-// pure FIPS 180-4 SHA-1 digest for imported custom icon filename deduplication
 pub fn sha1_bytes(data: &[u8]) -> [u8; 20] {
-    let mut msg = data.to_vec();
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    for chunk in msg.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
-                _ => (b ^ c ^ d, 0xCA62C1D6u32),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    let mut out = [0u8; 20];
-    for i in 0..5 {
-        out[i * 4..i * 4 + 4].copy_from_slice(&h[i].to_be_bytes());
-    }
-    out
+    clips_util::sha1_digest(data)
 }
 
 pub fn sha1_file_prefix8(path: &Path) -> io::Result<String> {
     let mut f = File::open(path)?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
-    let digest = sha1_bytes(&buf);
+    let mut h = clips_util::Sha1::new();
+    let mut buf = [0u8; 16384];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    let digest = h.finalize();
     Ok(digest[..4].iter().map(|b| format!("{b:02x}")).collect())
 }
 

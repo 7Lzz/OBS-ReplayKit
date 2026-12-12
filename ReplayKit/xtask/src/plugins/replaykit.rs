@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::layout::{
-    BuildLayout, assert_build_path, collect_files_recursive, copy_file_creating_parents,
-    is_output_current, remove_work_dir,
+    BuildLayout, BuildStamp, assert_build_path, collect_files_recursive,
+    copy_file_creating_parents, fingerprint_files, remove_work_dir,
 };
 use crate::obs_versions::{get_build_line, get_obs_sdk};
 use crate::sync_shared;
@@ -53,9 +53,24 @@ pub fn run(
         layout.generated.join("obs_audio_group.hpp"),
         layout.generated.join("replaykit_folder.hpp"),
         layout.obs_versions_manifest.clone(),
+        layout.kit_root.join("xtask/src/plugins/replaykit.rs"),
     ]);
 
-    if is_output_current(&out_path, &inputs) {
+    let build_stamp_path = work_dir.join("plugin-build.json");
+    let input_hash = fingerprint_files(&inputs)?;
+    let output_hash = if out_path.is_file() {
+        fingerprint_files(std::slice::from_ref(&out_path))?
+    } else {
+        String::new()
+    };
+
+    if build_stamp_path.is_file()
+        && out_path.is_file()
+        && let Ok(raw) = fs::read_to_string(&build_stamp_path)
+        && let Ok(stamp) = serde_json::from_str::<BuildStamp>(&raw)
+        && stamp.inputs == input_hash
+        && stamp.outputs == output_hash
+    {
         let len = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         let kb = len.div_ceil(1024);
         println!();
@@ -122,6 +137,15 @@ pub fn run(
 
     copy_file_creating_parents(&built_dll, &out_path)?;
     println!("bundled -> {}", out_path.display());
+
+    let new_output_hash = fingerprint_files(std::slice::from_ref(&out_path))?;
+    let stamp = BuildStamp {
+        inputs: input_hash,
+        outputs: new_output_hash,
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&stamp) {
+        let _ = fs::write(&build_stamp_path, json);
+    }
 
     if install_after_build {
         install_built_plugin(&built_dll)?;

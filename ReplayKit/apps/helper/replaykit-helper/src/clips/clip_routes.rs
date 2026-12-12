@@ -374,8 +374,10 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             if ka {
                 h.push(("Keep-Alive".into(), "timeout=2, max=32".into()));
             }
-            if response::send_file(r.stream, 200, "OK", &h, &thumb).is_ok() {
-                return Some(ka);
+            match response::send_file(r.stream, 200, "OK", &h, &thumb) {
+                response::SendFileResult::Sent => return Some(ka),
+                response::SendFileResult::AbortedAfterHeaders => return Some(false),
+                response::SendFileResult::NotSent(_) => {}
             }
         }
         if let Ok(mtime) = meta.modified()

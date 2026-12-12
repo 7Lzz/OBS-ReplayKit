@@ -2979,9 +2979,33 @@
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Bad editor sources."
   },
+  "editor.badLayerEmpty": {
+    "context": "Reason inserted into editor.badLayerError when the editor render request has an empty layer list.",
+    "text": "the layer list is empty"
+  },
   "editor.badLayerError": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written.",
     "text": "Bad layer: {error}"
+  },
+  "editor.badLayerInvalidField": {
+    "context": "Reason inserted into editor.badLayerError when a numeric layer field is missing or out of range.",
+    "text": "a layer value is invalid"
+  },
+  "editor.badLayerNotReadable": {
+    "context": "Reason inserted into editor.badLayerError when a layer entry is malformed.",
+    "text": "the layer could not be read"
+  },
+  "editor.badLayerTooMany": {
+    "context": "Reason inserted into editor.badLayerError when a render request exceeds the maximum layer count.",
+    "text": "too many layers"
+  },
+  "editor.badLayerTooShort": {
+    "context": "Reason inserted into editor.badLayerError when a layer duration is below the minimum.",
+    "text": "the layer is too short"
+  },
+  "editor.badLayerUnknownKind": {
+    "context": "Reason inserted into editor.badLayerError when a layer has an unrecognized kind.",
+    "text": "unknown layer type"
   },
   "editor.badPresets": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
@@ -3018,6 +3042,10 @@
   "editor.badVideoLookError": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper. Keep {error} as written.",
     "text": "Bad video look: {error}"
+  },
+  "editor.badVideoLookInvalid": {
+    "context": "Reason inserted into editor.badVideoLookError when a color or effect parameter is missing or out of range.",
+    "text": "one or more values are invalid"
   },
   "editor.birthdayCake": {
     "context": "Text in the tools panel of the clip editor (subtitles, elements, audio).",
@@ -3122,6 +3150,10 @@
   "editor.clipLengthCouldNotBeRead": {
     "context": "Error in the clip editor, sent by the background helper.",
     "text": "The length of the clip could not be read."
+  },
+  "editor.clipTooShortToRender": {
+    "context": "Tooltip on the disabled Render button when the selected timeline output is shorter than 0.5 seconds or empty.",
+    "text": "Select at least 0.5 seconds to render."
   },
   "editor.closeThePanel": {
     "context": "Screen reader label in the tools panel of the clip editor (subtitles, elements, audio).",
@@ -3895,6 +3927,10 @@
     "context": "Text in the tools panel of the clip editor (subtitles, elements, audio).",
     "text": "Heart eyes"
   },
+  "editor.height": {
+    "context": "Label in the timeline of the clip editor.",
+    "text": "Height"
+  },
   "editor.highVoltage": {
     "context": "Text in the tools panel of the clip editor (subtitles, elements, audio).",
     "text": "High voltage"
@@ -4423,6 +4459,10 @@
     "context": "Text in the tools panel of the clip editor (subtitles, elements, audio).",
     "text": "No stickers match that."
   },
+  "editor.noWaveform": {
+    "context": "Error message in the clip editor when an audio track waveform cannot be fetched.",
+    "text": "No waveform available."
+  },
   "editor.notAnMp4WithAReadable": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Not an mp4 with a readable moov box"
@@ -4678,6 +4718,10 @@
   "editor.resetThisAudioToDefault": {
     "context": "Tooltip in the look and effects panel of the clip editor.",
     "text": "Reset this audio to default"
+  },
+  "editor.resetThisLayerToDefault": {
+    "context": "Tooltip in the look and effects panel of the clip editor.",
+    "text": "Reset this layer to default"
   },
   "editor.resetToDefault": {
     "context": "Text in the look and effects panel of the clip editor.",
@@ -5167,6 +5211,10 @@
     "context": "Error message in a ReplayKit window, sent by the background helper.",
     "text": "The GIF took too long to export."
   },
+  "editor.theLayerWentBackToDefault": {
+    "context": "Short notice that pops up in the look and effects panel of the clip editor.",
+    "text": "The layer went back to default. Undo brings it back."
+  },
   "editor.theLookOfThisVideo": {
     "context": "Title in the look and effects panel of the clip editor.",
     "text": "the look of this video"
@@ -5391,6 +5439,14 @@
     "context": "Screen reader label in the clip editor.",
     "text": "Toggle fullscreen"
   },
+  "editor.tooManyAudioImports": {
+    "context": "Notice in the clip editor when the maximum number of imported audio files is reached. Keep {max} as written.",
+    "text": "A clip can hold {max} imported audio files at most."
+  },
+  "editor.tooManyAudioSegments": {
+    "context": "Notice in the clip editor when the maximum number of audio pieces is reached. Keep {max} as written.",
+    "text": "A clip can hold {max} audio pieces at most."
+  },
   "editor.tooManyEditorSources": {
     "context": "Error in the clip editor, sent by the background helper.",
     "text": "Too many editor sources. Save your edits and reopen the editor."
@@ -5403,9 +5459,17 @@
     "context": "Error in the clip editor when the user tries to save more presets than the limit allows, sent by the background helper.",
     "text": "There are too many presets. Delete some first."
   },
+  "editor.tooManySubtitleRows": {
+    "context": "Notice in the clip editor when the maximum number of subtitle rows is reached. Keep {max} as written.",
+    "text": "A clip can hold {max} subtitle rows at most."
+  },
   "editor.tooManySubtitles": {
     "context": "Error in the clip editor, sent by the background helper.",
     "text": "Too many subtitles"
+  },
+  "editor.tooManyVideoPieces": {
+    "context": "Notice in the clip editor when the maximum number of video pieces is reached. Keep {max} as written.",
+    "text": "The video can hold {max} pieces at most."
   },
   "editor.top": {
     "context": "Label in the subtitles tool of the clip editor.",
@@ -5535,6 +5599,10 @@
     "context": "Title in the look and effects panel of the clip editor.",
     "text": "Video presets"
   },
+  "editor.videoSizeUnknown": {
+    "context": "Error message sent by the helper when video dimensions cannot be read before applying video effects.",
+    "text": "The video dimensions could not be read."
+  },
   "editor.videoSpeed": {
     "context": "Short notice that pops up in the timeline of the clip editor.",
     "text": "Video speed"
@@ -5559,6 +5627,10 @@
     "context": "Short notice that pops up in the clip editor.",
     "text": "Wait a moment or turn on Frame-accurate."
   },
+  "editor.waitUntilChangesFinish": {
+    "context": "Tooltip or notice in the clip editor when an upload, recording, or background edit is still finishing.",
+    "text": "Wait until the current edit finishes."
+  },
   "editor.waitUntilTheAudioHasBeen": {
     "context": "Tooltip in the clip editor.",
     "text": "Wait until the audio has been added"
@@ -5574,6 +5646,14 @@
   "editor.widescreen": {
     "context": "Text in the clip editor.",
     "text": "Widescreen"
+  },
+  "editor.width": {
+    "context": "Label in the timeline of the clip editor.",
+    "text": "Width"
+  },
+  "editor.widthHeightAndRotation": {
+    "context": "Small label under a resized layer in the clip editor while it shows its handles: its width and height in percent and its rotation in degrees. Keep {width}, {height} and {rotation} as written.",
+    "text": "{width}% × {height}% · {rotation}°"
   },
   "editor.windowsDefault": {
     "context": "Label in the tools panel of the clip editor (subtitles, elements, audio).",
@@ -5694,6 +5774,14 @@
   "helper.expectedSrcAndState1Or": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",
     "text": "Expected src and state (1 or 0)."
+  },
+  "helper.failedToOpenLogFolder": {
+    "context": "Error message sent by the background helper when Explorer fails to open the logs folder.",
+    "text": "Could not open the log folder."
+  },
+  "helper.failedToOpenNotificationLink": {
+    "context": "Error message sent by the background helper when opening a web link fails.",
+    "text": "Could not open the link."
   },
   "helper.helperAcceptLoopFailed": {
     "context": "Error message in a ReplayKit window, sent by the background helper.",
@@ -6514,6 +6602,10 @@
     "context": "Screen reader label in Settings > Account > Streamable account.",
     "text": "Change profile picture"
   },
+  "settings.changingLanguageRequiresObsRestart": {
+    "context": "Notice sent by the helper when the user changes the language in Settings and OBS needs to restart.",
+    "text": "Changing the language requires restarting OBS."
+  },
   "settings.checkForObsUpdates": {
     "context": "Screen reader label in Settings > Advanced > Development. Also used in the Settings window.",
     "text": "Check for OBS updates"
@@ -6809,10 +6901,6 @@
   "settings.couldNotPrepareGameCaptureError": {
     "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper. Keep {error} as written.",
     "text": "Could not prepare Game Capture: {error}"
-  },
-  "settings.couldNotPrepareTheSelectedObs": {
-    "context": "Error message in a ReplayKit window, sent by the background helper.",
-    "text": "Could not prepare the selected OBS theme."
   },
   "settings.couldNotPrepareWindowCaptureError": {
     "context": "Warning shown after settings are applied in a ReplayKit window, sent by the background helper. Keep {error} as written.",
@@ -8898,6 +8986,10 @@
     "context": "Error in Settings when the setup file for Install and Uninstall is repaired, sent by the background helper. Keep {error} as written; it is the reason, often in English.",
     "text": "The ReplayKit setup file could not be downloaded again: {error}"
   },
+  "settings.setupFileDownloadHint": {
+    "context": "Error hint sent by the helper when downloading OBSReplayKit.exe for an installer action fails. Keep {reason} as written.",
+    "text": "Make sure OBSReplayKit.exe is available or check your internet connection ({reason})."
+  },
   "settings.setupFileGithubUnreachable": {
     "context": "Error in Settings when the setup file for Install and Uninstall is repaired, sent by the background helper. Keep {error} as written; it is the reason, often in English.",
     "text": "The ReplayKit setup file could not be downloaded again: GitHub could not be reached ({error}). Check the connection and try again, or run the latest OBSReplayKit.exe from GitHub once."
@@ -9541,6 +9633,10 @@
     "context": "Text in Settings > Appearance. Also used in the Settings window.",
     "text": "Window behavior"
   },
+  "settings.windowsErrorCode": {
+    "context": "Short Windows system error string sent by the helper. Keep {code} as written.",
+    "text": "Windows error {code}"
+  },
   "settings.windowsOs": {
     "context": "Name of a tab in the sidebar in the Settings window.",
     "text": "Windows OS"
@@ -9753,10 +9849,6 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Could not create the uninstall window."
   },
-  "setup.couldNotStartObsThemePreparation": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "Could not start OBS theme preparation."
-  },
   "setup.createsTheClipFolders": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Creates the clip folders."
@@ -9813,9 +9905,25 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Download exceeds the size limit."
   },
+  "setup.downloadHttpStatusError": {
+    "context": "Error message in the setup installer when a download returns an HTTP error status. Keep {status} as written.",
+    "text": "Download failed (HTTP {status})."
+  },
+  "setup.downloadRequestFailed": {
+    "context": "Error message in the setup installer when a network download request fails.",
+    "text": "Download request failed."
+  },
   "setup.downloadSizeDoesNotMatchThe": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Download size does not match the release metadata."
+  },
+  "setup.downloadTimedOut": {
+    "context": "Error message in the setup installer when a network download times out.",
+    "text": "The download timed out."
+  },
+  "setup.downloadTooManyRedirects": {
+    "context": "Error message in the setup installer when a download hits too many HTTP redirects.",
+    "text": "Too many redirects while downloading."
   },
   "setup.downloadUrlIsNotTrusted": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
@@ -10032,10 +10140,6 @@
   "setup.obsStudioWasUninstalledToo": {
     "context": "Text in the installer window. Also used in the uninstall window.",
     "text": "OBS Studio was uninstalled too."
-  },
-  "setup.obsThemePreparationTimedOut": {
-    "context": "Error message shown when an installer step fails in the installer and uninstaller.",
-    "text": "OBS theme preparation timed out."
   },
   "setup.obsVersionNeeded": {
     "context": "Reason a step of the installer stopped, shown in the installer window. Keep {version} as written; it is an OBS version.",
@@ -11506,6 +11610,14 @@
   "update.nameInstalled": {
     "context": "Text in a ReplayKit window, sent by the background helper. Keep {name} as written.",
     "text": "{name} (installed)"
+  },
+  "update.networkRequestFailed": {
+    "context": "Error message when checking for or downloading a ReplayKit update fails due to a network error.",
+    "text": "The network request failed."
+  },
+  "update.networkResponseTooLarge": {
+    "context": "Error message when an update check receives an unexpectedly large HTTP response.",
+    "text": "The server response was too large."
   },
   "update.noGithubReleaseHasBeenPublished": {
     "context": "Message the helper shows when an action fails or finishes in a ReplayKit window, sent by the background helper.",

@@ -177,7 +177,7 @@ void PipeDispatchLine(const std::string &line)
 		QMetaObject::invokeMethod(g_callbacks, []() { ShellAccountPoll(); }, Qt::QueuedConnection);
 	} else if (line == "CLIPSAVE") {
 		QMetaObject::invokeMethod(g_callbacks, []() { ClipBufferSave(); }, Qt::QueuedConnection);
-	} else if (line.rfind("CAPTURENAME ", 0) == 0 && line.size() < 40000) {
+	} else if (line.rfind("CAPTURENAME ", 0) == 0 && line.size() <= size_t(kIpcMaxLineBytes)) {
 		const QJsonObject data = QJsonDocument::fromJson(QByteArray::fromStdString(line.substr(12))).object();
 		QMetaObject::invokeMethod(g_callbacks, [data]() { CaptureContextName(data); }, Qt::QueuedConnection);
 	} else if (line == "OPENSETUP") {
@@ -228,7 +228,7 @@ void PipeDispatchLine(const std::string &line)
 		}, Qt::QueuedConnection);
 	} else if (line.rfind("NOTIFYREADER ", 0) == 0) {
 		const std::string id = line.substr(13);
-		const bool safe = !id.empty() && id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '-' || c == '_'; });
+		const bool safe = !id.empty() && id.size() <= 80 && std::all_of(id.begin(), id.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.'; });
 		if (safe) {
 			QMetaObject::invokeMethod(g_callbacks, [id]() {
 				// the card sits over the obs window, which only the clean layout keeps the bell on; the classic layout has bells on the clips and settings windows too, so there the panel opens the row itself
@@ -354,7 +354,7 @@ void PipeDispatchLine(const std::string &line)
 		g_allowCloseUntilMs.store(GetTickCount64() + 60000);
 		g_pipeSendAllowCloseAck.store(true);
 		PipeWake();
-	} else if (line.rfind("OBSREQ ", 0) == 0 && line.size() < 60000) {
+	} else if (line.rfind("OBSREQ ", 0) == 0 && line.size() <= size_t(kIpcMaxLineBytes)) {
 		ObsRequestDispatch(line.substr(7));
 	}
 }

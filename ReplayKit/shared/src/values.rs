@@ -14,6 +14,7 @@ pub const IPC_PIPE_MAX_LINE_BYTES: i32 = 61440;
 
 // the folder of replaykit inside the obs config folder (%APPDATA%\obs-studio\obs-replayKit), where everything it installs and keeps lives, and the helper exe in it; every release installs there and the release bundle keeps it under obs-studio, so neither ever changes. xtask sync-shared writes them out for the plugin, the process host and the bundle pack step
 pub const REPLAYKIT_FOLDER_NAME: &str = "obs-replayKit";
+pub const REPLAYKIT_FOLDER_DOCK_FOLDER: &str = "obs-custom-dock";
 pub const REPLAYKIT_FOLDER_HELPER_EXE: &str = "scripts\\helper\\OBSReplayKit.exe";
 // the folder under %LOCALAPPDATA% with the cached setup exe the in-app uninstall starts, the streamable sign-in profile and the speech engine of auto subtitles, which an uninstall clears
 pub const REPLAYKIT_FOLDER_LOCAL_NAME: &str = "OBS ReplayKit";
@@ -121,6 +122,10 @@ pub const SHARE_WINDOW_INSTANCE_MUTEX_NAME: &str = "ReplayKitShareWindow.Instanc
 pub const SHARE_WINDOW_WINDOW_CLASS: &str = "ReplayKitShareWindow";
 // bumps whenever the shared state, the pipe commands or what they mean change, so an older window still running after an update is replaced instead of misread
 pub const SHARE_WINDOW_PROTOCOL_VERSION: i32 = 2;
+// max UTF-8 byte length of a single line on the share-window command pipe (both server and helper client)
+pub const SHARE_WINDOW_PIPE_MAX_LINE_BYTES: usize = 4096;
+// max bytes allowed when reading replaykit_settings.json across plugin and helper
+pub const SETTINGS_FILE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 // the live program picture the plugin hands the helper for page previews (the overlay preview of settings and setup); plain literals, since xtask sync-shared writes them into shared_values.hpp for the plugin
 // the session local file mapping the plugin writes the newest jpeg into and the helper reads it from
@@ -154,7 +159,7 @@ pub const CONTROLS_DOCK_LEGACY_TITLE: &str = "Custom Controls";
 // the helper page the dock shows: the setup writes it at the main port, and the plugin points the dock at the port the helper really bound
 pub const CONTROLS_DOCK_PAGE_PATH: &str = "/controls_app.html";
 
-// the stylesheet with the tokens of the active theme that the helper writes into the dock folder on every theme change and at its start (Themes.WriteDockThemeCss); the file:// controls dock links it, and the setup windows, which run without the helper, read it to look like the rest of replaykit
+// the stylesheet with the tokens of the active theme that the helper writes into the dock folder on every theme change and at its start (settings::themes::write_dock_theme_css); the file:// controls dock links it, and the setup windows, which run without the helper, read it to look like the rest of replaykit
 pub const THEME_SHEET_FILE_NAME: &str = "rk-theme.css";
 // the obs theme the helper generates for a replaykit theme: its id in user.ini and its file in the themes folder of obs, which an uninstall takes away
 pub const THEME_SHEET_OBS_THEME_ID_PREFIX: &str = "com.replaykit.theme.";
@@ -178,6 +183,9 @@ pub const OBS_EXIT_FORCE_WAIT_MS: i32 = 10000;
 pub const OBS_EXIT_SETUP_GATE_WAIT_MS: i32 = 5000;
 // the folder beside obs64.exe that holds the role host, the obs64.exe copy the helper and the browser pages run under so they show as obs
 pub const OBS_EXIT_ROLE_HOST_FOLDER: &str = "replaykit-host";
+pub const ROLE_HOST_EXE_NAME: &str = "obs64.exe";
+pub const ROLE_HOST_VERSION_EXPORT: &str = "ProcessHostVersion";
+pub const ROLE_HOST_HELPER_ARG: &str = "--replaykit-helper";
 // the names obs runs under; the role host shares obs64, so a caller that needs obs itself checks for its folder too
 pub const OBS_EXIT_PROCESS_NAMES: &[&str] = &["obs64", "obs32", "obs"];
 
@@ -257,6 +265,8 @@ pub const OVERLAY_SCENE_FOCUS_CARD_SOURCE_NAME: &str = "Game Out of Focus";
 pub const OVERLAY_SCENE_SCENE_MODULE_KEY: &str = "replaykit";
 pub const OVERLAY_SCENE_UPLOAD_HOTKEY_KEY: &str = "uploadHotkey";
 pub const OVERLAY_SCENE_FOCUS_CARD_SOURCE_KIND: &str = "replaykit-focus-card";
+// the display the capture is meant to show, stored beside monitor_id on the Display Capture source
+pub const OVERLAY_SCENE_WANTED_MONITOR_KEY: &str = "replaykit_wanted_monitor_id";
 // the canvas a missing or unreadable video size counts as
 pub const OVERLAY_SCENE_FALLBACK_CANVAS_WIDTH: i32 = 1920;
 pub const OVERLAY_SCENE_FALLBACK_CANVAS_HEIGHT: i32 = 1080;
@@ -338,6 +348,7 @@ pub const DEFAULT_SCREENSHARE_GAME_WINDOW: &str = "";
 pub const DEFAULT_SCREENSHARE_AUTO_GAME_KEEP_FOCUSED: bool = true;
 // the game out of focus card stands in for a listed game that is open but not in front
 pub const DEFAULT_SCREENSHARE_AUTO_GAME_OUT_OF_FOCUS: bool = false;
+pub const DEFAULT_SCREENSHARE_SWITCH_DELAY_SECONDS: f64 = 1.0;
 pub const DEFAULT_MOTION_BLUR_ENABLED: bool = false;
 pub const DEFAULT_MOTION_BLUR_STRENGTH: f64 = 0.075;
 
@@ -365,7 +376,46 @@ pub const LIMIT_DISCORD_PROJECTOR_MONITOR_INDEX_MAX: i32 = 64;
 pub const LIMIT_DISCORD_PROJECTOR_VISIBLE_PIXELS_MAX: i32 = 32;
 pub const LIMIT_DISCORD_PROJECTOR_TITLE_HINT_MAX_LENGTH: i32 = 128;
 pub const LIMIT_SCREENSHARE_GAME_WINDOW_MAX_LENGTH: i32 = 512;
+pub const LIMIT_SCREENSHARE_GAME_OVERRIDES_MAX: usize = 32;
+pub const LIMIT_GAME_WINDOW_EXE_MAX: usize = 96;
+pub const LIMIT_GAME_WINDOW_TITLE_MAX: usize = 160;
+pub const LIMIT_GAME_WINDOW_CLASS_MAX: usize = 120;
+pub const LIMIT_GAME_WINDOW_LABEL_MAX: usize = 256;
+pub const LIMIT_SCREENSHARE_SWITCH_DELAY_MIN: f64 = 0.05;
+pub const LIMIT_SCREENSHARE_SWITCH_DELAY_MAX: f64 = 5.0;
+pub const LIMIT_OVERLAY_POSITION_MIN: f64 = -1.0;
+pub const LIMIT_OVERLAY_POSITION_MAX: f64 = 2.0;
+pub const LIMIT_STORAGE_LIMIT_GB_MAX: i32 = 1_000_000;
+pub const LIMIT_STORAGE_LIMIT_PRESETS_GB: &[i32] = &[25, 50, 100, 250, 500, 1024];
 pub const LIMIT_SHARE_COVER_TEXT_MAX_LENGTH: i32 = 80;
+pub const LIMIT_RECORDING_PRESETS: &[&str] = &["performance", "balanced", "quality"];
+// executables that can never be added to or matched by the auto-game list (shared across helper, setup, and C++ plugin)
+pub const BLOCKED_GAME_WINDOW_EXES: &[&str] = &[
+    "applicationframehost.exe",
+    "discord.exe",
+    "discordcanary.exe",
+    "discorddevelopment.exe",
+    "discordptb.exe",
+    "discordsystemhelper.exe",
+    "dwm.exe",
+    "explorer.exe",
+    "lockapp.exe",
+    "logonui.exe",
+    "obs.exe",
+    "obs32.exe",
+    "obs64.exe",
+    "screenclippinghost.exe",
+    "searchapp.exe",
+    "searchhost.exe",
+    "shellexperiencehost.exe",
+    "snippingtool.exe",
+    "startmenuexperiencehost.exe",
+    "systemsettings.exe",
+    "taskmgr.exe",
+    "textinputhost.exe",
+    "time.exe",
+    "video.ui.exe",
+];
 pub const LIMIT_OVERLAY_STYLES: &[&str] = &["input_overlay", "bongo_cat", "off"];
 // the modes of the Bango Cat folder, by their folder names
 pub const LIMIT_BONGO_MODES: &[&str] = &["standard", "keyboard", "feixue", "mania"];
@@ -384,7 +434,7 @@ pub const HOTKEY_MODIFIERS_ORDER: &[&str] = &["control", "alt", "shift", "comman
 pub const SLEEP_OVERRIDE_PROCESS: &str = "obs64.exe";
 pub const SLEEP_OVERRIDE_REQUESTS: &[&str] = &["DISPLAY", "SYSTEM", "AWAYMODE"];
 
-// the plugin zips of the release bundle and the folder each keeps its files under; xtask sync-shared writes them into bundle_layout.json for the pack step and the installer opens the zips by the same names, which every earlier release reads too, so they never change
+// the plugin zips of the release bundle and the folder each keeps its files under; xtask pack-bundle reads them directly and the installer opens the zips by the same names, which every earlier release reads too, so they never change
 pub const BUNDLE_BANGO_CAT_ZIP: &str = "Bango Cat.zip";
 // bongo_cat strips the root, and what follows it is where the files go under the obs folder
 pub const BUNDLE_BANGO_CAT_ZIP_ROOT: &str = "Bango Cat/";

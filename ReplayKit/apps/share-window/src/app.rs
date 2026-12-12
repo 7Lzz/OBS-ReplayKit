@@ -209,12 +209,13 @@ pub struct Options {
 }
 
 pub struct ShareApp {
-    security: UserOnlySecurity,
-    window: ShareWindow,
-    shared: SharedStateHost,
-    renderer: Renderer,
-    pipe: ControlPipe,
+    // drop worker threads before shared memory, window, and security descriptor they reference
     audio: AudioOut,
+    pipe: ControlPipe,
+    renderer: Renderer,
+    shared: SharedStateHost,
+    window: ShareWindow,
+    security: UserOnlySecurity,
 
     keep_seconds: i64,
     quit: bool,

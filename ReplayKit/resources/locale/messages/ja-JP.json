@@ -2977,9 +2977,33 @@
     "source": "885d8fed7778d64a",
     "text": "不正なエディタソースです。"
   },
+  "editor.badLayerEmpty": {
+    "source": "f17e8e7dbbbfd1f3",
+    "text": "レイヤーの一覧が空です"
+  },
   "editor.badLayerError": {
     "source": "8cf513ebb4050610",
     "text": "レイヤーが不正です: {error}"
+  },
+  "editor.badLayerInvalidField": {
+    "source": "8e669d6f3dc82fc7",
+    "text": "レイヤーの値が無効です"
+  },
+  "editor.badLayerNotReadable": {
+    "source": "14d2816ac967dbd7",
+    "text": "レイヤーを読み込めませんでした"
+  },
+  "editor.badLayerTooMany": {
+    "source": "1aec89b59b73d045",
+    "text": "レイヤーが多すぎます"
+  },
+  "editor.badLayerTooShort": {
+    "source": "13817d7e7bb89c12",
+    "text": "レイヤーが短すぎます"
+  },
+  "editor.badLayerUnknownKind": {
+    "source": "3da2632f421b1991",
+    "text": "不明なレイヤー種別です"
   },
   "editor.badPresets": {
     "source": "87633b8caf4c4c33",
@@ -3016,6 +3040,10 @@
   "editor.badVideoLookError": {
     "source": "1ea995696f2aa08a",
     "text": "映像の見た目の設定が不正です: {error}"
+  },
+  "editor.badVideoLookInvalid": {
+    "source": "35849ef6ff3fc0e7",
+    "text": "無効な値が含まれています"
   },
   "editor.birthdayCake": {
     "source": "b226c5f682a5db53",
@@ -3120,6 +3148,10 @@
   "editor.clipLengthCouldNotBeRead": {
     "source": "6b588bcfb96e7552",
     "text": "クリップの長さを読み取れませんでした。"
+  },
+  "editor.clipTooShortToRender": {
+    "source": "d31fdc9e31846c84",
+    "text": "レンダリングするには 0.5 秒以上選択してください。"
   },
   "editor.closeThePanel": {
     "source": "1b70f85cf11ab8cc",
@@ -3893,6 +3925,10 @@
     "source": "05b7834b6881ac51",
     "text": "ハートの目"
   },
+  "editor.height": {
+    "source": "646ef0fbcbc58edf",
+    "text": "高さ"
+  },
   "editor.highVoltage": {
     "source": "a29ccf0b79369fb8",
     "text": "高電圧"
@@ -4421,6 +4457,10 @@
     "source": "1b0933758fa84fd3",
     "text": "一致するステッカーがありません。"
   },
+  "editor.noWaveform": {
+    "source": "19077ddc4c3febb9",
+    "text": "波形データを利用できません。"
+  },
   "editor.notAnMp4WithAReadable": {
     "source": "d14939c726656509",
     "text": "読み取れる moov ボックスがない mp4 ではありません"
@@ -4676,6 +4716,10 @@
   "editor.resetThisAudioToDefault": {
     "source": "ff9c452a26030859",
     "text": "この音声を既定に戻す"
+  },
+  "editor.resetThisLayerToDefault": {
+    "source": "fb08f9142c1c4565",
+    "text": "このレイヤーを既定に戻す"
   },
   "editor.resetToDefault": {
     "source": "1a96583e1f7078fc",
@@ -5165,6 +5209,10 @@
     "source": "9bd7c7d48e049bbe",
     "text": "GIF の書き出しに時間がかかりすぎました。"
   },
+  "editor.theLayerWentBackToDefault": {
+    "source": "840614f91d8e074e",
+    "text": "レイヤーを既定に戻しました。元に戻すで元の設定に戻せます。"
+  },
   "editor.theLookOfThisVideo": {
     "source": "5df78e83c57aedec",
     "text": "この動画の見た目"
@@ -5389,6 +5437,14 @@
     "source": "dca6c6c0185e2fea",
     "text": "全画面表示を切り替え"
   },
+  "editor.tooManyAudioImports": {
+    "source": "0d5236a6bf7ddba3",
+    "text": "クリップに追加できる外部オーディオは最大 {max} 件です。"
+  },
+  "editor.tooManyAudioSegments": {
+    "source": "13c21415502c6bf7",
+    "text": "クリップに配置できるオーディオ片は最大 {max} 個です。"
+  },
   "editor.tooManyEditorSources": {
     "source": "760a87be29fc35d8",
     "text": "エディターのソースが多すぎます。編集を保存してからエディターを開き直してください。"
@@ -5401,9 +5457,17 @@
     "source": "af4468f1a5194434",
     "text": "プリセットが多すぎます。先にいくつか削除してください。"
   },
+  "editor.tooManySubtitleRows": {
+    "source": "399dcf8c03315c34",
+    "text": "クリップに配置できる字幕トラックは最大 {max} 行です。"
+  },
   "editor.tooManySubtitles": {
     "source": "e4dec3dca173da94",
     "text": "字幕が多すぎます"
+  },
+  "editor.tooManyVideoPieces": {
+    "source": "86f6123e0d2aa862",
+    "text": "ビデオに配置できるクリップ片は最大 {max} 個です。"
   },
   "editor.top": {
     "source": "27644f0497fd9849",
@@ -5533,6 +5597,10 @@
     "source": "fe644d585b2f7491",
     "text": "動画のプリセット"
   },
+  "editor.videoSizeUnknown": {
+    "source": "e07a8c307399bf59",
+    "text": "動画の解像度を読み取れませんでした。"
+  },
   "editor.videoSpeed": {
     "source": "7fb0bbb0d57e488a",
     "text": "動画の速度"
@@ -5557,6 +5625,10 @@
     "source": "3034a18f12081b87",
     "text": "少し待つか、フレーム精度をオンにしてください。"
   },
+  "editor.waitUntilChangesFinish": {
+    "source": "2c1fd2e4360f8dac",
+    "text": "現在の編集が完了するまでお待ちください。"
+  },
   "editor.waitUntilTheAudioHasBeen": {
     "source": "2675419915fcf036",
     "text": "音声の追加が終わるまで待ってください"
@@ -5572,6 +5644,14 @@
   "editor.widescreen": {
     "source": "1f30d6d4e794705f",
     "text": "ワイドスクリーン"
+  },
+  "editor.width": {
+    "source": "3a0ccd6c46877a87",
+    "text": "幅"
+  },
+  "editor.widthHeightAndRotation": {
+    "source": "85a275e9be759511",
+    "text": "{width}% × {height}% · {rotation}°"
   },
   "editor.windowsDefault": {
     "source": "ae0e6b2e37c1d3d5",
@@ -5692,6 +5772,14 @@
   "helper.expectedSrcAndState1Or": {
     "source": "8a065c6b75d7531e",
     "text": "src と state には 1 か 0 を指定してください。"
+  },
+  "helper.failedToOpenLogFolder": {
+    "source": "066e20fdb205f37e",
+    "text": "ログフォルダーを開けませんでした。"
+  },
+  "helper.failedToOpenNotificationLink": {
+    "source": "87ec234e340b5ee1",
+    "text": "リンクを開けませんでした。"
   },
   "helper.helperAcceptLoopFailed": {
     "source": "c74363cfd3f86728",
@@ -6511,6 +6599,10 @@
     "source": "40cfcace937f87cc",
     "text": "プロフィール画像を変更"
   },
+  "settings.changingLanguageRequiresObsRestart": {
+    "source": "de490f05d9c44a2c",
+    "text": "言語を変更するには OBS を再起動する必要があります。"
+  },
   "settings.checkForObsUpdates": {
     "source": "5907dde391682655",
     "text": "OBS の更新を確認"
@@ -6806,10 +6898,6 @@
   "settings.couldNotPrepareGameCaptureError": {
     "source": "72dde85c544887f1",
     "text": "Game Capture を準備できませんでした: {error}"
-  },
-  "settings.couldNotPrepareTheSelectedObs": {
-    "source": "2bca2c73a5885c9b",
-    "text": "選択した OBS のテーマを準備できませんでした。"
   },
   "settings.couldNotPrepareWindowCaptureError": {
     "source": "c93c972c1a4b6277",
@@ -8895,6 +8983,10 @@
     "source": "a7e3368539a46fa5",
     "text": "ReplayKit のセットアップファイルを再ダウンロードできませんでした: {error}"
   },
+  "settings.setupFileDownloadHint": {
+    "source": "859929c3c6cfca7a",
+    "text": "OBSReplayKit.exe が利用可能か確認するか、インターネット接続をご確認ください ({reason})。"
+  },
   "settings.setupFileGithubUnreachable": {
     "source": "b451fc634d8f1585",
     "text": "ReplayKit のセットアップファイルを再ダウンロードできませんでした: GitHub に接続できません ({error})。接続を確認してもう一度試すか、GitHub から最新の OBSReplayKit.exe を一度実行してください。"
@@ -9537,6 +9629,10 @@
     "source": "9fa56c2b44efa14a",
     "text": "ウィンドウの動作"
   },
+  "settings.windowsErrorCode": {
+    "source": "cd6901a02d995cd3",
+    "text": "Windows エラー {code}"
+  },
   "settings.windowsOs": {
     "source": "823d6f28ea1d81e1",
     "text": "Windows OS"
@@ -9749,10 +9845,6 @@
     "source": "a7d43b1dcafa8add",
     "text": "アンインストールウィンドウを作成できませんでした。"
   },
-  "setup.couldNotStartObsThemePreparation": {
-    "source": "352722e3d9911e66",
-    "text": "OBS のテーマの準備を開始できませんでした。"
-  },
   "setup.createsTheClipFolders": {
     "source": "4255177f94e7e30a",
     "text": "クリップのフォルダーを作成します。"
@@ -9809,9 +9901,25 @@
     "source": "3a97cdc3147593cd",
     "text": "ダウンロードがサイズの上限を超えています。"
   },
+  "setup.downloadHttpStatusError": {
+    "source": "12b1d7a6eaacfa26",
+    "text": "ダウンロードに失敗しました (HTTP {status})。"
+  },
+  "setup.downloadRequestFailed": {
+    "source": "713aad6d4e955028",
+    "text": "ダウンロード要求に失敗しました。"
+  },
   "setup.downloadSizeDoesNotMatchThe": {
     "source": "8897d80917db2e31",
     "text": "ダウンロードのサイズがリリース情報と一致しません。"
+  },
+  "setup.downloadTimedOut": {
+    "source": "fa5a5bf4c91b950d",
+    "text": "ダウンロードがタイムアウトしました。"
+  },
+  "setup.downloadTooManyRedirects": {
+    "source": "9b94012e863b4024",
+    "text": "ダウンロード中のリダイレクトが多すぎます。"
   },
   "setup.downloadUrlIsNotTrusted": {
     "source": "5635662d4a2c75c9",
@@ -10028,10 +10136,6 @@
   "setup.obsStudioWasUninstalledToo": {
     "source": "df15d941c6265ab8",
     "text": "OBS Studio もアンインストールされました。"
-  },
-  "setup.obsThemePreparationTimedOut": {
-    "source": "4ba35eba6805b4f7",
-    "text": "OBS のテーマの準備がタイムアウトしました。"
   },
   "setup.obsVersionNeeded": {
     "source": "7c539494daa8d5db",
@@ -11496,6 +11600,14 @@
   "update.nameInstalled": {
     "source": "020edde2e971403f",
     "text": "{name} (インストール済み)"
+  },
+  "update.networkRequestFailed": {
+    "source": "a1f10cd25b9387a9",
+    "text": "ネットワーク要求に失敗しました。"
+  },
+  "update.networkResponseTooLarge": {
+    "source": "ddb2e261d93f6f8f",
+    "text": "サーバーの応答が大きすぎます。"
   },
   "update.noGithubReleaseHasBeenPublished": {
     "source": "3be6f52c2b0d589c",

@@ -28,7 +28,6 @@ constexpr int kUnhealthyChecks = 3;
 constexpr ULONGLONG kRestartCooldownMs = 15000;
 // time for a graceful shutdown and for a disk clip save to finish before an unresponsive helper is stopped
 constexpr ULONGLONG kShutdownGraceMs = 150000;
-constexpr qint64 kMaxSettingsBytes = 64 * 1024;
 
 struct Command {
 	std::wstring line;
@@ -77,10 +76,7 @@ QString Quote(const QString &argument)
 // logging is a development setting; a file from before development mode has no key for it and keeps its logging
 bool LoggingOn()
 {
-	QFile file(StateFilePath(QString::fromLatin1(kSettingsFile)));
-	if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxSettingsBytes)
-		return false;
-	const QJsonObject settings = QJsonDocument::fromJson(file.readAll()).object();
+	const QJsonObject settings = ReadSettingsFileJson();
 	const bool logging = settings.value(QStringLiteral("debugLoggingEnabled")).toBool(false);
 	return logging && settings.value(QStringLiteral("developmentMode")).toBool(true);
 }
@@ -112,11 +108,13 @@ std::optional<Command> HelperCommand(const QString &arguments)
 			return std::nullopt;
 		}
 		const QString host = QString::fromWCharArray(obs, int(length));
-		if (GetProcAddress(GetModuleHandleW(nullptr), "ProcessHostVersion"))
-			return Command{(Quote(host) + QStringLiteral(" --replaykit-helper") + arguments).toStdWString(), true};
-		const QString launcher = QDir::toNativeSeparators(QFileInfo(host).absolutePath() + QStringLiteral("/replaykit-host/obs64.exe"));
+		const QString roleArg = QLatin1Char(' ') + QString::fromLatin1(kRoleHostHelperArg);
+		if (GetProcAddress(GetModuleHandleW(nullptr), kRoleHostVersionExport))
+			return Command{(Quote(host) + roleArg + arguments).toStdWString(), true};
+		const QString launcher = QDir::toNativeSeparators(
+			QFileInfo(host).absolutePath() + QLatin1Char('/') + QString::fromLatin1(kRoleHostFolder) + QLatin1Char('/') + QString::fromLatin1(kRoleHostExeName));
 		if (QFileInfo::exists(launcher))
-			return Command{(Quote(launcher) + QStringLiteral(" --replaykit-helper") + arguments).toStdWString(), true};
+			return Command{(Quote(launcher) + roleArg + arguments).toStdWString(), true};
 	}
 	return Command{(Quote(HelperExePath()) + arguments).toStdWString(), false};
 }

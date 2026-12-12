@@ -10,10 +10,10 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_MORE_DATA, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_MORE_DATA, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING, ReadFile, WriteFile};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::Threading::CreateEventW;
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW};
 use windows::core::PCWSTR;
 
@@ -36,6 +36,7 @@ impl Drop for PipeHandle {
 
 impl PipeHandle {
     fn transfer(&self, write: bool, buf: *mut u8, len: u32) -> io::Result<usize> {
+        const WRITE_TIMEOUT_MS: u32 = 5000;
         unsafe {
             let event = CreateEventW(None, true, false, None).map_err(io::Error::other)?;
             let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
@@ -47,7 +48,23 @@ impl PipeHandle {
             let mut done = 0u32;
             let result = match started {
                 Ok(()) => GetOverlappedResult(self.0, &ov, &mut done, false),
-                Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => GetOverlappedResult(self.0, &ov, &mut done, true),
+                Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+                    if write {
+                        let w = WaitForSingleObject(event, WRITE_TIMEOUT_MS);
+                        if w != WAIT_OBJECT_0 {
+                            let _ = CancelIoEx(self.0, Some(&ov));
+                            let _ = GetOverlappedResult(self.0, &ov, &mut done, true);
+                            let _ = CloseHandle(event);
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "IPC pipe write timed out",
+                            ));
+                        }
+                        GetOverlappedResult(self.0, &ov, &mut done, false)
+                    } else {
+                        GetOverlappedResult(self.0, &ov, &mut done, true)
+                    }
+                }
                 Err(e) => Err(e),
             };
             let _ = CloseHandle(event);
@@ -92,34 +109,41 @@ impl Write for PipeWriter {
 }
 
 struct Signal {
-    lock: Mutex<bool>,
+    lock: Mutex<Option<bool>>,
     cv: Condvar,
 }
 
 impl Signal {
     fn new() -> Self {
         Self {
-            lock: Mutex::new(false),
+            lock: Mutex::new(None),
             cv: Condvar::new(),
         }
     }
     fn reset(&self) {
-        *self.lock.lock().unwrap() = false;
+        *self.lock.lock().unwrap() = None;
     }
     fn set(&self) {
-        *self.lock.lock().unwrap() = true;
+        *self.lock.lock().unwrap() = Some(true);
         self.cv.notify_all();
+    }
+    fn fail(&self) {
+        let mut g = self.lock.lock().unwrap();
+        if g.is_none() {
+            *g = Some(false);
+            self.cv.notify_all();
+        }
     }
     fn wait_ms(&self, timeout_ms: u64) -> bool {
         let guard = self.lock.lock().unwrap();
-        if *guard {
-            return true;
+        if let Some(v) = *guard {
+            return v;
         }
         let (guard, _) = self
             .cv
-            .wait_timeout_while(guard, Duration::from_millis(timeout_ms), |v| !*v)
+            .wait_timeout_while(guard, Duration::from_millis(timeout_ms), |v| v.is_none())
             .unwrap();
-        *guard
+        guard.unwrap_or(false)
     }
 }
 
@@ -160,9 +184,12 @@ struct PipeGlobals {
     stop: AtomicBool,
     capture_peer: AtomicBool,
     setup_wizard_kicked: AtomicBool,
-    writer: Mutex<Option<PipeWriter>>,
+    // handle storage is kept separate from write serialization so stop() can always CancelIoEx without blocking on an in-flight write
+    active_handle: Mutex<Option<Arc<PipeHandle>>>,
+    write_lock: Mutex<()>,
     obs_locale: Mutex<Option<String>>,
     allow_close_ack: Signal,
+    allow_close_lock: Mutex<()>,
     outputs_released_ack: Signal,
     release_outputs_lock: Mutex<()>,
     share_card_ack: Signal,
@@ -179,9 +206,11 @@ fn pg() -> &'static PipeGlobals {
         stop: AtomicBool::new(false),
         capture_peer: AtomicBool::new(false),
         setup_wizard_kicked: AtomicBool::new(false),
-        writer: Mutex::new(None),
+        active_handle: Mutex::new(None),
+        write_lock: Mutex::new(()),
         obs_locale: Mutex::new(None),
         allow_close_ack: Signal::new(),
+        allow_close_lock: Mutex::new(()),
         outputs_released_ack: Signal::new(),
         release_outputs_lock: Mutex::new(()),
         share_card_ack: Signal::new(),
@@ -190,6 +219,32 @@ fn pg() -> &'static PipeGlobals {
         done_popup_acks: Mutex::new(HashMap::new()),
         config_replies: Mutex::new(HashMap::new()),
     })
+}
+
+fn fail_pending_waiters() {
+    pg().allow_close_ack.fail();
+    pg().outputs_released_ack.fail();
+    pg().share_card_ack.fail();
+    let done_waiters: Vec<Arc<PendingBool>> = pg()
+        .done_popup_acks
+        .lock()
+        .unwrap()
+        .values()
+        .cloned()
+        .collect();
+    for w in done_waiters {
+        w.resolve(false);
+    }
+    let cfg_waiters: Vec<Arc<PendingBool>> = pg()
+        .config_replies
+        .lock()
+        .unwrap()
+        .values()
+        .cloned()
+        .collect();
+    for w in cfg_waiters {
+        w.resolve(false);
+    }
 }
 
 pub fn capture_peer() -> bool {
@@ -212,12 +267,13 @@ pub fn start() {
 
 pub fn stop() {
     pg().stop.store(true, Ordering::Relaxed);
-    let old = pg().writer.lock().unwrap().take();
-    if let Some(w) = old {
+    let old = pg().active_handle.lock().unwrap().take();
+    if let Some(h) = old {
         unsafe {
-            let _ = CancelIoEx(w.0.0, None);
+            let _ = CancelIoEx(h.0, None);
         }
     }
+    fail_pending_waiters();
 }
 
 fn connect_pipe(pipe_path: &str, timeout_ms: u32) -> Option<Arc<PipeHandle>> {
@@ -272,7 +328,7 @@ fn run_loop() {
             pg().capture_peer.store(is_capture_peer, Ordering::Relaxed);
 
             {
-                *pg().writer.lock().unwrap() = Some(PipeWriter(pipe.clone()));
+                *pg().active_handle.lock().unwrap() = Some(pipe.clone());
                 state().ipc_connected.store(true, Ordering::Relaxed);
                 log::write("IPC pipe connected to the native plugin.");
 
@@ -303,8 +359,9 @@ fn run_loop() {
 
             pg().capture_peer.store(false, Ordering::Relaxed);
             *pg().obs_locale.lock().unwrap() = None;
-            *pg().writer.lock().unwrap() = None;
+            *pg().active_handle.lock().unwrap() = None;
             state().ipc_connected.store(false, Ordering::Relaxed);
+            fail_pending_waiters();
             crate::hooks::on_pipe_disconnected();
         }
         if !pg().stop.load(Ordering::Relaxed) && !state().is_shutdown() {
@@ -378,10 +435,12 @@ pub fn try_write(line: &str) -> bool {
         ));
         return false;
     }
-    let mut g = pg().writer.lock().unwrap();
-    let Some(w) = g.as_mut() else {
+    let handle = pg().active_handle.lock().unwrap().clone();
+    let Some(h) = handle else {
         return false;
     };
+    let _write_guard = pg().write_lock.lock().unwrap();
+    let mut w = PipeWriter(h);
     let mut payload = String::with_capacity(bytes + 1);
     payload.push_str(line);
     payload.push('\n');
@@ -427,6 +486,7 @@ pub fn apply_obs_config(command: &str, value: &str, timeout_ms: u64) -> bool {
 
 // tells the plugin's close-to-tray filter the next OBS WM_CLOSE is a real restart/exit; waits for the ack so the close can't beat the message
 pub fn send_allow_close_and_wait(timeout_ms: u64) -> bool {
+    let _g = pg().allow_close_lock.lock().unwrap();
     pg().allow_close_ack.reset();
     if !try_write("ALLOWCLOSE") {
         return false;

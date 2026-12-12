@@ -30,6 +30,22 @@ pub fn change_source<T>(path: &Path, f: impl FnOnce() -> io::Result<T>) -> io::R
     out.unwrap()
 }
 
+pub fn change_source_if_idle<T>(path: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<Option<T>> {
+    let mut out: Option<io::Result<T>> = None;
+    let ran = job_coordinator::change_source_if_idle(path, || {
+        out = Some(f());
+        Ok(())
+    })
+    .map_err(io::Error::other)?;
+    if !ran {
+        return Ok(None);
+    }
+    match out {
+        Some(res) => res.map(Some),
+        None => Ok(None),
+    }
+}
+
 pub fn try_move_coordinated(from: &Path, to: &Path) -> io::Result<bool> {
     job_coordinator::try_move(from, to).map_err(io::Error::other)
 }
@@ -100,7 +116,7 @@ pub fn replace_keeping_dates(
     let mut replaced = false;
     let mut previous_identity: Option<String> = None;
     let root = library::library_root(path.parent().unwrap_or_else(|| Path::new("")));
-    change_source(path, || {
+    let _ = change_source_if_idle(path, || {
         let Ok(cur_meta) = fs::metadata(path) else {
             return Ok(());
         };

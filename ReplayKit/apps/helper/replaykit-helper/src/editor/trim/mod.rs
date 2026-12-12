@@ -38,8 +38,8 @@ use uuid::Uuid;
 
 const TRIM_KEYFRAME_WORKER_TIMEOUT_MS: u64 = 300_000;
 
-pub const RENDER_HEIGHTS: &[i32] = &[0, 720, 1080, 1440, 2160];
-pub const RENDER_RATES: &[i32] = &[0, 24, 30, 60, 120, 144];
+pub const RENDER_HEIGHTS: &[i32] = limits::RENDER_HEIGHTS;
+pub const RENDER_RATES: &[i32] = limits::RENDER_RATES;
 // the names of the audio tracks of a clip recorded with separate audio tracks: the mix first, then the tracks in the order obs writes them
 pub const AUDIO_TRACK_LABELS: [&str; 4] = ["All audio", "PC audio", "Discord", "Microphone"];
 // the label of the one audio stream of a clip without separate tracks
@@ -77,7 +77,7 @@ impl RenderOptions {
     pub fn is_valid(&self) -> bool {
         RENDER_HEIGHTS.contains(&self.height)
             && RENDER_RATES.contains(&self.fps)
-            && (0..=200_000).contains(&self.bitrate_kbps)
+            && (0..=limits::RENDER_BITRATE_KBPS_MAX).contains(&self.bitrate_kbps)
     }
 
     // the size a frame of width x height comes out at: its short side at height, the long side following the shape, both even
@@ -763,6 +763,7 @@ pub fn invoke_clip_trim(
         }
     }
 
+    let mut audio_import_paths: Vec<PathBuf> = Vec::new();
     if has_plan {
         let plan = match AudioPlan::parse(audio_edit.unwrap(), audio_count as i32) {
             Ok(p) => p,
@@ -781,6 +782,7 @@ pub fn invoke_clip_trim(
                 return fail_trim(locales::message("editor.anAudioFileAddedInThe", &[]));
             };
             import_args.extend(["-i".into(), import_file.to_string_lossy().into_owned()]);
+            audio_import_paths.push(import_file);
             import_inputs.insert(import.src, next_input + idx);
         }
         let sample_rates = file_util::mp4_audio_sample_rates(&source.full);
@@ -802,6 +804,18 @@ pub fn invoke_clip_trim(
             Ok(lp) => layer_plan = Some(lp),
             Err(e) => return fail_trim(e),
         }
+    }
+
+    // reserve every secondary clip, media layer, and imported audio file under this render job so concurrent deletes/renames/remuxes cannot touch them mid-encode
+    let mut secondary_paths: Vec<PathBuf> = audio_import_paths;
+    if let Some(ref vp) = video_plan_opt {
+        secondary_paths.extend(vp.other_clips.iter().cloned());
+    }
+    if let Some(ref lp) = layer_plan {
+        secondary_paths.extend(lp.source_paths());
+    }
+    if let Err(busy) = reservation.add_paths(&secondary_paths) {
+        return fail_trim(busy);
     }
 
     let mut look_filter: Option<String> = None;

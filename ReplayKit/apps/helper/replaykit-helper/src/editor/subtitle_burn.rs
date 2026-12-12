@@ -10,10 +10,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
-const MAX_ROWS: usize = 50;
-const MAX_CUES: usize = 2000;
-const MAX_LINES: usize = 20;
-const MAX_WORDS: usize = 20000;
+const MAX_ROWS: usize = limits::SUBTITLE_ROWS_MAX;
+const MAX_CUES: usize = limits::SUBTITLE_CUES_MAX;
+const MAX_LINES: usize = limits::SUBTITLE_LINES_MAX;
+const MAX_WORDS: usize = limits::SUBTITLE_WORDS_MAX;
 pub const FILE_NAME: &str = "subs.ass";
 const SHADOW_OFFSET: f64 = 6.0;
 const SHADOW_BLUR: f64 = 6.0;
@@ -247,7 +247,12 @@ fn render_text(cue: &Cue, style: &Style, lit: i32) -> String {
                 sb.push_str(&ass_alpha(&style.word));
                 sb.push('}');
                 sb.push_str(&escape_text(part));
-                sb.push_str("{\\r}");
+                // restore only primary color/alpha instead of {\r} so line-level rotation (\org/\frz) survives highlighted words
+                sb.push_str("{\\1c");
+                sb.push_str(&bgr(&style.color));
+                sb.push_str("\\1a");
+                sb.push_str(&ass_alpha(&style.color));
+                sb.push('}');
             } else {
                 sb.push_str(&escape_text(part));
             }
@@ -775,8 +780,38 @@ mod tests {
         assert!(ass.contains("Style: R0,Arial,72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,7,0,0,0,1"));
         assert!(ass.contains("Dialogue: 0,0:00:00.50,0:00:01.10,Box"));
         assert!(ass.contains("Dialogue: 1,0:00:00.50,0:00:01.10,R0"));
-        assert!(ass.contains("{\\1c&H00E5FF&\\1a&H00&}Hello{\\r} world"));
-        assert!(ass.contains("Hello {\\1c&H00E5FF&\\1a&H00&}world{\\r}"));
+        assert!(ass.contains("{\\1c&H00E5FF&\\1a&H00&}Hello{\\1c&HFFFFFF&\\1a&H00&} world"));
+        assert!(ass.contains("Hello {\\1c&H00E5FF&\\1a&H00&}world{\\1c&HFFFFFF&\\1a&H00&}"));
+        assert!(!ass.contains("{\\r}"), "must not emit {{\\r}} which resets \\frz rotation");
+    }
+
+    #[test]
+    fn rotated_word_highlight_preserves_rotation_without_reset_tag() {
+        let edit = json!({
+            "rows": [{
+                "cell": 1.0,
+                "style": {
+                    "font": "Arial",
+                    "color": "#aabbcc",
+                    "rotate": 15,
+                    "wordOn": true,
+                    "wordFx": "word",
+                    "word": "#ffe500"
+                },
+                "cues": [{
+                    "start": 0.0,
+                    "end": 2.0,
+                    "lines": ["first second"],
+                    "widths": [6.0],
+                    "words": [[0.0, 1.0], [1.0, 2.0]]
+                }]
+            }]
+        });
+        let burn = SubtitleBurn::parse(&edit, 5.0).unwrap();
+        let ass = burn.build_ass(1920, 1080, 0.0);
+        assert!(ass.contains("\\frz-15"));
+        assert!(ass.contains("{\\1c&H00E5FF&\\1a&H00&}first{\\1c&HCCBBAA&\\1a&H00&} second"));
+        assert!(!ass.contains("{\\r}"));
     }
 
     #[test]

@@ -1,5 +1,4 @@
 // http routes for discord share preview, projector, cover card and driver install
-use crate::config;
 use crate::discord::{discord_projector, discord_stream_worker, share_cover, share_window};
 use crate::http::{RouteRequest, response};
 use crate::locales;
@@ -254,26 +253,22 @@ fn handle_cover(r: &mut RouteRequest<'_>, path: &str) -> Option<bool> {
 }
 
 fn write_settings_disk(settings: &Value) -> Result<(), String> {
-    let path = config::get_settings_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let pretty = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
-    config::write_utf8(&path, &pretty).map_err(|e| e.to_string())?;
-    crate::pipe_client::send_poll_settings();
-    Ok(())
+    crate::settings::schema::write_settings(settings)
 }
 
 fn set_cover_setting(key: &str, value: &str, only_from: &[&str]) -> Result<Value, String> {
-    let mut settings = crate::discord::read_settings_compat()?;
-    let cur = settings.get(key).and_then(Value::as_str).unwrap_or("");
-    if only_from.is_empty() || only_from.contains(&cur) {
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert(key.into(), Value::String(value.to_string()));
+    let settings = crate::settings::store::with_gate(|| -> Result<Value, String> {
+        let mut settings = crate::discord::read_settings_compat()?;
+        let cur = settings.get(key).and_then(Value::as_str).unwrap_or("");
+        if only_from.is_empty() || only_from.contains(&cur) {
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert(key.into(), Value::String(value.to_string()));
+            }
+            settings = crate::discord::normalize_compat(&settings)?;
+            write_settings_disk(&settings)?;
         }
-        settings = crate::discord::normalize_compat(&settings)?;
-        write_settings_disk(&settings)?;
-    }
+        Ok(settings)
+    })?;
     share_cover::apply(&settings, true);
     Ok(settings)
 }
@@ -456,24 +451,22 @@ fn get_share_preview_state(repair_monitoring: bool) -> Value {
 }
 
 fn set_share_preview_enabled(enabled: bool) -> Value {
-    let mut settings = match crate::discord::read_settings_compat() {
-        Ok(s) => s,
+    let (settings, available, effective) = match crate::settings::store::with_gate(|| -> Result<(Value, bool, bool), String> {
+        let mut settings = crate::discord::read_settings_compat()?;
+        let available = discord_projector::test_discord_screenshare_enabled(&settings);
+        let effective = enabled && available;
+        if let Some(obj) = settings.as_object_mut() {
+            obj.insert("discord_output_mode".into(), json!("projector"));
+            obj.insert("shareMode".into(), json!("projector"));
+            obj.insert("discord_projector_enabled".into(), json!(effective));
+        }
+        settings = crate::discord::normalize_compat(&settings)?;
+        write_settings_disk(&settings)?;
+        Ok((settings, available, effective))
+    }) {
+        Ok(v) => v,
         Err(e) => return json!({ "ok": false, "message": e }),
     };
-    let available = discord_projector::test_discord_screenshare_enabled(&settings);
-    let effective = enabled && available;
-    if let Some(obj) = settings.as_object_mut() {
-        obj.insert("discord_output_mode".into(), json!("projector"));
-        obj.insert("shareMode".into(), json!("projector"));
-        obj.insert("discord_projector_enabled".into(), json!(effective));
-    }
-    settings = match crate::discord::normalize_compat(&settings) {
-        Ok(n) => n,
-        Err(e) => return json!({ "ok": false, "message": e }),
-    };
-    if let Err(e) = write_settings_disk(&settings) {
-        return json!({ "ok": false, "message": e });
-    }
 
     let mut applied: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -604,17 +597,19 @@ fn run_discord_screenshare_mode(install: bool) -> Result<Value, String> {
     };
     let pid = start_setup_exe(&[verb, "--start-delay-ms", "900"], &failed, what)?;
 
-    if let Ok(mut settings) = crate::discord::read_settings_compat() {
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("discord_screenshare_enabled".into(), json!(install));
-            obj.insert("discord_projector_enabled".into(), json!(install));
+    crate::settings::store::with_gate(|| {
+        if let Ok(mut settings) = crate::discord::read_settings_compat() {
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("discord_screenshare_enabled".into(), json!(install));
+                obj.insert("discord_projector_enabled".into(), json!(install));
+            }
+            if let Ok(norm) = crate::discord::normalize_compat(&settings)
+                && let Err(e) = write_settings_disk(&norm)
+            {
+                log::write(&format!("Discord screenshare settings flip failed: {e}"));
+            }
         }
-        if let Ok(norm) = crate::discord::normalize_compat(&settings)
-            && let Err(e) = write_settings_disk(&norm)
-        {
-            log::write(&format!("Discord screenshare settings flip failed: {e}"));
-        }
-    }
+    });
 
     let message = if install {
         locales::message("common.installingDiscordScreenshareSupportObsWill", &[])

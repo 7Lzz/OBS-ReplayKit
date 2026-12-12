@@ -182,7 +182,7 @@
     grid-template-columns: auto minmax(0, 1fr) clamp(260px, 26vw, 340px) auto;
     min-height: 0;
   }
-  .editor-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px; }
+  .editor-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px; overflow: hidden; }
   .editor-stage .trim-video-wrap { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; border-radius: 4px; }
   /* the preview is only the picture while editing: its controls live in the toolbar, and they come back over the video in fullscreen, the browsers own or the stand-in of a page embedded in obs */
   #trim-veil .trim-video-wrap:not(:fullscreen, .rk-fs) .player-shade,
@@ -491,7 +491,7 @@
     z-index: 2;
     top: 0;
     bottom: 0;
-    background: rgba(5, 6, 9, .68);
+    background: rgba(var(--bg-rgb), .72);
     pointer-events: none;
   }
   .trim-outside-start { left: 0; }
@@ -858,8 +858,8 @@
   @keyframes rk-section-land { from { background:rgba(var(--text-rgb),.10); } to { background:transparent; } }
   .section-heading.is-floating { z-index:30; background:var(--bg_window); border-radius:6px; box-shadow:0 8px 18px rgba(0,0,0,.45); }
   .section-drag::before { content:""; width:14px; height:14px; background:currentColor; mask:url(/icons/ui/section-grip.svg) center / contain no-repeat; }
-  .trim-video-wrap:has(.main-picture-handles:not([hidden])) { overflow:visible; }
-  .trim-video-wrap .main-picture-handles { position:absolute; left:50%; top:50%; z-index:6; border:1px solid var(--selected2); pointer-events:none; }
+  .trim-video-wrap:has(.main-picture-handles:not([hidden]), .lay-chrome:not([hidden])) { overflow:visible; }
+  .trim-video-wrap .main-picture-handles { position:absolute; left:50%; top:50%; z-index:6; pointer-events:none; }
   .main-picture-handles[hidden] { display:none; }
   .main-picture-handles :is(.lay-grip,.lay-rot) { pointer-events:auto; touch-action:none; }
 </style>
