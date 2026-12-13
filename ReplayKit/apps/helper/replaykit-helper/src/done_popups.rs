@@ -34,7 +34,7 @@ pub fn show(kind: &str, title: &str, popup: Option<Value>) -> bool {
     );
     map.insert("title".into(), Value::String(title.into()));
     {
-        let mut s = store().lock().unwrap();
+        let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
         s.items.insert(id.clone(), Value::Object(map));
         s.order.push_back(id.clone());
         while s.order.len() > MAX_KEPT {
@@ -50,5 +50,5 @@ pub fn get(id: &str) -> Option<Value> {
     if id.is_empty() {
         return None;
     }
-    store().lock().unwrap().items.get(id).cloned()
+    store().lock().unwrap_or_else(|e| e.into_inner()).items.get(id).cloned()
 }

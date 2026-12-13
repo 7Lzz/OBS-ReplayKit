@@ -134,7 +134,7 @@ pub fn get_script_dir() -> Option<String> {
     state()
         .config
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .config
         .get("scriptDir")
         .and_then(Value::as_str)
@@ -153,7 +153,7 @@ fn clip_dir_from_settings() -> Option<String> {
     static CACHE: OnceLock<Mutex<(Option<SystemTime>, Option<String>)>> = OnceLock::new();
     let path = get_settings_path();
     let mtime = fs::metadata(&path).ok()?.modified().ok()?;
-    let mut guard = CACHE.get_or_init(|| Mutex::new((None, None))).lock().unwrap();
+    let mut guard = CACHE.get_or_init(|| Mutex::new((None, None))).lock().unwrap_or_else(|e| e.into_inner());
     if guard.0 != Some(mtime) {
         let text = fs::read_to_string(&path).ok()?;
         let clean = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
@@ -171,7 +171,7 @@ pub fn get_clip_dir() -> PathBuf {
     let from_cfg = state()
         .config
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .config
         .get("clipDir")
         .and_then(Value::as_str)
@@ -230,7 +230,7 @@ pub fn clear_logs_at_startup() {
 // re-reads helper_config.json when its mtime changes so updates are picked up without restarting the helper; runs at the top of every request so the unchanged fast path is one metadata check
 pub fn load_config() {
     let path = {
-        let g = state().config.lock().unwrap();
+        let g = state().config.lock().unwrap_or_else(|e| e.into_inner());
         if g.config_path.as_os_str().is_empty() {
             return;
         }
@@ -239,12 +239,12 @@ pub fn load_config() {
     let Ok(meta) = fs::metadata(&path) else { return };
     let Ok(mtime) = meta.modified() else { return };
     {
-        let g = state().config.lock().unwrap();
+        let g = state().config.lock().unwrap_or_else(|e| e.into_inner());
         if g.config_mtime == Some(mtime) {
             return;
         }
     }
-    let mut cfg = state().config.lock().unwrap();
+    let mut cfg = state().config.lock().unwrap_or_else(|e| e.into_inner());
     // re-check now that we hold the lock -- another thread may have already reloaded while we waited
     if cfg.config_mtime == Some(mtime) {
         return;
@@ -262,7 +262,7 @@ pub fn load_config() {
     drop(cfg);
 
     {
-        let mut cm = state().clips_meta.lock().unwrap();
+        let mut cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
         cm.clips_db_cache = None;
         cm.clips_db_cache_sig.clear();
         cm.clip_index_cache = None;

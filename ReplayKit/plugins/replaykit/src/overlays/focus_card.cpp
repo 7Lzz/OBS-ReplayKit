@@ -2,6 +2,7 @@
 #include "prelude.hpp"
 #include "overlays/focus_card.hpp"
 #include "core/draw_util.hpp"
+#include "core/graphics_device.hpp"
 #include "core/json_lite.hpp"
 #include "core/locale.hpp"
 #include "core/shared_values.hpp"
@@ -33,11 +34,24 @@ constexpr float kDim = 0.58f;
 // the words and the icon, drawn by the qt thread on a clear picture at the canvas size, and a count of how often it was drawn that each card source compares to the one it uploaded; the ground is what the card shows with no game picture yet
 std::mutex g_overlayLock;
 QImage g_overlay;
+QImage g_overlayLight;
 uint64_t g_overlayGeneration = 0;
 QColor g_ground;
+bool g_lightGround = false;
 QString g_overlaySignature;
 QTimer *g_redrawTimer = nullptr;
 std::atomic<bool> g_rendering{false};
+
+class FocusCard;
+std::mutex g_cardsLock;
+std::vector<FocusCard *> g_cards;
+
+bool IsLightColor(const QColor &c)
+{
+	if (!c.isValid())
+		return false;
+	return 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF() > 0.5;
+}
 
 // the card only ever follows a listed game the window capture shows, so the program is only copied while the switch is on and that capture is in the program; each time copying starts is a new epoch, and a picture of an earlier one is never shown
 bool g_switchOn = false;
@@ -57,7 +71,7 @@ gs_texrender_t *g_sixteenth = nullptr;
 gs_texrender_t *g_eighthUp = nullptr;
 gs_texrender_t *g_quarterUp = nullptr;
 
-QImage DrawOverlay(int width, int height)
+QImage DrawOverlay(int width, int height, bool darkInk)
 {
 	QImage overlay(width, height, QImage::Format_RGBA8888);
 	overlay.fill(Qt::transparent);
@@ -78,6 +92,10 @@ QImage DrawOverlay(int width, int height)
 	const qreal total = iconSide + gapAfterIcon + titleMetrics.height() + gapAfterTitle + noteMetrics.height();
 	qreal y = (height - total) / 2.0;
 
+	const QColor iconColor = darkInk ? QColor(0x28, 0x28, 0x2c, 0xec) : QColor(0xd2, 0xd2, 0xd4, 0xec);
+	const QColor titleColor = darkInk ? QColor(0x18, 0x18, 0x1b) : QColor(0xf4, 0xf4, 0xf5);
+	const QColor noteColor = darkInk ? QColor(0x18, 0x18, 0x1b, 0xb8) : QColor(0xf4, 0xf4, 0xf5, 0xb8);
+
 	QSvgRenderer svg(IconPath(QStringLiteral("ui/monitor-search.svg")));
 	if (svg.isValid()) {
 		// drawn white, then given its colour through its own alpha, since qt has no css colour for currentColor
@@ -88,7 +106,7 @@ QImage DrawOverlay(int width, int height)
 		tint.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
 		svg.render(&tint, QRectF(0.0, 0.0, side, side));
 		tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
-		tint.fillRect(icon.rect(), QColor(0xd2, 0xd2, 0xd4, 0xec));
+		tint.fillRect(icon.rect(), iconColor);
 		tint.end();
 		painter.drawImage(QRectF((width - iconSide) / 2.0, y, iconSide, iconSide), icon);
 	} else {
@@ -97,11 +115,11 @@ QImage DrawOverlay(int width, int height)
 	y += iconSide + gapAfterIcon;
 
 	painter.setFont(title);
-	painter.setPen(QColor(0xf4, 0xf4, 0xf5));
+	painter.setPen(titleColor);
 	painter.drawText(QRectF(0.0, y, width, titleMetrics.height()), Qt::AlignHCenter | Qt::AlignVCenter, titleText);
 	y += titleMetrics.height() + gapAfterTitle;
 	painter.setFont(note);
-	painter.setPen(QColor(0xf4, 0xf4, 0xf5, 0xb8));
+	painter.setPen(noteColor);
 	painter.drawText(QRectF(0.0, y, width, noteMetrics.height()), Qt::AlignHCenter | Qt::AlignVCenter, noteText);
 	painter.end();
 	return overlay;
@@ -129,16 +147,23 @@ void RedrawIfChanged()
 	obs_video_info ovi{};
 	if (!obs_get_video_info(&ovi) || ovi.base_width < 16 || ovi.base_height < 16)
 		return;
-	const QString signature = QStringLiteral("%1x%2|%3").arg(ovi.base_width).arg(ovi.base_height).arg(UiFontFamily());
-	QImage overlay;
+	const bool lightGround = IsLightColor(g_chromeBg);
+	const QString signature = QStringLiteral("%1x%2|%3|%4").arg(ovi.base_width).arg(ovi.base_height).arg(UiFontFamily()).arg(lightGround ? 1 : 0);
+	QImage overlay, overlayLight;
+	bool redrawn = false;
 	if (signature != g_overlaySignature) {
 		g_overlaySignature = signature;
-		overlay = DrawOverlay(int(ovi.base_width), int(ovi.base_height));
+		overlay = DrawOverlay(int(ovi.base_width), int(ovi.base_height), false);
+		if (lightGround)
+			overlayLight = DrawOverlay(int(ovi.base_width), int(ovi.base_height), true);
+		redrawn = true;
 	}
 	std::lock_guard<std::mutex> hold(g_overlayLock);
 	g_ground = g_chromeBg;
-	if (!overlay.isNull()) {
+	g_lightGround = lightGround;
+	if (redrawn) {
 		g_overlay = std::move(overlay);
+		g_overlayLight = std::move(overlayLight);
 		g_overlayGeneration++;
 	}
 }
@@ -175,6 +200,8 @@ gs_texture_t *Pass(gs_texrender_t *&target, gs_texture_t *from, uint32_t cx, uin
 // after obs drew the program: keeps a quarter size copy of it, unless the card was in it this frame
 void OnMainRendered(void *)
 {
+	if (GraphicsStatus().Lost())
+		return;
 	const uint64_t frame = obs_get_video_frame_time();
 	if (frame == g_lastCopied || !g_rendering || !g_copying.load())
 		return;
@@ -255,13 +282,46 @@ void DrawTexture(gs_texture_t *texture, uint32_t cx, uint32_t cy)
 
 class FocusCard {
 public:
+	FocusCard()
+	{
+		std::lock_guard<std::mutex> hold(g_cardsLock);
+		g_cards.push_back(this);
+	}
+
 	~FocusCard()
 	{
-		if (!overlay_)
+		gs_texture_t *dark = nullptr;
+		gs_texture_t *light = nullptr;
+		{
+			std::lock_guard<std::mutex> hold(g_cardsLock);
+			g_cards.erase(std::remove(g_cards.begin(), g_cards.end(), this), g_cards.end());
+			dark = overlay_;
+			light = overlayLight_;
+			overlay_ = nullptr;
+			overlayLight_ = nullptr;
+		}
+		if (!dark && !light)
 			return;
 		obs_enter_graphics();
-		gs_texture_destroy(overlay_);
+		if (dark)
+			gs_texture_destroy(dark);
+		if (light)
+			gs_texture_destroy(light);
 		obs_leave_graphics();
+	}
+
+	// caller holds the obs graphics context and g_cardsLock
+	void ReleaseGraphicsLocked()
+	{
+		if (overlay_) {
+			gs_texture_destroy(overlay_);
+			overlay_ = nullptr;
+		}
+		if (overlayLight_) {
+			gs_texture_destroy(overlayLight_);
+			overlayLight_ = nullptr;
+		}
+		generation_ = 0;
 	}
 
 	// the canvas size, so the item fills the canvas at scale one whatever the canvas is
@@ -279,22 +339,36 @@ public:
 	// runs on the graphics thread, which is the one that may make textures
 	void Render()
 	{
+		if (GraphicsStatus().Lost())
+			return;
 		g_cardRenderedAt.store(obs_get_video_frame_time());
 		const uint32_t cx = Width(), cy = Height();
 		if (!cx || !cy)
 			return;
 		QColor ground;
+		bool lightGround = false;
 		{
 			std::lock_guard<std::mutex> hold(g_overlayLock);
 			ground = g_ground.isValid() ? g_ground : QColor(Qt::black);
+			lightGround = g_lightGround;
 			if (generation_ != g_overlayGeneration && !g_overlay.isNull()) {
 				const uint8_t *bits = g_overlay.constBits();
 				gs_texture_t *next = gs_texture_create(uint32_t(g_overlay.width()), uint32_t(g_overlay.height()), GS_RGBA, 1, &bits, 0);
+				gs_texture_t *nextLight = nullptr;
+				if (!g_overlayLight.isNull()) {
+					const uint8_t *lightBits = g_overlayLight.constBits();
+					nextLight = gs_texture_create(uint32_t(g_overlayLight.width()), uint32_t(g_overlayLight.height()), GS_RGBA, 1, &lightBits, 0);
+				}
 				if (next) {
 					if (overlay_)
 						gs_texture_destroy(overlay_);
+					if (overlayLight_)
+						gs_texture_destroy(overlayLight_);
 					overlay_ = next;
+					overlayLight_ = nextLight;
 					generation_ = g_overlayGeneration;
+				} else if (nextLight) {
+					gs_texture_destroy(nextLight);
 				}
 			}
 		}
@@ -310,16 +384,22 @@ public:
 			DrawSolid(ground, 1.0f, cx, cy);
 		gs_enable_blending(true);
 		gs_blend_function(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA);
-		if (backdrop)
+		if (backdrop) {
 			DrawSolid(QColor(Qt::black), kDim, cx, cy);
-		if (overlay_)
-			DrawTexture(overlay_, cx, cy);
+			if (overlay_)
+				DrawTexture(overlay_, cx, cy);
+		} else {
+			gs_texture_t *shownOverlay = (lightGround && overlayLight_) ? overlayLight_ : overlay_;
+			if (shownOverlay)
+				DrawTexture(shownOverlay, cx, cy);
+		}
 		gs_blend_state_pop();
 		gs_enable_framebuffer_srgb(srgb);
 	}
 
 private:
 	gs_texture_t *overlay_ = nullptr;
+	gs_texture_t *overlayLight_ = nullptr;
 	uint64_t generation_ = 0;
 };
 
@@ -436,6 +516,21 @@ void FocusCardApplySettings(const std::string &settingsBody)
 		g_switchOn = *on;
 }
 
+void ReleaseFocusCardGraphics()
+{
+	for (gs_texrender_t **render : {&g_half, &g_quarter, &g_eighth, &g_sixteenth, &g_eighthUp, &g_quarterUp}) {
+		if (*render) {
+			gs_texrender_destroy(*render);
+			*render = nullptr;
+		}
+	}
+	g_backdropGeneration = 0;
+	g_blurredGeneration = 0;
+	std::lock_guard<std::mutex> hold(g_cardsLock);
+	for (FocusCard *card : g_cards)
+		card->ReleaseGraphicsLocked();
+}
+
 void FocusCardStop()
 {
 	if (!g_redrawTimer || !g_rendering)
@@ -445,12 +540,7 @@ void FocusCardStop()
 	// the graphics lock waits for a frame that is still drawing, so nothing uses the copies once they are gone
 	obs_enter_graphics();
 	g_rendering = false;
-	for (gs_texrender_t **render : {&g_half, &g_quarter, &g_eighth, &g_sixteenth, &g_eighthUp, &g_quarterUp}) {
-		gs_texrender_destroy(*render);
-		*render = nullptr;
-	}
-	g_backdropGeneration = 0;
-	g_blurredGeneration = 0;
+	ReleaseFocusCardGraphics();
 	g_copying.store(false);
 	obs_leave_graphics();
 }

@@ -662,7 +662,10 @@ pub fn invoke_clip_trim(
         let Some(info) = probe_video(&source.full) else {
             return fail_trim(locales::message("editor.theVideoOfTheClipCould", &[]));
         };
-        let vp = match VideoPlan::parse(video_edit.unwrap(), video_speed, info.duration) {
+        let Some(ve) = video_edit else {
+            return fail_trim(locales::message("editor.badRequest", &[]));
+        };
+        let vp = match VideoPlan::parse(ve, video_speed, info.duration) {
             Ok(p) => p,
             Err(e) => return fail_trim(e),
         };
@@ -1053,8 +1056,8 @@ pub fn invoke_clip_trim(
 
         let src_bps = if render.bitrate_kbps > 0 {
             0
-        } else if source_info.as_ref().is_some_and(|i| i.bitrate > 0) {
-            source_info.as_ref().unwrap().bitrate
+        } else if let Some(info) = source_info.as_ref().filter(|i| i.bitrate > 0) {
+            info.bitrate
         } else {
             get_video_bitrate_per_sec(&source.full)
         };
@@ -1074,8 +1077,9 @@ pub fn invoke_clip_trim(
         }
 
         if composed {
-            let vp = video_plan_opt.as_ref().unwrap();
-            let info = source_info.as_ref().unwrap();
+            let (Some(vp), Some(info)) = (video_plan_opt.as_ref(), source_info.as_ref()) else {
+                return fail_trim(locales::message("editor.theVideoOfTheClipCould", &[]));
+            };
             let video_graph = match vp.build_graph(
                 0,
                 first_other_input,
@@ -1542,5 +1546,51 @@ mod tests {
         assert!(argv.contains(&"-filter_complex".to_string()));
         assert!(argv.contains(&"[shot]".to_string()));
         assert!(argv.contains(&"-an".to_string()));
+    }
+
+    #[test]
+    fn invoke_clip_trim_handles_missing_video_edit_without_panic() {
+        let res = invoke_clip_trim(
+            "nonexistent.mp4",
+            0.0,
+            2.0,
+            "screenshot",
+            false,
+            false,
+            None,
+            1.0,
+            None,
+            None,
+            None,
+            None,
+            "original",
+            1.0,
+            RenderOptions::default(),
+            1.0,
+            0.0,
+        );
+        assert!(!res.ok);
+        assert!(res.message.is_some());
+
+        let res_copy = invoke_clip_trim(
+            "nonexistent.mp4",
+            0.0,
+            2.0,
+            "copy",
+            false,
+            false,
+            None,
+            1.0,
+            None,
+            None,
+            None,
+            None,
+            "original",
+            0.0,
+            RenderOptions::default(),
+            1.0,
+            0.0,
+        );
+        assert!(!res_copy.ok);
     }
 }

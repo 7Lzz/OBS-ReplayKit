@@ -83,7 +83,7 @@ pub fn kick_first_run_flow() {
         crate::state::state()
             .update_check
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .setup_wizard_opened = true;
         crate::pipe_client::send_open_setup();
         crate::log::write(

@@ -241,7 +241,7 @@ void NotifyButton::paintEvent(QPaintEvent *)
 		// over the top right of the bell glyph, which spans x 6 to 22
 		QRectF badge(label.size() > 1 ? 12.0 : 14.0, 1.0, badgeW, 12.0);
 		p.setPen(Qt::NoPen);
-		p.setBrush(QColor(227, 59, 87));
+		p.setBrush(g_menuDanger);
 		p.drawRoundedRect(badge, 6, 6);
 		p.setPen(QColor(255, 255, 255));
 		p.drawText(badge, Qt::AlignCenter, label);

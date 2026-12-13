@@ -158,7 +158,7 @@ impl Tokens {
     }
 
     fn seed_offsets(&self) -> Map<String, Value> {
-        let derived = from_custom(&json!({
+        let Some(derived) = from_custom(&json!({
             "bg": self.bg,
             "panel": self.panel,
             "field": self.field,
@@ -167,8 +167,9 @@ impl Tokens {
             "border": self.border,
             "danger": self.danger,
             "dark": self.dark,
-        }))
-        .unwrap();
+        })) else {
+            return Map::new();
+        };
         let mut offsets = Map::new();
         record_offset(&mut offsets, "field2", &self.field2, &derived.field2);
         record_offset(&mut offsets, "borderStrong", &self.border_strong, &derived.border_strong);
@@ -178,6 +179,29 @@ impl Tokens {
         record_offset(&mut offsets, "success", &self.success, &derived.success);
         record_offset(&mut offsets, "warning", &self.warning, &derived.warning);
         offsets
+    }
+}
+
+fn default_preset_tokens() -> Tokens {
+    Tokens {
+        bg: "#1D1F26".into(),
+        panel: "#272A33".into(),
+        field: "#3C404D".into(),
+        field2: "#323540".into(),
+        border: "#3C404D".into(),
+        border_strong: "#5B6273".into(),
+        text: "#FFFFFF".into(),
+        muted: "#969696".into(),
+        disabled: "#7E828C".into(),
+        accent: "#284CB8".into(),
+        accent2: "#476BD7".into(),
+        danger: "#E33B57".into(),
+        success: "#37D247".into(),
+        warning: "#E2A33B".into(),
+        bar: String::new(),
+        dark: true,
+        offsets: None,
+        gradients: HashMap::new(),
     }
 }
 
@@ -218,10 +242,7 @@ fn preset_tokens(id: &str) -> Option<Tokens> {
         gradients: HashMap::new(),
     };
     match id.to_ascii_lowercase().as_str() {
-        "default" => Some(make(
-            "", "#1D1F26", "#272A33", "#3C404D", "#323540", "#3C404D", "#5B6273",
-            "#FFFFFF", "#969696", "#7E828C", "#284CB8", "#476BD7", "#E33B57", "#37D247", "#E2A33B", true,
-        )),
+        "default" => Some(default_preset_tokens()),
         "obs-darker" => Some(make(
             "", "#14161B", "#1B1D24", "#2A2D36", "#23252D", "#2A2D36", "#404551",
             "#FFFFFF", "#969696", "#7E828C", "#284CB8", "#476BD7", "#E33B57", "#37D247", "#E2A33B", true,
@@ -331,7 +352,7 @@ pub fn resolve_in(settings: &Value, user_themes_dir: &Path) -> Tokens {
     {
         return t;
     }
-    preset_tokens("default").unwrap()
+    default_preset_tokens()
 }
 
 pub fn from_custom(c: &Value) -> Option<Tokens> {
@@ -448,6 +469,7 @@ pub fn dock_css(t: &Tokens) -> String {
     let field_paint = paint(t, "field", &t.field);
     let accent_paint = paint(t, "accent", &t.accent);
     let on_accent = on_color(&t.accent);
+    let on_danger = on_color(&t.danger);
     let danger_deep = shift(&t.danger, if t.dark { -0.45 } else { -0.25 });
 
     let mut sb = String::with_capacity(2048);
@@ -527,6 +549,8 @@ pub fn dock_css(t: &Tokens) -> String {
     sb.push_str(&format!("--theme-background:{page_bg};"));
     sb.push_str(&format!("--on-accent:{on_accent};"));
     sb.push_str(&format!("--on-accent-rgb:{};", rgb(&on_accent)));
+    sb.push_str(&format!("--on-danger:{on_danger};"));
+    sb.push_str(&format!("--on-danger-rgb:{};", rgb(&on_danger)));
     sb.push_str(&format!("--text-rgb:{};", rgb(&t.text)));
     sb.push_str(&format!("--bg-rgb:{};", rgb(&t.bg)));
     sb.push_str(&format!("--accent-rgb:{};", rgb(&t.accent)));
@@ -1078,4 +1102,24 @@ pub fn theme_swatch(t: &Tokens) -> Value {
         "text": t.text,
         "background": background_css(t),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dock_css_emits_on_danger_independent_of_bright_accent() {
+        let mut tokens = default_preset_tokens();
+        tokens.accent = "#FFFF00".into();
+        tokens.danger = "#E33B57".into();
+        let css = dock_css(&tokens);
+        assert!(css.contains("--on-accent:#101014;"), "expected dark ink on bright accent: {css}");
+        assert!(css.contains("--on-danger:#FFFFFF;"), "expected white ink on red danger: {css}");
+        assert!(css.contains("--on-danger-rgb:255, 255, 255;"));
+
+        tokens.danger = "#FFB3BA".into();
+        let bright_danger_css = dock_css(&tokens);
+        assert!(bright_danger_css.contains("--on-danger:#101014;"));
+    }
 }

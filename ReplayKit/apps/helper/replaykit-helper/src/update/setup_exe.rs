@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 const MIN_BYTES: u64 = crate::shared_values::MIN_INSTALLER_EXE_BYTES;
 const NOTICE_KEY: &str = "setup-file-missing";
@@ -60,6 +60,33 @@ fn meta_path() -> PathBuf {
 }
 
 #[derive(Clone, Debug)]
+struct InspectCache {
+    path: PathBuf,
+    size: u64,
+    modified_ns: u128,
+    meta_sha256: String,
+    version: String,
+    valid: bool,
+}
+
+fn inspect_cache() -> &'static Mutex<Option<InspectCache>> {
+    static CACHE: OnceLock<Mutex<Option<InspectCache>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn modified_ns(meta: &fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn meta_path_for(exe: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.json", exe.to_string_lossy()))
+}
+
+#[derive(Clone, Debug)]
 pub struct Inspection {
     pub valid: bool,
     pub state: String,
@@ -69,8 +96,15 @@ pub struct Inspection {
 }
 
 pub fn inspect() -> Inspection {
-    let exe = exe_path();
-    let Ok(meta_fs) = fs::metadata(&exe) else {
+    inspect_path(&exe_path())
+}
+
+pub fn inspect_path(exe: &Path) -> Inspection {
+    let Ok(meta_fs) = fs::metadata(exe) else {
+        let mut c = inspect_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if c.as_ref().is_some_and(|e| e.path == exe) {
+            *c = None;
+        }
         return Inspection {
             valid: false,
             state: "missing".into(),
@@ -89,7 +123,8 @@ pub fn inspect() -> Inspection {
             verified: false,
         };
     }
-    let mp = meta_path();
+    let mtime = modified_ns(&meta_fs);
+    let mp = meta_path_for(exe);
     if !mp.is_file() {
         return Inspection {
             valid: false,
@@ -119,8 +154,61 @@ pub fn inspect() -> Inspection {
     };
     let meta_size = meta.get("size").and_then(Value::as_u64);
     let hash = meta.get("sha256").and_then(Value::as_str).unwrap_or("");
-    let actual_hash = windows_env::sha256_file_hex(&exe).unwrap_or_default();
-    if meta_size != Some(size) || hash.is_empty() || !actual_hash.eq_ignore_ascii_case(hash) {
+    let version = meta
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if meta_size != Some(size) || hash.is_empty() {
+        return Inspection {
+            valid: false,
+            state: "damaged".into(),
+            size,
+            version: String::new(),
+            verified: false,
+        };
+    }
+    {
+        let c = inspect_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = c.as_ref()
+            && entry.path == exe
+            && entry.size == size
+            && entry.modified_ns == mtime
+            && entry.meta_sha256.eq_ignore_ascii_case(hash)
+        {
+            return if entry.valid {
+                Inspection {
+                    valid: true,
+                    state: "ok".into(),
+                    size,
+                    version: entry.version.clone(),
+                    verified: true,
+                }
+            } else {
+                Inspection {
+                    valid: false,
+                    state: "damaged".into(),
+                    size,
+                    version: String::new(),
+                    verified: false,
+                }
+            };
+        }
+    }
+    let actual_hash = windows_env::sha256_file_hex(exe).unwrap_or_default();
+    let valid = actual_hash.eq_ignore_ascii_case(hash);
+    {
+        let mut c = inspect_cache().lock().unwrap_or_else(|e| e.into_inner());
+        *c = Some(InspectCache {
+            path: exe.to_path_buf(),
+            size,
+            modified_ns: mtime,
+            meta_sha256: hash.to_ascii_uppercase(),
+            version: if valid { version.clone() } else { String::new() },
+            valid,
+        });
+    }
+    if !valid {
         return Inspection {
             valid: false,
             state: "damaged".into(),
@@ -133,11 +221,7 @@ pub fn inspect() -> Inspection {
         valid: true,
         state: "ok".into(),
         size,
-        version: meta
-            .get("version")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        version,
         verified: true,
     }
 }
@@ -195,7 +279,7 @@ fn done_json(message: String) -> Value {
 }
 
 pub fn repair() -> Result<Value, SetupExeError> {
-    let _g = repair_gate().lock().unwrap();
+    let _g = repair_gate().lock().unwrap_or_else(|e| e.into_inner());
     let before = inspect();
     if before.valid {
         return Ok(done_json(locales::message("settings.setupFileAlreadyInPlace", &[])));
@@ -323,7 +407,19 @@ fn store(verified_path: &Path, version: &str) -> Result<(), SetupExeError> {
     let _ = fs::write(&meta_temp, body.as_bytes());
     let swap_meta = swap_in(&meta_temp, &mp);
     let _ = fs::remove_file(&meta_temp);
-    swap_meta
+    swap_meta?;
+    if let Ok(target_fs) = fs::metadata(&target) {
+        let mut c = inspect_cache().lock().unwrap_or_else(|e| e.into_inner());
+        *c = Some(InspectCache {
+            path: target,
+            size: target_fs.len(),
+            modified_ns: modified_ns(&target_fs),
+            meta_sha256: hash,
+            version: version.to_string(),
+            valid: true,
+        });
+    }
+    Ok(())
 }
 
 fn swap_in(temp: &Path, target: &Path) -> Result<(), SetupExeError> {
@@ -358,4 +454,68 @@ pub fn check_at_startup() {
         let body = locales::message("update.installAndUninstallInSettingsAdvanced", &[]);
         notifications::add("warn", NOTICE_KEY, &title, &body, "", None);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn inspect_path_caches_sha256_across_unchanged_calls() {
+        let dir = std::env::temp_dir().join(format!("rk_setup_exe_test_{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("OBSReplayKit.exe");
+        let payload = vec![0x5Au8; (MIN_BYTES as usize).max(8 * 1024 * 1024)];
+        fs::write(&exe, &payload).unwrap();
+        drop(payload);
+        let hash = windows_env::sha256_file_hex(&exe).unwrap().to_ascii_uppercase();
+        let size = fs::metadata(&exe).unwrap().len();
+        let mp = meta_path_for(&exe);
+        fs::write(
+            &mp,
+            serde_json::to_string(&json!({
+                "sha256": hash,
+                "size": size,
+                "version": "1.5.8",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let t0 = Instant::now();
+        let cold = inspect_path(&exe);
+        let cold_elapsed = t0.elapsed();
+        assert!(cold.valid);
+        assert_eq!(cold.version, "1.5.8");
+
+        let t1 = Instant::now();
+        for _ in 0..10 {
+            let warm = inspect_path(&exe);
+            assert!(warm.valid);
+            assert_eq!(warm.version, "1.5.8");
+        }
+        let warm_elapsed = t1.elapsed();
+        eprintln!(
+            "[bench] setup_exe::inspect_path cold={:.2}ms warm_10x={:.3}ms",
+            cold_elapsed.as_secs_f64() * 1000.0,
+            warm_elapsed.as_secs_f64() * 1000.0
+        );
+        assert!(warm_elapsed < cold_elapsed || warm_elapsed < Duration::from_millis(20));
+
+        // tamper metadata hash -> must invalidate cache and fail
+        fs::write(
+            &mp,
+            serde_json::to_string(&json!({
+                "sha256": "0000",
+                "size": size,
+                "version": "1.5.8",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(!inspect_path(&exe).valid);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

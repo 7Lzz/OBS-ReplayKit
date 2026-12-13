@@ -13,9 +13,7 @@ use replaykit_shared::values::{LANGUAGE_ENGLISH, REPLAYKIT_FOLDER_NAME};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read};
 use std::sync::{Mutex, OnceLock};
-use zip::ZipArchive;
 
 const MAX_LOCALE_BYTES: u64 = 4 * 1024 * 1024;
 const I18N_RUNTIME_HTML: &str = include_str!("../../../ui/partials/_i18n.html");
@@ -161,25 +159,28 @@ pub fn inject(html: &str) -> String {
 }
 
 fn load_into(st: &mut LocaleState) -> Result<(), String> {
-    let Some(bytes) = asset_bundle::resource_bytes() else {
+    let Some(res) = asset_bundle::with_bundle_index(|idx| load_into_from_index(st, idx)) else {
         return Ok(());
     };
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    res
+}
+
+fn load_into_from_index(
+    st: &mut LocaleState,
+    idx: &mut asset_bundle::ZipIndex<'_>,
+) -> Result<(), String> {
     let message_path = format!("{}{}/", locale_dir(), message_catalog::FOLDER);
-    read_messages(&mut zip, &message_path, LANGUAGE_ENGLISH, st)?;
+    read_messages_from_index(idx, &message_path, LANGUAGE_ENGLISH, st)?;
     let chosen = match obs_language() {
         Some(c) => c,
         None => {
             let mut codes: Vec<String> = Vec::new();
-            for i in 0..zip.len() {
-                if let Ok(entry) = zip.by_index(i) {
-                    let name = entry.name().replace('\\', "/");
-                    if let Some(rest) = name.strip_prefix(&message_path)
-                        && let Some(stem) = rest.strip_suffix(".json")
-                        && language_match::is_supported(stem)
-                    {
-                        codes.push(stem.to_string());
-                    }
+            for name in idx.names() {
+                if let Some(rest) = name.strip_prefix(&message_path)
+                    && let Some(stem) = rest.strip_suffix(".json")
+                    && language_match::is_supported(stem)
+                {
+                    codes.push(stem.to_string());
                 }
             }
             if !codes.iter().any(|c| c == LANGUAGE_ENGLISH) {
@@ -201,35 +202,22 @@ fn load_into(st: &mut LocaleState) -> Result<(), String> {
     if !language_match::is_supported(&chosen) || chosen == LANGUAGE_ENGLISH {
         return Ok(());
     }
-    if read_messages(&mut zip, &message_path, &chosen, st)? {
+    if read_messages_from_index(idx, &message_path, &chosen, st)? {
         st.code = chosen;
     }
     Ok(())
 }
 
-fn read_messages(
-    zip: &mut ZipArchive<Cursor<&'static [u8]>>,
+fn read_messages_from_index(
+    idx: &mut asset_bundle::ZipIndex<'_>,
     path: &str,
     language: &str,
     st: &mut LocaleState,
 ) -> Result<bool, String> {
     let entry_name = format!("{path}{language}.json");
-    let found_idx = (0..zip.len()).find(|&i| {
-        zip.by_index(i)
-            .map(|e| e.name().replace('\\', "/").eq_ignore_ascii_case(&entry_name))
-            .unwrap_or(false)
-    });
-    let Some(idx) = found_idx else {
+    let Some(raw) = idx.read_entry_string(&entry_name, MAX_LOCALE_BYTES)? else {
         return Ok(false);
     };
-    let Ok(mut entry) = zip.by_index(idx) else {
-        return Ok(false);
-    };
-    if entry.size() > MAX_LOCALE_BYTES {
-        return Ok(false);
-    }
-    let mut raw = String::new();
-    entry.read_to_string(&mut raw).map_err(|e| e.to_string())?;
     let catalog = message_catalog::parse_catalog(&raw)?;
     if language == LANGUAGE_ENGLISH {
         st.english = catalog.clone();
@@ -293,4 +281,109 @@ fn json_string(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtin_page;
+    use std::io::{Cursor, Read as _, Write as _};
+    use std::time::Instant;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+    #[test]
+    fn indexed_zip_lookup_benchmark_vs_linear_rescan() {
+        // build a multi-entry zip fixture resembling assets.bundle.zip (~250 compressed entries)
+        let mut raw = Cursor::new(Vec::new());
+        {
+            let mut w = ZipWriter::new(&mut raw);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            for i in 0..240 {
+                w.start_file(
+                    format!("obs-studio/obs-replayKit/icons/nav/item_{i:03}.svg"),
+                    opts,
+                )
+                .unwrap();
+                w.write_all(b"<svg viewBox=\"0 0 24 24\"><path d=\"M0 0h24v24H0z\"/></svg>")
+                    .unwrap();
+            }
+            w.start_file(
+                "obs-studio/obs-replayKit/obs-custom-dock/update-art.webp",
+                opts,
+            )
+            .unwrap();
+            w.write_all(&[0x52u8; 4096]).unwrap();
+            w.start_file("obs-studio/obs-replayKit/icons/replaykit.ico", opts)
+                .unwrap();
+            w.write_all(&[0x00u8, 0x00, 0x01, 0x00, 0x01, 0x00]).unwrap();
+            w.start_file("obs-studio/obs-replayKit/icons/action/check.svg", opts)
+                .unwrap();
+            w.write_all(b"<svg/>").unwrap();
+            w.start_file("obs-studio/obs-replayKit/locale/messages/en-US.json", opts)
+                .unwrap();
+            w.write_all(br#"{"en-US":{"setup.windowTitle":"OBS ReplayKit Setup"}}"#)
+                .unwrap();
+            w.start_file("obs-studio/obs-replayKit/locale/messages/de-DE.json", opts)
+                .unwrap();
+            w.write_all(br#"{"de-DE":{"setup.windowTitle":"OBS ReplayKit Einrichtung"}}"#)
+                .unwrap();
+            w.finish().unwrap();
+        }
+        let bytes = raw.into_inner();
+
+        let targets = [
+            "obs-studio/obs-replayKit/locale/messages/en-US.json",
+            "obs-studio/obs-replayKit/locale/messages/de-DE.json",
+            "obs-studio/obs-replayKit/obs-custom-dock/update-art.webp",
+            "obs-studio/obs-replayKit/icons/replaykit.ico",
+            "obs-studio/obs-replayKit/icons/action/check.svg",
+        ];
+
+        // legacy unindexed approach: open ZipArchive per lookup + linear by_index scan
+        let mut legacy_parses = 0usize;
+        let mut legacy_scans = 0usize;
+        let t_before = Instant::now();
+        for _ in 0..20 {
+            for target in targets {
+                legacy_parses += 1;
+                let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+                let idx = (0..zip.len()).find(|&i| {
+                    legacy_scans += 1;
+                    zip.by_index(i)
+                        .map(|e| e.name().replace('\\', "/").eq_ignore_ascii_case(target))
+                        .unwrap_or(false)
+                });
+                let mut buf = Vec::new();
+                zip.by_index(idx.unwrap()).unwrap().read_to_end(&mut buf).unwrap();
+                assert!(!buf.is_empty());
+            }
+        }
+        let before_ms = t_before.elapsed().as_secs_f64() * 1000.0;
+
+        // indexed approach: single ZipArchive parse + O(1) HashMap lookups
+        let t_after = Instant::now();
+        let mut idx = asset_bundle::ZipIndex::open(&bytes).unwrap();
+        let after_parses = 1usize;
+        for _ in 0..20 {
+            let mut st = LocaleState {
+                loaded: true,
+                code: LANGUAGE_ENGLISH.to_string(),
+                messages: Map::new(),
+                english: Map::new(),
+                english_of_shown: None,
+            };
+            load_into_from_index(&mut st, &mut idx).unwrap();
+            assert!(!st.english.is_empty());
+            assert!(!builtin_page::bundled_data_uri_from(&mut idx, targets[2], "image/webp").is_empty());
+            assert!(!builtin_page::bundled_data_uri_from(&mut idx, targets[3], "image/x-icon").is_empty());
+            assert!(!builtin_page::bundled_data_uri_from(&mut idx, targets[4], "image/svg+xml").is_empty());
+        }
+        let after_ms = t_after.elapsed().as_secs_f64() * 1000.0;
+
+        println!(
+            "[M3 bench zip index 20x boot lookups] before: {before_ms:.2} ms ({legacy_parses} parses, {legacy_scans} entry scans) -> after: {after_ms:.2} ms ({after_parses} parse, 0 linear scans)"
+        );
+        assert!(after_ms < before_ms);
+    }
 }

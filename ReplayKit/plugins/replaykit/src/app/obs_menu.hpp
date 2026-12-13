@@ -7,5 +7,7 @@ namespace rk {
 void ShowObsMenu(int index);
 // polishes the menus of the obs menu bar and gives their native windows the colour of the menu, so the first popup of each is not a white frame; runs once, after obs has loaded
 void PrepareObsMenus();
+// restores the menu window class brush and deletes the owned brush before unload
+void UnloadObsMenus();
 
 } // namespace rk

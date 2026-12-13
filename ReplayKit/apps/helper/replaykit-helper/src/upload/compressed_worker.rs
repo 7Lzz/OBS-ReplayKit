@@ -413,50 +413,36 @@ pub fn start_compressed_streamable_upload(selected: &SafeClipPath) -> Result<Val
         return Ok(json!({ "ok": false, "message": msg, "tooLong": true, "durationSec": total }));
     }
 
-    let target_bytes = (eff_cap as f64 * 0.88).floor() as i64;
-    if target_bytes < 5 * 1024 * 1024 {
-        let msg = locales::message("storage.uploadSizeLimitIsTooSmall", &[]);
-        set_upload_state(UploadStatePatch {
-            request_id: Some(&request_id),
-            state: Some("error"),
-            active: Some(false),
-            clip_name: Some(&selected.name),
-            error: Some(&msg),
-            ..Default::default()
-        });
-        return Ok(json!({ "ok": false, "message": msg }));
-    }
-
-    let total_kbps = ((target_bytes as f64 * 8.0 / duration) / 1000.0).floor() as i32;
-    let audio_kbps = if total_kbps < 400 {
-        48
-    } else if total_kbps < 900 {
-        64
-    } else {
-        96
+    let rates = match crate::storage::compression_profile::compute_target_bitrates(eff_cap, duration) {
+        Ok(r) => r,
+        Err(msg) => {
+            let cap_mb = eff_cap / 1024 / 1024;
+            let too_big = msg
+                == locales::message("storage.clipIsTooLongToCompress", &[("size", cap_mb.to_string())]);
+            set_upload_state(UploadStatePatch {
+                request_id: Some(&request_id),
+                state: Some("error"),
+                active: Some(false),
+                clip_name: Some(&selected.name),
+                error: Some(&msg),
+                ..Default::default()
+            });
+            if too_big {
+                let len = fs::metadata(&selected.full).map(|m| m.len()).unwrap_or(0);
+                let size_mb = (len as f64 / 1024.0 / 1024.0).ceil() as i64;
+                return Ok(json!({
+                    "ok": false,
+                    "message": msg,
+                    "tooBig": true,
+                    "sizeMb": size_mb,
+                    "capMb": cap_mb,
+                }));
+            }
+            return Ok(json!({ "ok": false, "message": msg }));
+        }
     };
-    let video_kbps = total_kbps - audio_kbps;
-    if video_kbps < 120 {
-        let cap_mb = eff_cap / 1024 / 1024;
-        let len = fs::metadata(&selected.full).map(|m| m.len()).unwrap_or(0);
-        let size_mb = (len as f64 / 1024.0 / 1024.0).ceil() as i64;
-        let msg = locales::message("storage.clipIsTooLongToCompress", &[("size", cap_mb.to_string())]);
-        set_upload_state(UploadStatePatch {
-            request_id: Some(&request_id),
-            state: Some("error"),
-            active: Some(false),
-            clip_name: Some(&selected.name),
-            error: Some(&msg),
-            ..Default::default()
-        });
-        return Ok(json!({
-            "ok": false,
-            "message": msg,
-            "tooBig": true,
-            "sizeMb": size_mb,
-            "capMb": cap_mb,
-        }));
-    }
+    let (total_kbps, audio_kbps, video_kbps) =
+        (rates.total_kbps, rates.audio_kbps, rates.video_kbps);
 
     let tmp_dir = constants::compress_tmp_dir();
     let _ = fs::create_dir_all(&tmp_dir);
@@ -519,6 +505,7 @@ pub fn start_compressed_streamable_upload(selected: &SafeClipPath) -> Result<Val
             }
         }
         let _temp_guard = TempOutGuard(temp_out.clone());
+        // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let cancel = guard.cancel_flag();
             let outcome = run(

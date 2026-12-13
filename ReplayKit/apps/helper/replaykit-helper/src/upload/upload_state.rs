@@ -83,7 +83,7 @@ fn apply_fields(target: &mut UploadJobRecord, patch: &UploadStatePatch<'_>) {
 }
 
 pub fn set_upload_state(patch: UploadStatePatch<'_>) {
-    let mut data = state().upload_state.lock().unwrap();
+    let mut data = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
     let now_ms = Utc::now().timestamp_millis();
     let effective_id = match patch.request_id {
         Some(id) if !id.trim().is_empty() => id.to_string(),
@@ -127,7 +127,7 @@ pub fn set_upload_state(patch: UploadStatePatch<'_>) {
 }
 
 pub fn get_upload_status_snapshot() -> Value {
-    let data = state().upload_state.lock().unwrap();
+    let data = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
     let mut jobs_list: Vec<&UploadJobRecord> = data.jobs.values().collect();
     jobs_list.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
     let active_count = jobs_list.iter().filter(|j| j.active).count();
@@ -209,7 +209,7 @@ pub fn is_cancel_requested(request_id: &str) -> bool {
     if job_coordinator::is_cancelled(request_id) {
         return true;
     }
-    let data = state().upload_state.lock().unwrap();
+    let data = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
     data.jobs
         .get(request_id)
         .map(|j| j.cancel_requested)
@@ -224,7 +224,7 @@ pub fn cancel_active_upload(clip_name: &str, request_id: &str) -> (bool, String)
     } else {
         // snapshot candidates before touching job_coordinator so the two locks are never nested
         let (candidates, fallback) = {
-            let data = state().upload_state.lock().unwrap();
+            let data = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
             let list: Vec<(String, i64)> = if !clip_trim.is_empty() {
                 data.jobs
                     .values()

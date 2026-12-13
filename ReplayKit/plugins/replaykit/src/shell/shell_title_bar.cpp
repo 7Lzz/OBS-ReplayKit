@@ -273,6 +273,7 @@ void ShellTitleBar::SetLabels(const QString &recordKeybind, const QString &clipK
 void ShellTitleBar::RefreshStates()
 {
 	const bool clipping = ClipBufferActive();
+	const bool canSave = ClipBufferCanSave();
 	const bool recording = obs_frontend_recording_active();
 	const bool paused = recording && obs_frontend_recording_paused();
 
@@ -286,25 +287,43 @@ void ShellTitleBar::RefreshStates()
 	g_recLastTickMs = now;
 	g_recWasActive = recording;
 
-	m_clip->SetState(false, !clipping, false, QString());
-	m_clip->SetArmed(clipping);
-	m_clip->SetTip(ClipBufferCanSave() ? TrMessage("shell.saveAClip") : TrMessage("shell.clippingIsOffClickToOpen"));
 	QString timer;
 	if (recording) {
 		const qint64 s = g_recMs / 1000;
 		timer = s >= 3600 ? QString("%1:%2:%3").arg(s / 3600).arg((s / 60) % 60, 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'))
 				  : QString("%1:%2").arg(s / 60, 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'));
 	}
-	m_rec->SetLabel(paused ? TrMessage("shell.paused") : recording ? TrMessage("common.recording") : TrMessage("common.record"));
-	m_rec->SetState(recording, false, paused, timer);
-	m_rec->SetTip(recording ? TrMessage("common.stopRecording") : TrMessage("common.startRecording"));
+	const bool maximized = m_mw && (ShellIsMaximized() || m_mw->isMaximized());
+	const bool canBack = ShellCanGoBack();
+	const bool canForward = ShellCanGoForward();
+
 	m_rec->Pulse((now / 600) % 2 == 0);
-	m_max->SetMaximized(m_mw && (ShellIsMaximized() || m_mw->isMaximized()));
-	// views that came and went (the obs settings are built and torn down by obs) change where the arrows can go
-	SetNavigation(ShellCanGoBack(), ShellCanGoForward());
 	// obs has other ways to turn the preview off (its own menus) that this window never hears about, so the strip and the cover follow the real state. not while this bar is still being built
 	if (g_shellTitle.data() == this)
 		ShellProjectorRefresh();
+
+	const bool changed = !m_lastState.valid ||
+		m_lastState.clipping != clipping ||
+		m_lastState.canSave != canSave ||
+		m_lastState.recording != recording ||
+		m_lastState.paused != paused ||
+		m_lastState.timer != timer ||
+		m_lastState.maximized != maximized ||
+		m_lastState.canBack != canBack ||
+		m_lastState.canForward != canForward;
+	if (!changed)
+		return;
+	m_lastState = {true, clipping, canSave, recording, paused, timer, maximized, canBack, canForward};
+
+	m_clip->SetState(false, !clipping, false, QString());
+	m_clip->SetArmed(clipping);
+	m_clip->SetTip(canSave ? TrMessage("shell.saveAClip") : TrMessage("shell.clippingIsOffClickToOpen"));
+	m_rec->SetLabel(paused ? TrMessage("shell.paused") : recording ? TrMessage("common.recording") : TrMessage("common.record"));
+	m_rec->SetState(recording, false, paused, timer);
+	m_rec->SetTip(recording ? TrMessage("common.stopRecording") : TrMessage("common.startRecording"));
+	m_max->SetMaximized(maximized);
+	// views that came and went (the obs settings are built and torn down by obs) change where the arrows can go
+	SetNavigation(canBack, canForward);
 	LayoutChildren();
 }
 

@@ -17,12 +17,10 @@ use crate::state::{constants, state};
 use crate::win32;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatGif, GUID_WICPixelFormat32bppBGRA,
@@ -33,7 +31,6 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::core::PCWSTR;
 
 const MAX_IMAGE_WIDTH: u32 = 3840;
@@ -156,7 +153,7 @@ fn selected_video() -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
 }
 
 fn select_video(revision: &str) -> Result<(), String> {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let previous = selected_video()?;
     let sel_path = video_selection_path();
     if let Some(parent) = sel_path.parent() {
@@ -173,7 +170,7 @@ fn select_video(revision: &str) -> Result<(), String> {
 }
 
 pub fn current_video_path() -> Option<PathBuf> {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let (vid, _) = selected_video().ok()?;
     vid.filter(|p| p.is_file())
 }
@@ -193,7 +190,7 @@ pub fn status() -> Value {
         None
     };
     let (has_video, video_has_sound) = {
-        let _g = gate().lock().unwrap();
+        let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
         match selected_video() {
             Ok((vid, snd)) => {
                 let hv = vid.as_ref().is_some_and(|p| p.is_file());
@@ -247,9 +244,10 @@ fn stamp(path: Option<&Path>) -> String {
     format!("{}:{nanos}", meta.len())
 }
 
-fn active_menu_colors() -> (String, String, String) {
+fn active_menu_colors_for(settings: &Value, win_colors: Option<(i32, i32, i32, bool)>) -> (String, String, String) {
     // returns (bg, text, accent) hex colors matching active theme
-    if let Some((caption, _border, text_cr, _dark)) = crate::hooks::window_theme_colors() {
+    let accent = crate::settings::themes::resolve(settings).accent;
+    if let Some((caption, _border, text_cr, _dark)) = win_colors {
         let to_hex = |cr: i32| {
             format!(
                 "#{:02x}{:02x}{:02x}",
@@ -258,9 +256,14 @@ fn active_menu_colors() -> (String, String, String) {
                 (cr >> 16) & 0xFF
             )
         };
-        return (to_hex(caption), to_hex(text_cr), "#3c6df0".to_string());
+        return (to_hex(caption), to_hex(text_cr), accent);
     }
-    ("#1d1f26".to_string(), "#ffffff".to_string(), "#3c6df0".to_string())
+    ("#1d1f26".to_string(), "#ffffff".to_string(), accent)
+}
+
+fn active_menu_colors() -> (String, String, String) {
+    let settings = crate::settings::schema::read_settings();
+    active_menu_colors_for(&settings, crate::hooks::window_theme_colors())
 }
 
 // builds the SHARECARD json payload sent to the native plugin
@@ -352,47 +355,9 @@ fn find_video_tool(exe_name: &str) -> Option<PathBuf> {
 }
 
 fn run_tool_capture(exe: &Path, args: &[&str], timeout_ms: u64) -> (i32, Vec<String>) {
-    let Ok(mut child) = Command::new(exe)
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    else {
-        return (-1, vec!["failed to start process".into()]);
-    };
-
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return (-1, vec!["process timed out".into()]);
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => break,
-        }
-    }
-
-    match child.wait_with_output() {
-        Ok(out) => {
-            let code = out.status.code().unwrap_or(-1);
-            let mut lines = Vec::new();
-            for s in [
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr),
-            ] {
-                for l in s.lines() {
-                    lines.push(l.to_string());
-                }
-            }
-            (code, lines)
-        }
+    match crate::clips::util::run_native_capture(exe, args, timeout_ms, false, None) {
+        Ok(res) if res.timed_out => (-1, vec!["process timed out".into()]),
+        Ok(res) => (res.exit_code, res.output),
         Err(e) => (-1, vec![e.to_string()]),
     }
 }
@@ -460,7 +425,7 @@ fn format_number(val: f64, decimals: usize) -> String {
 }
 
 pub fn apply(settings: &Value, force: bool) {
-    let mut g = gate().lock().unwrap();
+    let mut g = gate().lock().unwrap_or_else(|e| e.into_inner());
     if !share_window::known_window_alive() {
         return;
     }
@@ -1083,5 +1048,36 @@ mod tests {
         );
         assert_eq!(req_img["image"], "img.png");
         assert_eq!(req_img["icon"], false);
+    }
+
+    #[test]
+    fn active_menu_colors_reflects_theme_accent() {
+        let custom = json!({
+            "theme": "custom",
+            "themeCustom": {
+                "bg": "#111111",
+                "panel": "#1a1b20",
+                "field": "#22242c",
+                "text": "#f0f0f0",
+                "accent": "#ff5500",
+                "border": "#333333",
+                "danger": "#e33b57",
+                "dark": true
+            }
+        });
+        let (bg, text, accent) = active_menu_colors_for(&custom, Some((0x201b1a, 0, 0xf0f0f0, true)));
+        assert_eq!(bg, "#1a1b20");
+        assert_eq!(text, "#f0f0f0");
+        assert_eq!(accent, "#FF5500");
+    }
+
+    #[test]
+    fn run_tool_capture_handles_large_stdout_and_stderr_without_deadlock() {
+        let cmd = Path::new(r"C:\Windows\System32\cmd.exe");
+        let script = "for /L %i in (1,1,2600) do @(echo O_012345678901234567890123456789012345678901234567890123456789 & echo E_012345678901234567890123456789012345678901234567890123456789>&2)";
+        let (code, lines) = run_tool_capture(cmd, &["/C", script], 15_000);
+        assert_eq!(code, 0, "cmd exited {code}: {:?}", lines.first());
+        let total_bytes: usize = lines.iter().map(|l| l.len() + 1).sum();
+        assert!(total_bytes > 256 * 1024, "expected >256 KB output, got {total_bytes}");
     }
 }

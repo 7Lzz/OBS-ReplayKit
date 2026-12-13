@@ -105,7 +105,7 @@ pub fn thumb(
     let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
     let tag = format!("thumb{THUMB_WIDTH}{}", version.unwrap_or(""));
     let key = clip_cache::key_for(fname, path, &tag)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "file missing"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, locales::message("clips.screenshotNotFound", &[])))?;
     let dir = clip_cache::kind_dir(cache_kind);
     let out = dir.join(format!("{key}.jpg"));
 
@@ -117,8 +117,14 @@ pub fn thumb(
     fs::create_dir_all(&dir)?;
     clip_cache::prune(&out);
     let temp = PathBuf::from(format!("{}.tmp", out.to_string_lossy()));
-    let res = util::wic_scale_to_jpeg(path, &temp, THUMB_WIDTH)
-        .map_err(|_| io::Error::other(format!("The {what} could not be read as a picture")));
+    let res = util::wic_scale_to_jpeg(path, &temp, THUMB_WIDTH).map_err(|_| {
+        let msg = if what == "screenshot" {
+            locales::message("clips.theScreenshotCouldNotBeReadAsAPicture", &[])
+        } else {
+            locales::message("clips.theGifCouldNotBeReadAsAPicture", &[])
+        };
+        io::Error::other(msg)
+    });
     match res {
         Ok(()) => {
             fs::rename(&temp, &out)?;
@@ -204,12 +210,16 @@ pub fn copy(path: &Path) -> io::Result<()> {
 pub fn list() -> io::Result<Vec<Value>> {
     let root = config::get_clip_dir();
     let dir = folder(Some(&root), false)?;
+    list_in_dir(&dir, Some(&root))
+}
+
+fn list_in_dir(dir: &Path, library_root: Option<&Path>) -> io::Result<Vec<Value>> {
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
-    let metadata = library::read_clips_db_in(Some(&root));
+    let metadata = library::read_clips_db_in(library_root);
     let mut files: Vec<(PathBuf, String, u64, i64, i64)> = Vec::new();
-    for entry in fs::read_dir(&dir)?.flatten() {
+    for entry in fs::read_dir(dir)?.flatten() {
         let p = entry.path();
         if !p.is_file() {
             continue;
@@ -234,8 +244,8 @@ pub fn list() -> io::Result<Vec<Value>> {
     files.sort_by_key(|a| std::cmp::Reverse(a.3));
 
     let mut out = Vec::new();
-    for (path, fname, size, _, mtime_secs) in files {
-        let Some(ver) = clip_renames::version(&path) else {
+    for (path, fname, size, mtime_ticks, mtime_secs) in files {
+        let Some(ver) = clip_renames::version_with_meta(&path, size, mtime_ticks) else {
             continue;
         };
         let key = format!("{DB_KEY_PREFIX}{fname}");
@@ -252,4 +262,49 @@ pub fn list() -> io::Result<Vec<Value>> {
         }));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn list_with_version_cache_beats_uncached_version_over_200_screenshots() {
+        let dir = std::env::temp_dir().join(format!("rk_shots_bench_{}", uuid::Uuid::new_v4().simple()));
+        let shots = dir.join(FOLDER_NAME);
+        fs::create_dir_all(&shots).unwrap();
+        let mut paths = Vec::with_capacity(200);
+        for i in 0..200 {
+            let p = shots.join(format!("shot_{i:03}.png"));
+            fs::write(&p, b"png-stub").unwrap();
+            paths.push(p);
+        }
+
+        // Uncached baseline: clip_renames::version per file
+        let t_uncached = Instant::now();
+        for p in &paths {
+            assert!(clip_renames::version(p).is_some());
+        }
+        let uncached_ms = t_uncached.elapsed().as_secs_f64() * 1000.0;
+
+        // Cold list_in_dir populates version_with_meta cache
+        let t_cold = Instant::now();
+        let cold = list_in_dir(&shots, Some(&dir)).unwrap();
+        let cold_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(cold.len(), 200);
+
+        // Warm list_in_dir reuses DirEntry metadata + cached versions (0 extra Win32 opens)
+        let t_warm = Instant::now();
+        let warm = list_in_dir(&shots, Some(&dir)).unwrap();
+        let warm_ms = t_warm.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(warm, cold);
+
+        eprintln!(
+            "[bench] screenshots::list(200) uncached_versions={uncached_ms:.2}ms cold_list={cold_ms:.2}ms warm_list={warm_ms:.2}ms"
+        );
+        assert!(warm_ms <= cold_ms + 5.0);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

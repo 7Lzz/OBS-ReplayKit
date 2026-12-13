@@ -39,7 +39,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io;
+use std::io::{self, BufWriter, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -178,10 +178,13 @@ pub fn write_replaykit_version(log: &mut dyn FnMut(&str)) -> Result<PathBuf, Set
     Ok(path)
 }
 
-fn write_version(path: &Path) -> io::Result<()> {
+fn version_payload_bytes() -> Vec<u8> {
     let payload = json!({ "version": version_info::version() });
-    let text = format!("{}\n", serde_json::to_string_pretty(&payload).unwrap_or_default());
-    fs::write(path, text.as_bytes())
+    format!("{}\n", serde_json::to_string_pretty(&payload).unwrap_or_default()).into_bytes()
+}
+
+fn write_version(path: &Path) -> io::Result<()> {
+    fs::write(path, version_payload_bytes())
 }
 
 // arm the in-obs first-run wizard by flipping setupWizardPending in the runtime settings file. the installer calls this only on a genuine first install; an update or a re-run leaves whatever the user already has, so a completed wizard never comes back.
@@ -791,14 +794,93 @@ fn update_controls_dock_url(log: &mut dyn FnMut(&str)) -> bool {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod test_metrics {
+    use std::cell::Cell;
+
+    thread_local! {
+        static HASH_PASSES: Cell<usize> = const { Cell::new(0) };
+        static SYNC_ALL_CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub fn reset() {
+        HASH_PASSES.with(|c| c.set(0));
+        SYNC_ALL_CALLS.with(|c| c.set(0));
+    }
+
+    pub fn record_hash() {
+        HASH_PASSES.with(|c| c.set(c.get() + 1));
+    }
+
+    pub fn record_sync() {
+        SYNC_ALL_CALLS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub fn counts() -> (usize, usize) {
+        (
+            HASH_PASSES.with(|c| c.get()),
+            SYNC_ALL_CALLS.with(|c| c.get()),
+        )
+    }
+}
+
 fn sha256_bytes_upper(data: &[u8]) -> String {
+    #[cfg(test)]
+    test_metrics::record_hash();
     let mut h = Sha256::new();
     h.update(data);
     h.finalize().iter().map(|b| format!("{b:02X}")).collect()
 }
 
 fn file_sha256(path: &Path) -> io::Result<String> {
+    #[cfg(test)]
+    test_metrics::record_hash();
     Ok(windows_env::sha256_file_hex(path)?.to_ascii_uppercase())
+}
+
+const COPY_BUF_BYTES: usize = 64 * 1024;
+
+// streams src to dst through a 64 KiB buffer while computing SHA-256 in a single pass
+pub(crate) fn copy_and_hash_buffered(src: &Path, dst: &Path) -> io::Result<(u64, String)> {
+    #[cfg(test)]
+    test_metrics::record_hash();
+    let mut reader = fs::File::open(src)?;
+    let out = fs::File::create(dst)?;
+    let mut writer = BufWriter::with_capacity(COPY_BUF_BYTES, out);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; COPY_BUF_BYTES];
+    let mut total = 0u64;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    writer.flush()?;
+    let hash = hasher.finalize().iter().map(|b| format!("{b:02X}")).collect();
+    Ok((total, hash))
+}
+
+// streams src to dst through a 64 KiB buffer without re-hashing when the source hash is already known
+pub(crate) fn copy_buffered(src: &Path, dst: &Path) -> io::Result<u64> {
+    let mut reader = fs::File::open(src)?;
+    let out = fs::File::create(dst)?;
+    let mut writer = BufWriter::with_capacity(COPY_BUF_BYTES, out);
+    let mut buf = vec![0u8; COPY_BUF_BYTES];
+    let mut total = 0u64;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        total += n as u64;
+    }
+    writer.flush()?;
+    Ok(total)
 }
 
 fn file_matches(path: &Path, length: u64, hash: &str) -> bool {
@@ -826,6 +908,7 @@ pub fn files_match(expected: &Path, actual: &Path) -> bool {
     file_matches(actual, meta.len(), &hash)
 }
 
+#[cfg(test)]
 pub fn verify_file(expected: &Path, actual: &Path) -> Result<(), SetupError> {
     if !files_match(expected, actual) {
         let pstr = actual.display().to_string();
@@ -838,6 +921,8 @@ pub fn verify_file(expected: &Path, actual: &Path) -> Result<(), SetupError> {
 }
 
 pub fn flush_file(path: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    test_metrics::record_sync();
     let file = OpenOptions::new()
         .write(true)
         .share_mode(1) // FILE_SHARE_READ
@@ -846,47 +931,69 @@ pub fn flush_file(path: &Path) -> io::Result<()> {
     file.sync_all()
 }
 
-fn stage_runtime_file(src: &Path, staged: &Path, target: &Path) -> Result<bool, SetupError> {
-    let text_bytes = if config::is_text_ext(src) {
+fn stage_runtime_file(
+    src: &Path,
+    staged: &Path,
+    target: &Path,
+) -> Result<Option<(u64, String)>, SetupError> {
+    if config::is_text_ext(src) {
         let content = read_text_file(src)?;
         let rewritten = path_rewrite::rewrite_user_paths(&content, &config::get().username);
-        Some(rewritten.into_bytes())
-    } else {
-        None
-    };
-    let length = match &text_bytes {
-        Some(b) => b.len() as u64,
-        None => fs::metadata(src)?.len(),
-    };
-    let hash = match &text_bytes {
-        Some(b) => sha256_bytes_upper(b),
-        None => file_sha256(src)?,
-    };
-    if can_skip_runtime_file(target, length, &hash) {
-        return Ok(false);
+        let bytes = rewritten.into_bytes();
+        let length = bytes.len() as u64;
+        let hash = sha256_bytes_upper(&bytes);
+        if can_skip_runtime_file(target, length, &hash) {
+            return Ok(None);
+        }
+        if let Some(parent) = staged.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(staged, &bytes)?;
+        return Ok(Some((length, hash)));
+    }
+
+    let length = fs::metadata(src)?.len();
+    let target_same_len = target.is_file()
+        && !win32::is_reparse_point(target)
+        && fs::metadata(target).map(|m| m.len()).ok() == Some(length);
+    if target_same_len {
+        let hash = file_sha256(src)?;
+        if file_sha256(target)
+            .map(|h| h.eq_ignore_ascii_case(&hash))
+            .unwrap_or(false)
+        {
+            return Ok(None);
+        }
+        if let Some(parent) = staged.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let copied = copy_buffered(src, staged)?;
+        if copied != length {
+            let pstr = staged.display().to_string();
+            return Err(setup_locale::error(
+                "setup.aStagedFileDoesNotMatchTheBundle",
+                &[("path", pstr.as_str())],
+            ));
+        }
+        return Ok(Some((length, hash)));
     }
 
     if let Some(parent) = staged.parent() {
         fs::create_dir_all(parent)?;
     }
-    match &text_bytes {
-        Some(b) => fs::write(staged, b)?,
-        None => {
-            fs::copy(src, staged)?;
-        }
-    }
-    if !file_matches(staged, length, &hash) {
+    let (copied, hash) = copy_and_hash_buffered(src, staged)?;
+    if copied != length {
         let pstr = staged.display().to_string();
         return Err(setup_locale::error(
             "setup.aStagedFileDoesNotMatchTheBundle",
             &[("path", pstr.as_str())],
         ));
     }
-    Ok(true)
+    Ok(Some((length, hash)))
 }
 
 // a copy in an old location still counts as present, so the bundle never seeds a second state file
-fn preserves_runtime_file(relative: &str) -> bool {
+fn preserves_runtime_file_in(runtime_root: &Path, relative: &str) -> bool {
     if !is_runtime_preserve_rel(relative) {
         return false;
     }
@@ -894,7 +1001,7 @@ fn preserves_runtime_file(relative: &str) -> bool {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(relative);
-    state_layout::resolve(config::replaykit_config(), fname).is_file()
+    state_layout::resolve(runtime_root, fname).is_file()
 }
 
 pub fn replace_file(source: &Path, target: &Path, transaction_id: &str) -> Result<(), SetupError> {
@@ -903,17 +1010,73 @@ pub fn replace_file(source: &Path, target: &Path, transaction_id: &str) -> Resul
     }
     let incoming = PathBuf::from(format!("{}.replaykit-{transaction_id}.tmp", target.display()));
     let res: Result<(), SetupError> = (|| {
+        let source_len = fs::metadata(source)?.len();
+        let mut copied_hash = String::new();
         write_with_retry(|| {
             if incoming.is_file() {
                 fs::remove_file(&incoming)?;
             }
-            fs::copy(source, &incoming)?;
+            let (len, hash) = copy_and_hash_buffered(source, &incoming)?;
+            if len != source_len {
+                return Err(io::Error::other("copied file length mismatch"));
+            }
+            copied_hash = hash;
             Ok(())
         })?;
-        verify_file(source, &incoming)?;
         flush_file(&incoming)?;
         write_with_retry(|| win32::move_file_replace(&incoming, target))?;
-        verify_file(source, target)?;
+        if !file_matches(target, source_len, &copied_hash) {
+            let pstr = target.display().to_string();
+            return Err(setup_locale::error(
+                "setup.aCopiedFileDoesNotMatchItsSource",
+                &[("path", pstr.as_str())],
+            ));
+        }
+        Ok(())
+    })();
+    if incoming.is_file() {
+        let _ = fs::remove_file(&incoming);
+    }
+    res
+}
+
+pub fn replace_file_with_hash(
+    source: &Path,
+    target: &Path,
+    transaction_id: &str,
+    expected_length: u64,
+    expected_hash: &str,
+) -> Result<(), SetupError> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let incoming = PathBuf::from(format!("{}.replaykit-{transaction_id}.tmp", target.display()));
+    let res: Result<(), SetupError> = (|| {
+        let mut mismatch = false;
+        write_with_retry(|| {
+            if incoming.is_file() {
+                fs::remove_file(&incoming)?;
+            }
+            let (len, hash) = copy_and_hash_buffered(source, &incoming)?;
+            mismatch = len != expected_length || !hash.eq_ignore_ascii_case(expected_hash);
+            Ok(())
+        })?;
+        if mismatch {
+            let pstr = incoming.display().to_string();
+            return Err(setup_locale::error(
+                "setup.aCopiedFileDoesNotMatchItsSource",
+                &[("path", pstr.as_str())],
+            ));
+        }
+        flush_file(&incoming)?;
+        write_with_retry(|| win32::move_file_replace(&incoming, target))?;
+        if fs::metadata(target).map(|m| m.len()).ok() != Some(expected_length) {
+            let pstr = target.display().to_string();
+            return Err(setup_locale::error(
+                "setup.aCopiedFileDoesNotMatchItsSource",
+                &[("path", pstr.as_str())],
+            ));
+        }
         Ok(())
     })();
     if incoming.is_file() {
@@ -1017,9 +1180,18 @@ fn copy_runtime_files(
     log: &mut dyn FnMut(&str),
 ) -> Result<i32, SetupError> {
     let runtime_src = validate_runtime_assets()?;
+    copy_runtime_files_from(&runtime_src, config::replaykit_config(), transaction, log)
+}
+
+fn copy_runtime_files_from(
+    runtime_src: &Path,
+    runtime_root: &Path,
+    transaction: &RuntimeTransaction,
+    log: &mut dyn FnMut(&str),
+) -> Result<i32, SetupError> {
     let transaction_id = uuid::Uuid::new_v4().simple().to_string();
     let mut files = Vec::new();
-    collect_files_recursive(&runtime_src, &mut files)?;
+    collect_files_recursive(runtime_src, &mut files)?;
     files.sort_by(|a, b| {
         a.to_string_lossy()
             .to_ascii_lowercase()
@@ -1033,10 +1205,10 @@ fn copy_runtime_files(
     }
 
     let mut unchanged = 0i32;
-    let mut staged_files: Vec<String> = Vec::new();
-    let mut staged_state: Vec<String> = Vec::new();
+    let mut staged_files: Vec<(String, u64, String)> = Vec::new();
+    let mut staged_state: Vec<(String, u64, String)> = Vec::new();
     for src in files {
-        let file_rel = win32::relative_path(&runtime_src, &src)
+        let file_rel = win32::relative_path(runtime_src, &src)
             .to_string_lossy()
             .into_owned();
         let rel = format!("{REPLAYKIT_FOLDER_NAME}\\{file_rel}");
@@ -1046,25 +1218,25 @@ fn copy_runtime_files(
         {
             continue;
         }
-        if preserves_runtime_file(&rel) {
+        if preserves_runtime_file_in(runtime_root, &rel) {
             log(&format!("preserve: {}", rel.replace('\\', "/")));
             continue;
         }
-        let target_abs = install_target(&rel);
-        let target_rel = win32::relative_path(config::replaykit_config(), &target_abs)
+        let target_abs = install_target_in(runtime_root, &rel);
+        let target_rel = win32::relative_path(runtime_root, &target_abs)
             .to_string_lossy()
             .into_owned();
         let staged = transaction.stage(&target_rel)?;
         let target = transaction.target(&target_rel)?;
-        if !stage_runtime_file(&src, &staged, &target)? {
+        let Some((len, hash)) = stage_runtime_file(&src, &staged, &target)? else {
             unchanged += 1;
             continue;
-        }
+        };
         // setup can edit seeded state before commit, so the config snapshot owns its rollback
         if is_runtime_preserve_rel(&rel) {
-            staged_state.push(target_rel);
+            staged_state.push((target_rel, len, hash));
         } else {
-            staged_files.push(target_rel);
+            staged_files.push((target_rel, len, hash));
         }
     }
     log(&format!(
@@ -1076,13 +1248,18 @@ fn copy_runtime_files(
     if let Some(parent) = staged_version.parent() {
         fs::create_dir_all(parent)?;
     }
-    write_version(&staged_version)?;
-    staged_files.push(RUNTIME_VERSION_FILE.to_string());
-    transaction.prepare(&staged_files)?;
-    for relative in staged_files.iter().chain(staged_state.iter()) {
+    let version_bytes = version_payload_bytes();
+    fs::write(&staged_version, &version_bytes)?;
+    let version_len = version_bytes.len() as u64;
+    let version_hash = sha256_bytes_upper(&version_bytes);
+    staged_files.push((RUNTIME_VERSION_FILE.to_string(), version_len, version_hash));
+
+    let prepare_paths: Vec<String> = staged_files.iter().map(|(p, _, _)| p.clone()).collect();
+    transaction.prepare(&prepare_paths)?;
+    for (relative, len, hash) in staged_files.iter().chain(staged_state.iter()) {
         let src = transaction.stage(relative)?;
         let dst = transaction.target(relative)?;
-        replace_file(&src, &dst, &transaction_id)?;
+        replace_file_with_hash(&src, &dst, &transaction_id, *len, hash)?;
         log(&format!(
             "-> {REPLAYKIT_FOLDER_NAME}/{}",
             relative.replace('\\', "/")
@@ -1091,6 +1268,22 @@ fn copy_runtime_files(
 
     log(&format!("{unchanged} runtime file(s) were already current"));
     Ok((staged_files.len() as i32 - 1) + staged_state.len() as i32)
+}
+
+fn install_target_in(runtime_root: &Path, rel: &str) -> PathBuf {
+    if is_runtime_preserve_rel(rel) {
+        let fname = Path::new(rel)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(rel);
+        return state_layout::path_for(runtime_root, fname);
+    }
+    // runtime_root is <obs_config>\obs-replayKit; non-preserved files live under runtime_root
+    let suffix = rel
+        .strip_prefix(REPLAYKIT_FOLDER_NAME)
+        .and_then(|s| s.strip_prefix('\\').or_else(|| s.strip_prefix('/')))
+        .unwrap_or(rel);
+    runtime_root.join(suffix)
 }
 
 // repair the config while the runtime journal is still available
@@ -1498,4 +1691,243 @@ pub fn ensure_launcher_built(log: &mut dyn FnMut(&str)) -> bool {
         launcher_path.display()
     ));
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn legacy_stage_prepare_replace_baseline(
+        runtime_src: &Path,
+        runtime_root: &Path,
+        tx_dir: &Path,
+    ) -> i32 {
+        let tx = RuntimeTransaction::new(runtime_root.to_path_buf(), tx_dir.to_path_buf()).unwrap();
+        let mut files = Vec::new();
+        collect_files_recursive(runtime_src, &mut files).unwrap();
+        let tx_id = uuid::Uuid::new_v4().simple().to_string();
+        let mut staged_files = Vec::new();
+        for src in &files {
+            let file_rel = win32::relative_path(runtime_src, src)
+                .to_string_lossy()
+                .into_owned();
+            let staged = tx.stage(&file_rel).unwrap();
+            let target = tx.target(&file_rel).unwrap();
+            let len = fs::metadata(src).unwrap().len();
+            let hash = file_sha256(src).unwrap();
+            if can_skip_runtime_file(&target, len, &hash) {
+                continue;
+            }
+            if let Some(p) = staged.parent() {
+                fs::create_dir_all(p).unwrap();
+            }
+            fs::copy(src, &staged).unwrap();
+            assert!(file_matches(&staged, len, &hash));
+            staged_files.push(file_rel);
+        }
+        // legacy prepare: flush staged + copy + verify target/backup + flush backup
+        for rel in &staged_files {
+            let staged = tx.stage(rel).unwrap();
+            flush_file(&staged).unwrap();
+            let target = tx.target(rel).unwrap();
+            if target.is_file() {
+                let backup = tx_dir.join("legacy_backup").join(rel);
+                if let Some(p) = backup.parent() {
+                    fs::create_dir_all(p).unwrap();
+                }
+                fs::copy(&target, &backup).unwrap();
+                verify_file(&target, &backup).unwrap();
+                flush_file(&backup).unwrap();
+            }
+        }
+        // legacy replace_file: copy + verify(src, incoming) + flush(incoming) + move + verify(src, target)
+        for rel in &staged_files {
+            let src = tx.stage(rel).unwrap();
+            let dst = tx.target(rel).unwrap();
+            let incoming = PathBuf::from(format!("{}.legacy-{tx_id}.tmp", dst.display()));
+            fs::copy(&src, &incoming).unwrap();
+            verify_file(&src, &incoming).unwrap();
+            flush_file(&incoming).unwrap();
+            win32::move_file_replace(&incoming, &dst).unwrap();
+            verify_file(&src, &dst).unwrap();
+        }
+        tx.complete(None).unwrap();
+        staged_files.len() as i32
+    }
+
+    #[test]
+    fn copy_runtime_files_and_transaction_recover_restores_exact_bytes() {
+        let root = win32::create_temp_subdirectory("OBSReplayKit-rt-recover-").unwrap();
+        let src = root.join("src");
+        let dst = root.join("dst");
+        let tx_dir = root.join("tx");
+        fs::create_dir_all(src.join("scripts")).unwrap();
+        fs::create_dir_all(dst.join("scripts")).unwrap();
+
+        let old_bin = vec![0xAAu8; 64 * 1024 + 17];
+        let new_bin = vec![0xBBu8; 64 * 1024 + 99];
+        fs::write(dst.join("scripts/app.dll"), &old_bin).unwrap();
+        fs::write(dst.join("scripts/keep.txt"), b"old text").unwrap();
+        fs::write(src.join("scripts/app.dll"), &new_bin).unwrap();
+        fs::write(src.join("scripts/keep.txt"), b"new text").unwrap();
+        fs::write(src.join("scripts/added.txt"), b"added file").unwrap();
+
+        let tx = RuntimeTransaction::new(dst.clone(), tx_dir.clone()).unwrap();
+        test_metrics::reset();
+        let mut logs = Vec::new();
+        let changed = copy_runtime_files_from(&src, &dst, &tx, &mut |m| logs.push(m.to_string())).unwrap();
+        assert_eq!(changed, 3);
+        let (hashes, syncs) = test_metrics::counts();
+        // 3 changed files + version.json (4 total staged): <= 3 hashes and <= 2 syncs per changed file (+1 for preparing.json)
+        assert!(hashes <= 4 * 3, "expected <= 12 hashes, got {hashes}");
+        // 2 existing changed files * 1 backup sync + 4 incoming syncs + 1 preparing.json = 7 (vs legacy 4*3 - 2 = 10+)
+        assert_eq!(syncs, 2 + 4 + 1, "unexpected sync_all count: {syncs}");
+
+        assert_eq!(fs::read(dst.join("scripts/app.dll")).unwrap(), new_bin);
+        assert_eq!(fs::read(dst.join("scripts/keep.txt")).unwrap(), b"new text");
+        assert_eq!(fs::read(dst.join("scripts/added.txt")).unwrap(), b"added file");
+        assert!(dst.join(RUNTIME_VERSION_FILE).is_file());
+
+        // simulate interrupted update before tx.complete(): recover must restore old bytes and remove added files
+        tx.recover(None).unwrap();
+        assert_eq!(fs::read(dst.join("scripts/app.dll")).unwrap(), old_bin);
+        assert_eq!(fs::read(dst.join("scripts/keep.txt")).unwrap(), b"old text");
+        assert!(!dst.join("scripts/added.txt").exists());
+        assert!(!tx.pending());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_runtime_files_benchmark_50_files_single_pass_vs_legacy() {
+        let root = win32::create_temp_subdirectory("OBSReplayKit-rt-bench-").unwrap();
+        let src_a = root.join("src_a");
+        let dst_a = root.join("dst_a");
+        let tx_a = root.join("tx_a");
+        let src_b = root.join("src_b");
+        let dst_b = root.join("dst_b");
+        let tx_b = root.join("tx_b");
+        for d in [&src_a, &dst_a, &src_b, &dst_b] {
+            fs::create_dir_all(d.join("assets")).unwrap();
+        }
+
+        // 49 small text/asset files + 1 x 5 MB binary file
+        for i in 0..49 {
+            let old = format!("old-content-{i:02}-{}", "x".repeat(512));
+            let new = format!("new-content-{i:02}-{}", "y".repeat(600));
+            let name = format!("assets/file_{i:02}.js");
+            fs::write(dst_a.join(&name), &old).unwrap();
+            fs::write(dst_b.join(&name), &old).unwrap();
+            fs::write(src_a.join(&name), &new).unwrap();
+            fs::write(src_b.join(&name), &new).unwrap();
+        }
+        let old_big = vec![0x11u8; 5 * 1024 * 1024];
+        let new_big = vec![0x22u8; 5 * 1024 * 1024 + 4096];
+        fs::write(dst_a.join("assets/payload.bin"), &old_big).unwrap();
+        fs::write(dst_b.join("assets/payload.bin"), &old_big).unwrap();
+        fs::write(src_a.join("assets/payload.bin"), &new_big).unwrap();
+        fs::write(src_b.join("assets/payload.bin"), &new_big).unwrap();
+
+        test_metrics::reset();
+        let t_before = Instant::now();
+        let legacy_count = legacy_stage_prepare_replace_baseline(&src_a, &dst_a, &tx_a);
+        let before_ms = t_before.elapsed().as_secs_f64() * 1000.0;
+        let (before_hashes, before_syncs) = test_metrics::counts();
+        assert_eq!(legacy_count, 50);
+
+        let tx = RuntimeTransaction::new(dst_b.clone(), tx_b.clone()).unwrap();
+        test_metrics::reset();
+        let t_after = Instant::now();
+        let after_count = copy_runtime_files_from(&src_b, &dst_b, &tx, &mut |_| {}).unwrap();
+        tx.complete(None).unwrap();
+        let after_ms = t_after.elapsed().as_secs_f64() * 1000.0;
+        let (after_hashes, after_syncs) = test_metrics::counts();
+        assert_eq!(after_count, 50);
+
+        println!(
+            "[M3 bench copy_runtime_files 50 files (49 text + 5MB bin)] before: {before_ms:.2} ms ({before_hashes} hashes, {before_syncs} syncs) -> after: {after_ms:.2} ms ({after_hashes} hashes, {after_syncs} syncs)"
+        );
+        assert!(after_hashes <= 51 * 3);
+        assert!(after_hashes < before_hashes);
+        assert!(after_syncs < before_syncs);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_runtime_files_and_recover_handle_zero_byte_multi_mb_and_partial_replace() {
+        let root = win32::create_temp_subdirectory("OBSReplayKit-rt-edge-").unwrap();
+        let src = root.join("src");
+        let dst = root.join("dst");
+        let tx_dir = root.join("tx");
+        fs::create_dir_all(src.join("scripts")).unwrap();
+        fs::create_dir_all(dst.join("scripts")).unwrap();
+
+        let big_old = vec![0x3Cu8; 3 * 1024 * 1024 + 13];
+        let big_new = vec![0x4Du8; 3 * 1024 * 1024 + 29];
+
+        // 1. unchanged 0-byte file
+        fs::write(dst.join("scripts/same_empty.bin"), b"").unwrap();
+        fs::write(src.join("scripts/same_empty.bin"), b"").unwrap();
+        // 2. 0-byte -> multi-MB
+        fs::write(dst.join("scripts/grow.bin"), b"").unwrap();
+        fs::write(src.join("scripts/grow.bin"), &big_new).unwrap();
+        // 3. multi-MB -> 0-byte
+        fs::write(dst.join("scripts/shrink.bin"), &big_old).unwrap();
+        fs::write(src.join("scripts/shrink.bin"), b"").unwrap();
+        // 4. newly added 0-byte text file
+        fs::write(src.join("scripts/new_empty.txt"), b"").unwrap();
+
+        let tx = RuntimeTransaction::new(dst.clone(), tx_dir.clone()).unwrap();
+        let changed = copy_runtime_files_from(&src, &dst, &tx, &mut |_| {}).unwrap();
+        assert_eq!(changed, 3);
+        assert_eq!(fs::read(dst.join("scripts/grow.bin")).unwrap(), big_new);
+        assert_eq!(fs::read(dst.join("scripts/shrink.bin")).unwrap(), b"");
+        assert_eq!(fs::read(dst.join("scripts/new_empty.txt")).unwrap(), b"");
+
+        // Rollback full transaction
+        tx.recover(None).unwrap();
+        assert_eq!(fs::read(dst.join("scripts/same_empty.bin")).unwrap(), b"");
+        assert_eq!(fs::read(dst.join("scripts/grow.bin")).unwrap(), b"");
+        assert_eq!(fs::read(dst.join("scripts/shrink.bin")).unwrap(), big_old);
+        assert!(!dst.join("scripts/new_empty.txt").exists());
+        assert!(!tx.pending());
+        drop(tx);
+
+        // Simulate interrupted mid-replace: prepare all 3, replace only grow.bin (not shrink.bin or new_empty.txt)
+        let tx2 = RuntimeTransaction::new(dst.clone(), tx_dir.clone()).unwrap();
+        let rels = vec![
+            "scripts\\grow.bin".to_string(),
+            "scripts\\shrink.bin".to_string(),
+            "scripts\\new_empty.txt".to_string(),
+        ];
+        let mut staged_meta = Vec::new();
+        for rel in &rels {
+            let s = src.join(rel.replace('\\', "/"));
+            let st = tx2.stage(rel).unwrap();
+            let tg = tx2.target(rel).unwrap();
+            let (len, hash) = stage_runtime_file(&s, &st, &tg).unwrap().unwrap();
+            staged_meta.push((rel.clone(), len, hash));
+        }
+        tx2.prepare(&rels).unwrap();
+        let (ref rel0, len0, ref hash0) = staged_meta[0];
+        replace_file_with_hash(
+            &tx2.stage(rel0).unwrap(),
+            &tx2.target(rel0).unwrap(),
+            "midcrash",
+            len0,
+            hash0,
+        )
+        .unwrap();
+        assert_eq!(fs::read(dst.join("scripts/grow.bin")).unwrap(), big_new);
+        assert_eq!(fs::read(dst.join("scripts/shrink.bin")).unwrap(), big_old);
+
+        tx2.recover(None).unwrap();
+        assert_eq!(fs::read(dst.join("scripts/grow.bin")).unwrap(), b"");
+        assert_eq!(fs::read(dst.join("scripts/shrink.bin")).unwrap(), big_old);
+        assert!(!dst.join("scripts/new_empty.txt").exists());
+        assert!(!tx2.pending());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

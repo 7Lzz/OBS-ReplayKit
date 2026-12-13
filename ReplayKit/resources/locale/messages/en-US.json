@@ -835,9 +835,17 @@
     "context": "Status line in the game picker of the clips library.",
     "text": "Games you record or pick stay in this list. Your video is not changed."
   },
+  "clips.gifClipboardCopyFailed": {
+    "context": "Error message in the screenshots and GIFs section of the clips library.",
+    "text": "The GIF could not be copied to the clipboard."
+  },
   "clips.gifCopiedToTheClipboard": {
     "context": "Short notice that pops up in the screenshots and GIFs section of the clips library.",
     "text": "GIF copied to the clipboard"
+  },
+  "clips.gifExportCancelled": {
+    "context": "Error message when a GIF export is cancelled in the clips library.",
+    "text": "GIF export cancelled."
   },
   "clips.gifExportFailed": {
     "context": "Error message in the clips library.",
@@ -1742,6 +1750,10 @@
     "context": "Error message in the screenshots and GIFs section of the clips library.",
     "text": "The GIF could not be changed"
   },
+  "clips.theGifCouldNotBeReadAsAPicture": {
+    "context": "Error message when generating a GIF thumbnail fails.",
+    "text": "The GIF could not be read as a picture."
+  },
   "clips.theGifsCouldNotBeLoaded": {
     "context": "Text in the screenshots and GIFs section of the clips library.",
     "text": "The GIFs could not be loaded."
@@ -1777,6 +1789,10 @@
   "clips.theScreenshotCouldNotBeChanged": {
     "context": "Error message in the screenshots and GIFs section of the clips library.",
     "text": "The screenshot could not be changed"
+  },
+  "clips.theScreenshotCouldNotBeReadAsAPicture": {
+    "context": "Error message when generating a screenshot thumbnail fails.",
+    "text": "The screenshot could not be read as a picture."
   },
   "clips.theScreenshotsCouldNotBeLoaded": {
     "context": "Text in the screenshots and GIFs section of the clips library.",
@@ -8718,6 +8734,10 @@
     "context": "Screen reader label of a hotkey field in Settings > Hotkeys and the first-run setup wizard.",
     "text": "Start or Stop Recording hotkey"
   },
+  "settings.recordingQualityGpuUseRequireRestart": {
+    "context": "Text in a ReplayKit window, sent by the background helper explaining why OBS must restart.",
+    "text": "Recording quality, GPU-use, clip-size, codec, audio tracks, theme, font, or interface layout changes require OBS to restart."
+  },
   "settings.recordingResolution": {
     "context": "Name of a setting in Settings > Output > Recording.",
     "text": "Recording Resolution"
@@ -9897,6 +9917,10 @@
     "context": "Text in the installer window. Also used in the uninstall window.",
     "text": "Done. OBS is starting…"
   },
+  "setup.downloadConnectionFailed": {
+    "context": "Error message in the installer when opening a download connection fails. Keep {error} as written.",
+    "text": "Could not open a download connection: {error}"
+  },
   "setup.downloadExceedsTheExpectedSize": {
     "context": "Error message shown when an installer step fails in the installer and uninstaller.",
     "text": "Download exceeds the expected size."
@@ -10060,6 +10084,14 @@
   "setup.leavesTheTrayIconDefault": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Leaves the tray icon default."
+  },
+  "setup.legacyBackupChangedAfterImport": {
+    "context": "Error message in the installer when a legacy OBS backup folder changes after import.",
+    "text": "The legacy OBS backup changed after it was imported."
+  },
+  "setup.legacyBackupInvalidTimestamp": {
+    "context": "Error message in the installer when importing a legacy OBS backup folder with an invalid timestamp.",
+    "text": "The legacy OBS backup folder has an invalid timestamp."
   },
   "setup.letsClipReadyNotificationsShowUp": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
@@ -10343,6 +10375,10 @@
   "setup.savesCurrentReplaykitSettingsForThe": {
     "context": "Title or description of an installer step in the installer and uninstaller.",
     "text": "Saves current ReplayKit settings for the next install."
+  },
+  "setup.sceneFileInvalid": {
+    "context": "Error message in the installer when an OBS scene JSON file is invalid.",
+    "text": "The OBS scene file is not a valid JSON object."
   },
   "setup.sceneSourceSettings": {
     "context": "Part of ReplayKit named in the update window when an update could not repair it; it fills {parts} of the message that lists what was not repaired.",
@@ -10668,6 +10704,10 @@
     "context": "Error message shown when an installer step fails in the installer and uninstaller. {name} is the internal name of a recording quality preset.",
     "text": "ReplayKit does not know the recording quality {name}."
   },
+  "setup.unpackingBundledFilesFailed": {
+    "context": "Error message in the installer when extracting bundled files fails. Keep {error} as written.",
+    "text": "Unpacking the bundled ReplayKit files failed: {error}"
+  },
   "setup.update": {
     "context": "Text in the installer window.",
     "text": "Update"
@@ -10695,6 +10735,10 @@
   "setup.verifyUpdateFiles": {
     "context": "First progress step in the setup window for a local update. Setup checks its bundled files before closing OBS.",
     "text": "Verify update files"
+  },
+  "setup.websocketConfigInvalid": {
+    "context": "Error message in the installer when obs-websocket config JSON is not an object.",
+    "text": "The obs-websocket configuration file is invalid."
   },
   "setup.windowTitle": {
     "context": "Windows installer caption.",

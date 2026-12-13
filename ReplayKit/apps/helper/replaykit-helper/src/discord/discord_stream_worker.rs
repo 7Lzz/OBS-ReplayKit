@@ -53,7 +53,7 @@ fn gate() -> &'static Mutex<StreamState> {
 
 pub fn start() {
     {
-        let mut g = gate().lock().unwrap();
+        let mut g = gate().lock().unwrap_or_else(|e| e.into_inner());
         if g.started {
             return;
         }
@@ -65,11 +65,11 @@ pub fn start() {
 }
 
 pub fn held() -> bool {
-    gate().lock().unwrap().held
+    gate().lock().unwrap_or_else(|e| e.into_inner()).held
 }
 
 pub fn state_json() -> Value {
-    let g = gate().lock().unwrap();
+    let g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let clients: Vec<Value> = g
         .tails
         .iter()
@@ -101,7 +101,7 @@ fn run_loop() {
 
 fn report_once(where_tag: &str, message: &str) {
     let key = format!("{where_tag}:{message}");
-    let inserted = gate().lock().unwrap().reported.insert(key);
+    let inserted = gate().lock().unwrap_or_else(|e| e.into_inner()).reported.insert(key);
     if inserted {
         log::write(&format!("Discord stream check, {where_tag}: {message}"));
     }
@@ -111,7 +111,7 @@ fn poll() -> String {
     let flags = crate::discord::get_share_preview_flags_compat();
     let enabled = flags.get("enabled").and_then(Value::as_bool) == Some(true);
     if !enabled {
-        gate().lock().unwrap().tails.clear();
+        gate().lock().unwrap_or_else(|e| e.into_inner()).tails.clear();
         return String::new();
     }
     let app_data = match std::env::var("APPDATA") {
@@ -132,12 +132,12 @@ fn poll() -> String {
         let tail = match read_client_log(&folder, &client) {
             Ok(t) => {
                 let prefix = format!("{client}:");
-                gate().lock().unwrap().reported.retain(|r| !r.starts_with(&prefix));
+                gate().lock().unwrap_or_else(|e| e.into_inner()).reported.retain(|r| !r.starts_with(&prefix));
                 t
             }
             Err(e) => {
                 report_once(&client, &e);
-                gate().lock().unwrap().tails.remove(&client);
+                gate().lock().unwrap_or_else(|e| e.into_inner()).tails.remove(&client);
                 continue;
             }
         };
@@ -170,7 +170,7 @@ fn poll() -> String {
 fn publish(why: &str) {
     let now = !why.is_empty();
     let changed = {
-        let mut g = gate().lock().unwrap();
+        let mut g = gate().lock().unwrap_or_else(|e| e.into_inner());
         let ch = now != g.held;
         g.held = now;
         g.reason = why.to_string();
@@ -210,13 +210,13 @@ fn file_identity(file: &File) -> std::io::Result<String> {
 fn read_client_log(folder: &Path, client: &str) -> Result<Option<Tail>, String> {
     let current = folder.join(CURRENT_LOG);
     if !current.is_file() {
-        gate().lock().unwrap().tails.remove(client);
+        gate().lock().unwrap_or_else(|e| e.into_inner()).tails.remove(client);
         return Ok(None);
     }
     let mut stream = open_shared(&current).map_err(|e| e.to_string())?;
     let identity = file_identity(&stream).map_err(|e| e.to_string())?;
     let len = stream.metadata().map_err(|e| e.to_string())?.len();
-    let existing = gate().lock().unwrap().tails.get(client).cloned();
+    let existing = gate().lock().unwrap_or_else(|e| e.into_inner()).tails.get(client).cloned();
 
     let mut tail = match existing {
         Some(t) if t.file == identity && len >= t.offset => t,
@@ -238,7 +238,7 @@ fn read_client_log(folder: &Path, client: &str) -> Result<Option<Tail>, String> 
         }
     };
     tail.offset = read_lines(&mut stream, tail.offset, &mut tail).map_err(|e| e.to_string())?;
-    gate().lock().unwrap().tails.insert(client.to_string(), tail.clone());
+    gate().lock().unwrap_or_else(|e| e.into_inner()).tails.insert(client.to_string(), tail.clone());
     Ok(Some(tail))
 }
 

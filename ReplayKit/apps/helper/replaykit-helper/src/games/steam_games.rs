@@ -30,7 +30,7 @@ impl Library {
             return None;
         }
         let lower = path.to_lowercase();
-        let matches: Vec<&(String, Game)> = self.folders.iter().filter(|(f, _)| lower.starts_with(&f.to_lowercase())).collect();
+        let matches: Vec<&(String, Game)> = self.folders.iter().filter(|(f, _)| lower.starts_with(f)).collect();
         if matches.len() != 1 || !Path::new(&path).is_file() {
             return None;
         }
@@ -182,11 +182,12 @@ pub fn read(root: &str) -> Result<Library, String> {
         if !kind.eq_ignore_ascii_case("game") && !kind.eq_ignore_ascii_case("demo") {
             continue;
         }
-        if result.folders.iter().any(|(f, _)| f.eq_ignore_ascii_case(&folder)) {
+        let folder_lower = folder.to_lowercase();
+        if result.folders.iter().any(|(f, _)| f == &folder_lower) {
             return Err(locales::message("clips.ambiguousSteamInstallation", &[]));
         }
         let game = game_catalog::known(&name).unwrap_or_else(|| Game::simple(&format!("steam-{id}"), &name));
-        result.folders.push((folder, game));
+        result.folders.push((folder_lower, game));
     }
     Ok(result)
 }

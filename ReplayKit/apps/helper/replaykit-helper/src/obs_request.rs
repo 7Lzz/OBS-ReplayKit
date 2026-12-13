@@ -52,12 +52,12 @@ impl Waiting {
         })
     }
     fn set(&self, body: String) {
-        let mut g = self.body.lock().unwrap();
+        let mut g = self.body.lock().unwrap_or_else(|e| e.into_inner());
         *g = Some(body);
         self.cv.notify_all();
     }
     fn wait_ms(&self, timeout_ms: u64) -> Option<String> {
-        let guard = self.body.lock().unwrap();
+        let guard = self.body.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref b) = *guard {
             return Some(b.clone());
         }
@@ -110,7 +110,7 @@ pub fn invoke(request_type: &str, request_data: Option<&Value>, timeout_ms: u64)
 
     let id = uuid::Uuid::new_v4().simple().to_string();
     let waiting = Waiting::new();
-    og().pending.lock().unwrap().insert(id.clone(), waiting.clone());
+    og().pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), waiting.clone());
 
     let json_str = match request_data {
         Some(v @ Value::Object(_)) => v.to_string(),
@@ -119,7 +119,7 @@ pub fn invoke(request_type: &str, request_data: Option<&Value>, timeout_ms: u64)
     let body_opt = if pipe_client::send_obs_request(&id, request_type, &json_str) {
         waiting.wait_ms(timeout_ms.max(1000))
     } else {
-        og().pending.lock().unwrap().remove(&id);
+        og().pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         return ObsResult {
             ok: false,
             unavailable: true,
@@ -129,7 +129,7 @@ pub fn invoke(request_type: &str, request_data: Option<&Value>, timeout_ms: u64)
             data: None,
         };
     };
-    og().pending.lock().unwrap().remove(&id);
+    og().pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
 
     let Some(body) = body_opt else {
         return ObsResult {
@@ -179,7 +179,7 @@ pub fn invoke(request_type: &str, request_data: Option<&Value>, timeout_ms: u64)
 }
 
 pub fn answer(id: &str, body: &str) -> bool {
-    let waiting = og().pending.lock().unwrap().get(id).cloned();
+    let waiting = og().pending.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
     if let Some(w) = waiting {
         w.set(body.to_string());
         true

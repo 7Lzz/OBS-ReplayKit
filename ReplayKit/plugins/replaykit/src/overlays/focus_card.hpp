@@ -15,5 +15,7 @@ void FocusCardEnsureScenes();
 void FocusCardApplySettings(const std::string &settingsBody);
 // stops redrawing and copying the program once obs is closing; safe to call twice
 void FocusCardStop();
+// drops graphics resources when the d3d11 device is lost
+void ReleaseFocusCardGraphics();
 
 } // namespace rk

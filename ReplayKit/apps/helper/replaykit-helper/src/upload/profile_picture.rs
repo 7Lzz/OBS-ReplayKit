@@ -72,7 +72,7 @@ pub fn set_hidden(hidden: bool) -> Value {
 }
 
 pub fn clear() -> Result<(), String> {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let path = file_path();
     if path.is_file() {
         fs::remove_file(&path).map_err(|e| e.to_string())?;
@@ -266,7 +266,7 @@ pub fn save(source: &Path) -> Result<(), SaveError> {
     let target = SIDE.min(square);
     let out_bgra = crop_and_resize_square_bgra(&rot, rw, rh, target);
 
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let dest = file_path();
     if let Some(parent) = dest.parent() {
         let _ = fs::create_dir_all(parent);

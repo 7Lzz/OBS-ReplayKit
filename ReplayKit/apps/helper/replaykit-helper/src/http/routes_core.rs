@@ -83,7 +83,7 @@ pub fn handle_app(r: &mut RouteRequest<'_>) -> Option<bool> {
             if let Some(obj) = status.as_object_mut() {
                 obj.insert(
                     "streamableSignedIn".into(),
-                    Value::Bool(state().auth.lock().unwrap().signed_in),
+                    Value::Bool(state().auth.lock().unwrap_or_else(|e| e.into_inner()).signed_in),
                 );
                 obj.insert("clipSave".into(), crate::hooks::clip_save_status());
                 obj.insert("clipFolders".into(), crate::hooks::clip_folders_status());
@@ -660,7 +660,7 @@ pub fn handle_window(r: &mut RouteRequest<'_>) -> Option<bool> {
                 response::send_plain(r.stream, 405, "POST required");
                 return Some(false);
             }
-            state().update_check.lock().unwrap().setup_wizard_opened = true;
+            state().update_check.lock().unwrap_or_else(|e| e.into_inner()).setup_wizard_opened = true;
             pipe_client::send_open_setup();
             response::send_json(r.stream, 200, &json!({ "ok": true }));
             Some(false)

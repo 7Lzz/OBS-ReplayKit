@@ -40,7 +40,7 @@ impl SlotSemaphore {
     }
 
     fn try_acquire(&self) -> bool {
-        let mut held = self.lock.lock().unwrap();
+        let mut held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if *held {
             false
         } else {
@@ -765,7 +765,7 @@ fn encode(
 
 fn on_complete(res: CompressOverwriteResult, request_id: &str, temp_path: &Path) {
     let cancelled = crate::editor::job_coordinator::is_cancelled(request_id) || {
-        let us = state().upload_state.lock().unwrap();
+        let us = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
         us.jobs
             .get(request_id)
             .map(|j| j.cancel_requested)

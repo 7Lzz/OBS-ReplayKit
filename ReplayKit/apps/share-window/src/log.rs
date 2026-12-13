@@ -47,7 +47,7 @@ fn open_shared_append(path: &PathBuf) -> Option<File> {
 }
 
 pub fn open() {
-    let mut guard = state().lock().unwrap();
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
     let mut buf = [0u16; MAX_PATH as usize + 1];
     let len = unsafe { GetTempPathW(Some(&mut buf)) } as usize;
     if len == 0 || len > MAX_PATH as usize {
@@ -76,7 +76,7 @@ pub fn write_line(message: &str) {
     cstr.push(0);
     unsafe { OutputDebugStringA(PCSTR(cstr.as_ptr())) };
 
-    let mut guard = state().lock().unwrap();
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
     let Some(file) = guard.file.as_mut() else {
         return;
     };

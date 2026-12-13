@@ -44,8 +44,8 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 
-const kitRoot = process.argv[1];
-const browserPath = process.argv[2];
+const kitRoot = process.argv[2];
+const browserPath = process.argv[3];
 const uiPagesDir = path.join(kitRoot, "ui", "pages");
 const uiPartialsDir = path.join(kitRoot, "ui", "partials");
 const uiAssetsDir = path.join(kitRoot, "ui", "assets");
@@ -187,10 +187,13 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
 };
 
-function createServer() {
+function createServer(state) {
   return http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const pathname = url.pathname;
+    if (state && Array.isArray(state.requests)) {
+      state.requests.push(pathname);
+    }
     const sendJson = (obj, code = 200) => {
       const body = JSON.stringify(obj);
       res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -338,7 +341,8 @@ function createServer() {
       case "/storage/compress-status":
         return sendJson({ ok: true, started: false, running: false, id: 0 });
       case "/storage/candidates":
-        return sendJson({ ok: true, clips: [], hasMore: false });
+      case "/storage/compress-candidates":
+        return sendJson({ ok: true, mode: "fast", clips: [], hasMore: false, unchecked: 0 });
       case "/notifications":
         return sendJson({ ok: true, items: [], unread: 0 });
       case "/me":
@@ -350,7 +354,17 @@ function createServer() {
       case "/mic/devices":
         return sendJson({ ok: true, devices: [{ value: "default", label: "Default" }] });
       case "/screenshots":
-        return sendJson({ ok: true, screenshots: [] });
+        return sendJson({
+          ok: true,
+          screenshots: state && state.mockScreenshots
+            ? [{ name: 'smoke<b class="xss-probe">shot</b> & "1".png', size: 1024, mtime: 1700000000000, version: "v1", game: "" }]
+            : [],
+        });
+      case "/screenshots/thumb":
+      case "/screenshots/file":
+        res.writeHead(200, { "Content-Type": "image/png" });
+        res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64"));
+        return;
       case "/gifs":
         return sendJson({ ok: true, gifs: [] });
       case "/deleted":
@@ -454,7 +468,8 @@ async function launchCdp(userDataDir) {
 }
 
 async function main() {
-  const server = createServer();
+  const serverState = { requests: [], mockScreenshots: false };
+  const server = createServer(serverState);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   const origin = `http://127.0.0.1:${port}`;
@@ -612,13 +627,242 @@ async function main() {
       if (!rectCheck || rectCheck.overlapBrand || rectCheck.overflowRight || rectCheck.pushedLeft) {
         failures.push(`${p} (560x260) footer layout regression: ${JSON.stringify(rectCheck)}`);
       }
+      if (p === "/update_prompt.html" && process.env.RK_TEST_UI_SKIP_M5 !== "1") {
+        const btnInfo = await cdp.evalJs(`(() => {
+          const btn = document.getElementById("retryBtn");
+          if (!btn) return { ok: false, reason: "retryBtn missing" };
+          btn.hidden = false;
+          const rootStyle = getComputedStyle(document.documentElement);
+          const btnStyle = getComputedStyle(btn);
+          const rect = btn.getBoundingClientRect();
+          return {
+            ok: true,
+            height: btnStyle.height,
+            buttonHoverVar: rootStyle.getPropertyValue("--button-hover").trim(),
+            fieldVar: rootStyle.getPropertyValue("--field").trim(),
+            cx: rect.left + rect.width / 2,
+            cy: rect.top + rect.height / 2,
+          };
+        })()`);
+        if (!btnInfo || !btnInfo.ok) {
+          failures.push(`/update_prompt.html .retry check failed: ${JSON.stringify(btnInfo)}`);
+        } else {
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btnInfo.cx, y: btnInfo.cy });
+          await new Promise((r) => setTimeout(r, 200));
+          const hoverBg = await cdp.evalJs(`getComputedStyle(document.getElementById("retryBtn")).backgroundColor`);
+          const hoverVarUpper = (btnInfo.buttonHoverVar || "").toUpperCase();
+          const fieldVarUpper = (btnInfo.fieldVar || "").toUpperCase();
+          if (
+            btnInfo.height !== "30px" ||
+            hoverVarUpper !== "#464B59" ||
+            hoverVarUpper === fieldVarUpper ||
+            hoverBg !== "rgb(70, 75, 89)"
+          ) {
+            failures.push(
+              `/update_prompt.html .retry style/hover regression: height=${btnInfo.height}, --button-hover=${btnInfo.buttonHoverVar}, --field=${btnInfo.fieldVar}, hoverBg=${hoverBg}`
+            );
+          }
+        }
+      }
+    }
+
+    // 4. M5 UI regression checks (markdown, shell-nav hotkey guard, screenshots escaping, storage embedded preload)
+    if (process.env.RK_TEST_UI_SKIP_M5 !== "1") {
+      // 4a. _markdown.html inline code & URL rendering safety
+      {
+        const errs = await loadPage("/notification-reader.html", 1280, 800);
+        if (errs.length) {
+          failures.push(`/notification-reader.html (markdown test): ${errs.join("; ")}`);
+        } else {
+          const mdRes = await cdp.evalJs(`(() => {
+            if (!window.RKMarkdown || typeof window.RKMarkdown.render !== "function") {
+              return { ok: false, reason: "RKMarkdown missing" };
+            }
+            const html1 = window.RKMarkdown.render("**bold** and \`**code**\` and \`https://example.com/in-code\`");
+            const div1 = document.createElement("div");
+            div1.innerHTML = html1;
+            const bText = div1.querySelector("b") ? div1.querySelector("b").textContent : "";
+            const codeBold = div1.querySelector("code b");
+            const codes = Array.from(div1.querySelectorAll("code")).map((el) => el.textContent);
+            const codeLink = div1.querySelector("code a");
+
+            const html2 = window.RKMarkdown.render('[docs](https://example.com/docs) "https://example.org/quoted"');
+            const div2 = document.createElement("div");
+            div2.innerHTML = html2;
+            const nestedLinks = div2.querySelectorAll("a a").length;
+            const hrefs = Array.from(div2.querySelectorAll("a")).map((a) => a.getAttribute("href") || "");
+            const badHref = hrefs.some((h) => h.includes("&quot;") || h.includes('"'));
+
+            return {
+              ok: bText === "bold" && !codeBold && !codeLink && codes.includes("**code**") && nestedLinks === 0 && !badHref && hrefs.length === 2,
+              bText,
+              hasCodeBold: !!codeBold,
+              hasCodeLink: !!codeLink,
+              codes,
+              nestedLinks,
+              hrefs,
+            };
+          })()`);
+          if (!mdRes || !mdRes.ok) {
+            failures.push(`_markdown.html regression failed: ${JSON.stringify(mdRes)}`);
+          }
+        }
+      }
+
+      // 4b. _shell-nav.html Alt+Arrow suppression when .hotkey-input.is-listening or .key.is-listening is active
+      {
+        const errs = await loadPage("/home.html?embedded=1", 1280, 800);
+        if (errs.length) {
+          failures.push(`/home.html?embedded=1 (shell-nav test): ${errs.join("; ")}`);
+        } else {
+          serverState.requests.length = 0;
+          const navRes = await cdp.evalJs(`(() => {
+            const probe = (cls, key) => {
+              const el = document.createElement("div");
+              el.className = cls;
+              el.tabIndex = 0;
+              document.body.appendChild(el);
+              el.focus();
+              const ev = new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true });
+              window.dispatchEvent(ev);
+              el.remove();
+              return ev.defaultPrevented;
+            };
+            const preventedHotkeyInput = probe("hotkey-input is-listening", "ArrowLeft");
+            const preventedKeyListening = probe("key is-listening", "ArrowRight");
+            document.body.focus();
+            const baselineEv = new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true, cancelable: true });
+            window.dispatchEvent(baselineEv);
+            return {
+              preventedHotkeyInput,
+              preventedKeyListening,
+              baselinePrevented: baselineEv.defaultPrevented,
+            };
+          })()`);
+          await new Promise((r) => setTimeout(r, 80));
+          const navCalls = serverState.requests.filter((p) => p === "/shell/nav").length;
+          if (!navRes || navRes.preventedHotkeyInput || navRes.preventedKeyListening || !navRes.baselinePrevented || navCalls !== 1) {
+            failures.push(`_shell-nav.html Alt+Arrow guard failed: ${JSON.stringify(navRes)}, navCalls=${navCalls}`);
+          }
+        }
+      }
+
+      // 4c. _screenshots.html escaping & no undefined delete title
+      {
+        serverState.mockScreenshots = true;
+        try {
+          const errs = await loadPage("/clips.html", 1280, 800);
+          if (errs.length) {
+            failures.push(`/clips.html (screenshots escaping test): ${errs.join("; ")}`);
+          } else {
+            const ssRes = await cdp.evalJs(`(async () => {
+              if (!window.RKScreenshots) return { ok: false, reason: "RKScreenshots missing" };
+              const deletePayload = 'Delete <b class="xss-probe">shot</b> "A&B"';
+              const copyPayload = 'Copy <i class="xss-probe">img</i> & "ok"';
+              window.RK_MESSAGES["clips.deleteScreenshot"] = deletePayload;
+              window.RKScreenshots.KINDS.screenshot.copyLabel = copyPayload;
+              const grid = document.getElementById("screenshots-grid");
+              if (!grid) return { ok: false, reason: "screenshots-grid missing" };
+              grid.replaceChildren();
+              const gallery = window.RKScreenshots.create({
+                kind: "screenshot",
+                helper: location.origin,
+                formatSize: (n) => n + " B",
+                formatAge: () => "now",
+                icons: { EDIT: "", TRASH_DUAL: "", MORE: "", CLIPBOARD: "", FOLDER_OPEN: "", TRASH_DELETE: "" },
+                resize: () => {},
+                flip: (_, fn) => fn(),
+                openMenu: () => {},
+                closeMenus: () => {},
+                relabel: () => {},
+                armDelete: () => {},
+                resetDeletes: () => {},
+                isShiftDelete: () => false,
+                hovers: () => {},
+                toast: () => {},
+                filter: () => true,
+                collapsed: () => false,
+                notify: () => {},
+                changed: () => {},
+              });
+              gallery.show("screenshots");
+              const deadline = Date.now() + 3000;
+              let card = null;
+              while (Date.now() < deadline) {
+                const candidate = Array.from(grid.querySelectorAll(".screenshot-card")).find(
+                  (c) => c.querySelector(".action-link-btn .btn-label")?.textContent === copyPayload
+                );
+                if (candidate) { card = candidate; break; }
+                await new Promise((r) => setTimeout(r, 40));
+              }
+              if (!card) card = grid.querySelector(".screenshot-card");
+              if (!card) return { ok: false, reason: "screenshot-card not rendered" };
+              const xssCount = card.querySelectorAll(".xss-probe").length;
+              const hasUndefined = card.innerHTML.includes("undefined");
+              const delBtn = card.querySelector(".title-actions > .delete-btn");
+              const delMenu = card.querySelector(".delete-menu-item");
+              const copyLabelEl = card.querySelector(".action-link-btn .btn-label");
+              const nameEl = card.querySelector(".name");
+              const delAria = delBtn ? delBtn.getAttribute("aria-label") : null;
+              const delTip = delBtn ? delBtn.dataset.tooltip : null;
+              const delDataLabel = delBtn ? delBtn.dataset.deleteLabel : undefined;
+              const menuAria = delMenu ? delMenu.getAttribute("aria-label") : null;
+              const copyText = copyLabelEl ? copyLabelEl.textContent : null;
+              const nameText = nameEl ? nameEl.textContent : null;
+              return {
+                ok:
+                  xssCount === 0 &&
+                  !hasUndefined &&
+                  delAria === deletePayload &&
+                  delTip === deletePayload &&
+                  delDataLabel !== "undefined" &&
+                  menuAria === deletePayload &&
+                  copyText === copyPayload &&
+                  nameText === 'smoke<b class="xss-probe">shot</b> & "1"',
+                xssCount,
+                hasUndefined,
+                delAria,
+                delTip,
+                delDataLabel,
+                menuAria,
+                copyText,
+                nameText,
+              };
+            })()`);
+            if (!ssRes || !ssRes.ok) {
+              failures.push(`_screenshots.html escaping/label regression failed: ${JSON.stringify(ssRes)}`);
+            }
+          }
+        } finally {
+          serverState.mockScreenshots = false;
+        }
+      }
+
+      // 4d. storage.html?embedded=1 hidden-preload skips immediate /storage auto-poll at load
+      {
+        serverState.requests.length = 0;
+        const errs = await loadPage("/storage.html?embedded=1", 1280, 800);
+        if (errs.length) {
+          failures.push(`/storage.html?embedded=1 (preload test): ${errs.join("; ")}`);
+        } else {
+          const preloadPolls = serverState.requests.filter((p) => p === "/storage" || p.startsWith("/storage/"));
+          await cdp.evalJs(`window.__replaykitShowStorage && window.__replaykitShowStorage()`);
+          await new Promise((r) => setTimeout(r, 200));
+          const shownPolls = serverState.requests.filter((p) => p === "/storage" || p.startsWith("/storage/"));
+          if (preloadPolls.length !== 0 || !shownPolls.includes("/storage/summary")) {
+            failures.push(
+              `storage.html?embedded=1 preload poll regression: preloadPolls=${JSON.stringify(preloadPolls)}, shownPolls=${JSON.stringify(shownPolls)}`
+            );
+          }
+        }
+      }
     }
 
     if (failures.length) {
       console.error("UI regression tests failed:\n- " + failures.join("\n- "));
       process.exitCode = 1;
     } else {
-      console.log(`UI tests passed: ${smokePages.length} pages booted cleanly, 2 RKCombo checks, 3 prompt 560x260 footer checks.`);
+      console.log(`UI tests passed: ${smokePages.length} pages booted cleanly, 2 RKCombo checks, 3 prompt 560x260 footer checks, and M5 regression assertions.`);
     }
   } finally {
     if (cdp) {
@@ -635,6 +879,14 @@ main().catch((err) => {
   process.exit(1);
 });
 "##;
+
+struct TempRunnerFile(PathBuf);
+
+impl Drop for TempRunnerFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
 
 pub fn run(layout: &BuildLayout) -> Result<(), String> {
     let node = find_node().ok_or_else(|| "node.exe is required for `cargo xtask test-ui`.".to_string())?;
@@ -655,8 +907,14 @@ pub fn run(layout: &BuildLayout) -> Result<(), String> {
     })
     .to_string();
 
+    let runner_path =
+        std::env::temp_dir().join(format!("replaykit_test_ui_{}.cjs", std::process::id()));
+    fs::write(&runner_path, RUNNER_JS)
+        .map_err(|e| format!("Could not write temporary test-ui runner script: {e}"))?;
+    let _runner_guard = TempRunnerFile(runner_path.clone());
+
     let status = Command::new(&node)
-        .args(["-e", RUNNER_JS])
+        .arg(&runner_path)
         .arg(&layout.kit_root)
         .arg(&browser)
         .env("RK_TEST_UI_SCHEMA", schema_payload)

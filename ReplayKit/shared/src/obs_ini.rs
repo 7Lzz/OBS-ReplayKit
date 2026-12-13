@@ -56,7 +56,9 @@ fn split_and_merge_lines(text: &str) -> Vec<String> {
         if section_name(line).is_some() {
             blocks.push(Vec::new());
         }
-        blocks.last_mut().unwrap().push(line.to_string());
+        if let Some(last) = blocks.last_mut() {
+            last.push(line.to_string());
+        }
     }
     let mut merged: Vec<Vec<String>> = vec![blocks[0].clone()];
     let mut by_name: HashMap<String, usize> = HashMap::new();

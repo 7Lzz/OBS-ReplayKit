@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub fn wants_keep_alive(req: &HttpRequest) -> bool {
@@ -187,7 +187,15 @@ pub fn send_json_ka<W: Write>(stream: &mut W, req: &HttpRequest, status: u16, da
 }
 
 fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    haystack.to_ascii_lowercase().find(&needle.to_ascii_lowercase())
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len()).position(|w| w.eq_ignore_ascii_case(n))
 }
 
 fn head_open_re() -> &'static Regex {
@@ -273,9 +281,16 @@ fn inject_partials(mut html: String) -> String {
 }
 
 pub fn expand_glyphs(markup: &str) -> Result<String, String> {
+    expand_glyphs_in(markup, &constants::app_icons_dir(), None)
+}
+
+fn expand_glyphs_in(
+    markup: &str,
+    icons_dir: &Path,
+    mut touched: Option<&mut Vec<PathBuf>>,
+) -> Result<String, String> {
     let mut cache: HashMap<String, String> = HashMap::new();
     let mut err: Option<String> = None;
-    let icons_dir = constants::app_icons_dir();
     let replaced = glyph_re().replace_all(markup, |caps: &regex::Captures| {
         let quoted = caps.get(1).is_some();
         let name = &caps[2];
@@ -288,6 +303,9 @@ pub fn expand_glyphs(markup: &str) -> Result<String, String> {
             } else {
                 icons_dir.join("glyph").join(format!("{name}.svg"))
             };
+            if let Some(ref mut list) = touched {
+                list.push(path.clone());
+            }
             match std::fs::read_to_string(&path) {
                 Ok(svg) => {
                     if let (Some(start), Some(end)) = (svg.find('>'), svg.rfind("</svg>"))
@@ -340,81 +358,143 @@ fn inject_theme_style(html: String) -> String {
     inject_before_head_close(html, &tag)
 }
 
+struct FontStyleCache {
+    ui_font: String,
+    fonts_dir: PathBuf,
+    dir_mtime_ns: u128,
+    tag: String,
+}
+
+fn font_style_cache() -> &'static Mutex<Option<FontStyleCache>> {
+    static CACHE: OnceLock<Mutex<Option<FontStyleCache>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn path_mtime_ns(path: &Path) -> u128 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn font_style_tag_for(ui_font: &str, fonts_dir: &Path) -> String {
+    let dir_mtime_ns = path_mtime_ns(fonts_dir);
+    {
+        let cache = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = cache.as_ref()
+            && entry.ui_font == ui_font
+            && entry.fonts_dir == fonts_dir
+            && entry.dir_mtime_ns == dir_mtime_ns
+        {
+            return entry.tag.clone();
+        }
+    }
+    let mut rules = fonts::face_rules();
+    match fonts::interface_rules(ui_font) {
+        Ok(ir) => rules.push_str(&ir),
+        Err(e) => log::write(&format!("HttpResponse.InjectFontStyle: {e}")),
+    }
+    let tag = format!("<style id=\"rk-font\">{rules}</style>");
+    let mut cache = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+    *cache = Some(FontStyleCache {
+        ui_font: ui_font.to_string(),
+        fonts_dir: fonts_dir.to_path_buf(),
+        dir_mtime_ns,
+        tag: tag.clone(),
+    });
+    tag
+}
+
 // the shipped fonts and the font of the interface before </head>, after the :root of the page so its own --font and --font_family give way; a settings file that cannot be read still gets the faces, so a page naming a shipped font draws it
 fn inject_font_style(html: String) -> String {
     if find_ci(&html, "</head>").is_none() {
         return html;
     }
-    let mut rules = fonts::face_rules();
-    match fonts::interface_rules(crate::hooks::ui_font_setting().as_deref().unwrap_or("")) {
-        Ok(ir) => rules.push_str(&ir),
-        Err(e) => log::write(&format!("HttpResponse.InjectFontStyle: {e}")),
-    }
-    let tag = format!("<style id=\"rk-font\">{rules}</style>");
+    let ui_font = crate::hooks::ui_font_setting().unwrap_or_default();
+    let tag = font_style_tag_for(&ui_font, &constants::app_fonts_dir());
     inject_before_head_close(html, &tag)
 }
 
+#[derive(Default)]
 struct IconCache {
-    stamp: String,
+    dir: PathBuf,
+    dirs: Vec<(PathBuf, u128)>,
+    files: Vec<(PathBuf, u128)>,
     tag: String,
 }
 
 fn icon_cache() -> &'static Mutex<IconCache> {
     static CACHE: OnceLock<Mutex<IconCache>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        Mutex::new(IconCache {
-            stamp: String::new(),
-            tag: String::new(),
-        })
-    })
+    CACHE.get_or_init(|| Mutex::new(IconCache::default()))
 }
 
-fn collect_svgs(dir: &Path, out: &mut Vec<PathBuf>) {
+fn collect_svgs_and_dirs(dir: &Path, dirs: &mut Vec<(PathBuf, u128)>, files: &mut Vec<(PathBuf, u128)>) {
+    dirs.push((dir.to_path_buf(), path_mtime_ns(dir)));
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
-            collect_svgs(&p, out);
+            collect_svgs_and_dirs(&p, dirs, files);
         } else if p.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("svg")) {
-            out.push(p);
+            let mt = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            files.push((p, mt));
         }
     }
 }
 
 // splice the dock icon set in as window.RK_ICONS before </head> -- icons live as .svg files in subfolders of icons/ (player/, action/, nav/, ...) and the pages pull their inner markup from this map keyed by "<folder>/<name>"; rebuilt only when a file mtime changes; icons/user/ holds .ico only
 fn dock_icon_tag() -> String {
-    let dir = constants::app_icons_dir();
+    dock_icon_tag_in(&constants::app_icons_dir())
+}
+
+fn dock_icon_tag_in(dir: &Path) -> String {
     if !dir.is_dir() {
+        let mut cache = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.dir == dir {
+            *cache = IconCache::default();
+        }
         return String::new();
     }
+    {
+        let cache = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.dir == dir
+            && !cache.dirs.is_empty()
+            && cache.dirs.iter().all(|(d, mt)| path_mtime_ns(d) == *mt)
+            && cache.files.iter().all(|(f, mt)| path_mtime_ns(f) == *mt)
+        {
+            return cache.tag.clone();
+        }
+    }
+    let mut dirs = Vec::new();
     let mut files = Vec::new();
-    collect_svgs(&dir, &mut files);
+    collect_svgs_and_dirs(dir, &mut dirs, &mut files);
     if files.is_empty() {
+        let mut cache = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.dir = dir.to_path_buf();
+        cache.dirs = dirs;
+        cache.files.clear();
+        cache.tag.clear();
         return String::new();
     }
-    files.sort_by_key(|a| a.to_string_lossy().to_ascii_lowercase());
-    let mut stamp = files.len().to_string();
-    for f in &files {
-        let ticks = std::fs::metadata(f)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        stamp.push('|');
-        stamp.push_str(&f.to_string_lossy());
-        stamp.push(':');
-        stamp.push_str(&ticks.to_string());
-    }
-    let mut cache = icon_cache().lock().unwrap();
-    if cache.stamp == stamp && !cache.tag.is_empty() {
+    files.sort_by_key(|(a, _)| a.to_string_lossy().to_ascii_lowercase());
+    let mut cache = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if cache.dir == dir && !cache.tag.is_empty() && cache.files == files {
+        cache.dirs = dirs;
         return cache.tag.clone();
     }
     let mut map = Map::new();
     let dir_str = dir.to_string_lossy().to_string();
-    for f in &files {
+    for (f, _) in &files {
         let f_str = f.to_string_lossy();
         let rel = f_str
             .strip_prefix(&dir_str)
@@ -439,7 +519,9 @@ fn dock_icon_tag() -> String {
         .replace('<', "\\u003c")
         .replace('>', "\\u003e");
     let tag = format!("<script>window.RK_ICONS={json};</script>");
-    cache.stamp = stamp;
+    cache.dir = dir.to_path_buf();
+    cache.dirs = dirs;
+    cache.files = files;
     cache.tag = tag.clone();
     tag
 }
@@ -551,8 +633,8 @@ fn inject_no_tab(html: String) -> String {
     inject_before_head_close(html, NO_TAB_TAG)
 }
 
-fn dock_script_path() -> Option<PathBuf> {
-    for root in [config::get_dock_dir(), config::get_default_dock_dir()] {
+fn dock_script_path_in(dock_dir: &Path, default_dock_dir: &Path) -> Option<PathBuf> {
+    for root in [dock_dir, default_dock_dir] {
         let p = root.join("clip-app.js");
         if p.is_file() {
             return Some(p);
@@ -561,11 +643,16 @@ fn dock_script_path() -> Option<PathBuf> {
     None
 }
 
-fn expand_js_includes(js: String) -> String {
+fn expand_js_includes_in(
+    js: String,
+    dock_dir: &Path,
+    default_dock_dir: &Path,
+    touched: &mut Vec<PathBuf>,
+) -> String {
     if !js.contains("//#include ") {
         return js;
     }
-    let roots = [config::get_dock_dir(), config::get_default_dock_dir()];
+    let roots = [dock_dir, default_dock_dir];
     js_include_re()
         .replace_all(&js, |caps: &regex::Captures| {
             let name = &caps[1];
@@ -575,6 +662,7 @@ fn expand_js_includes(js: String) -> String {
                 if candidate.is_file()
                     && let Ok(text) = std::fs::read_to_string(&candidate)
                 {
+                    touched.push(candidate);
                     return text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_string();
                 }
             }
@@ -583,14 +671,100 @@ fn expand_js_includes(js: String) -> String {
         .into_owned()
 }
 
-fn dock_script_bytes() -> Result<Vec<u8>, String> {
-    let path = dock_script_path()
+struct DockScriptCache {
+    dock_dir: PathBuf,
+    default_dock_dir: PathBuf,
+    icons_dir: PathBuf,
+    dock_dir_mtime: u128,
+    default_dock_dir_mtime: u128,
+    inputs: Vec<(PathBuf, u128, u64)>,
+    bytes: Arc<Vec<u8>>,
+    sha256_hex: String,
+}
+
+fn dock_script_cache() -> &'static Mutex<Option<DockScriptCache>> {
+    static CACHE: OnceLock<Mutex<Option<DockScriptCache>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn file_stamp(path: &Path) -> (u128, u64) {
+    match std::fs::metadata(path) {
+        Ok(m) => (
+            m.modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            m.len(),
+        ),
+        Err(_) => (0, 0),
+    }
+}
+
+fn dock_script_bytes_and_hash_in(
+    dock_dir: &Path,
+    default_dock_dir: &Path,
+    icons_dir: &Path,
+) -> Result<(Arc<Vec<u8>>, String), String> {
+    let dock_dir_mtime = path_mtime_ns(dock_dir);
+    let default_dock_dir_mtime = path_mtime_ns(default_dock_dir);
+    {
+        let cache = dock_script_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = cache.as_ref()
+            && entry.dock_dir == dock_dir
+            && entry.default_dock_dir == default_dock_dir
+            && entry.icons_dir == icons_dir
+            && entry.dock_dir_mtime == dock_dir_mtime
+            && entry.default_dock_dir_mtime == default_dock_dir_mtime
+            && entry
+                .inputs
+                .iter()
+                .all(|(p, mt, len)| file_stamp(p) == (*mt, *len))
+        {
+            return Ok((Arc::clone(&entry.bytes), entry.sha256_hex.clone()));
+        }
+    }
+
+    let path = dock_script_path_in(dock_dir, default_dock_dir)
         .ok_or_else(|| locales::message("helper.clipBrowserScriptWasNotFound", &[]))?;
+    let mut touched = vec![path.clone()];
     let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
-    let spliced = expand_js_includes(clean.to_string());
-    let expanded = expand_glyphs(&spliced)?;
-    Ok(expanded.into_bytes())
+    let spliced = expand_js_includes_in(clean.to_string(), dock_dir, default_dock_dir, &mut touched);
+    let expanded = expand_glyphs_in(&spliced, icons_dir, Some(&mut touched))?;
+    let bytes = Arc::new(expanded.into_bytes());
+    let mut hasher = Sha256::new();
+    hasher.update(&*bytes);
+    let digest = hasher.finalize();
+    let sha256_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let inputs: Vec<(PathBuf, u128, u64)> = touched
+        .into_iter()
+        .map(|p| {
+            let (mt, len) = file_stamp(&p);
+            (p, mt, len)
+        })
+        .collect();
+
+    let mut cache = dock_script_cache().lock().unwrap_or_else(|e| e.into_inner());
+    *cache = Some(DockScriptCache {
+        dock_dir: dock_dir.to_path_buf(),
+        default_dock_dir: default_dock_dir.to_path_buf(),
+        icons_dir: icons_dir.to_path_buf(),
+        dock_dir_mtime,
+        default_dock_dir_mtime,
+        inputs,
+        bytes: Arc::clone(&bytes),
+        sha256_hex: sha256_hex.clone(),
+    });
+    Ok((bytes, sha256_hex))
+}
+
+fn dock_script_bytes_and_hash() -> Result<(Arc<Vec<u8>>, String), String> {
+    dock_script_bytes_and_hash_in(
+        &config::get_dock_dir(),
+        &config::get_default_dock_dir(),
+        &constants::app_icons_dir(),
+    )
 }
 
 // fragment: a page the clips page splices into itself (the editor) runs on the messages and error reporter that page already has, and its loader refuses any script tag with a src
@@ -637,12 +811,8 @@ pub fn serve_html<W: Write>(stream: &mut W, filename: &str, same_origin_frame: b
         let html = inject_language_list(html);
         let mut html = inject_no_tab(html);
         if html.contains("__RK_CLIP_APP_VERSION__")
-            && let Ok(bytes) = dock_script_bytes()
+            && let Ok((_, hex)) = dock_script_bytes_and_hash()
         {
-            let mut hasher = Sha256::new();
-            hasher.update(&bytes);
-            let digest = hasher.finalize();
-            let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
             html = html.replace("__RK_CLIP_APP_VERSION__", &hex);
         }
         let mut h = no_store_headers(&[("Content-Type", "text/html; charset=utf-8")]);
@@ -659,8 +829,8 @@ pub fn serve_html<W: Write>(stream: &mut W, filename: &str, same_origin_frame: b
 }
 
 pub fn serve_dock_script<W: Write>(stream: &mut W) {
-    match dock_script_bytes() {
-        Ok(bytes) => {
+    match dock_script_bytes_and_hash() {
+        Ok((bytes, _)) => {
             let h = no_store_headers(&[
                 ("Content-Type", "application/javascript; charset=utf-8"),
                 ("Cache-Control", "private, max-age=31536000, immutable"),
@@ -984,4 +1154,252 @@ pub fn serve_obs_icon<W: Write>(stream: &mut W) {
     }
     let h = no_store_headers(&[("Content-Type", "image/svg+xml")]);
     send_bytes(stream, 200, "OK", &h, &crate::hooks::obs_icon_svg_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_ci_matches_ascii_case_insensitively_without_allocating() {
+        assert_eq!(find_ci("<html><HEAD></HeAd></html>", "</head>"), Some(12));
+        assert_eq!(find_ci("<html><body></body></html>", "</head>"), None);
+        assert_eq!(find_ci("abc", ""), Some(0));
+        assert_eq!(find_ci("", ""), Some(0));
+        assert_eq!(find_ci("", "a"), None);
+        assert_eq!(find_ci("a", "longer"), None);
+    }
+
+    #[test]
+    fn find_ci_and_head_injections_preserve_utf8_boundaries() {
+        let html = "<html><HEAD>日本語🚀</HeAd><body>é</body></html>";
+        let idx = find_ci(html, "</head>").expect("must find </HeAd>");
+        assert_eq!(&html[idx..idx + 7], "</HeAd>");
+        let injected = inject_before_head_close(html.to_string(), "<style>日本語</style>");
+        assert_eq!(
+            injected,
+            "<html><HEAD>日本語🚀<style>日本語</style></HeAd><body>é</body></html>"
+        );
+        // non-ASCII needle with multibyte UTF-8 around ASCII markers
+        assert_eq!(find_ci("αβ</head>γ", "β</HEAD>"), Some("α".len()));
+    }
+
+    #[test]
+    fn dock_icon_tag_and_script_cache_invalidate_on_edits_and_additions() {
+        let dir = std::env::temp_dir().join(format!("rk_http_inv_{}", uuid::Uuid::new_v4().simple()));
+        let dock_dir = dir.join("dock");
+        let default_dock_dir = dir.join("default_dock");
+        let icons_dir = dir.join("icons");
+        let action_dir = icons_dir.join("action");
+        let glyph_dir = icons_dir.join("glyph");
+        std::fs::create_dir_all(&dock_dir).unwrap();
+        std::fs::create_dir_all(&default_dock_dir).unwrap();
+        std::fs::create_dir_all(&action_dir).unwrap();
+        std::fs::create_dir_all(&glyph_dir).unwrap();
+
+        let svg_a = action_dir.join("a.svg");
+        std::fs::write(&svg_a, "<svg><path d=\"M0 0\"/></svg>").unwrap();
+        std::fs::write(glyph_dir.join("play.svg"), "<svg><path d=\"M1 1\"/></svg>").unwrap();
+        std::fs::write(default_dock_dir.join("_sub.js"), "const sub='v1';\n").unwrap();
+        std::fs::write(dock_dir.join("clip-app.js"), "//#include sub\nconst g='{{glyph:play}}';\n").unwrap();
+
+        let tag1 = dock_icon_tag_in(&icons_dir);
+        assert!(tag1.contains("M0 0"));
+
+        // sleep > 20ms so NTFS file mtime advances on same-length overwrite
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(&svg_a, "<svg><path d=\"M9 9\"/></svg>").unwrap();
+        let tag2 = dock_icon_tag_in(&icons_dir);
+        assert!(tag2.contains("M9 9"), "same-length svg edit must invalidate dock_icon_tag cache");
+        assert!(!tag2.contains("M0 0"));
+
+        // adding a new .svg in action/ must invalidate via directory mtime
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(action_dir.join("b.svg"), "<svg><path d=\"M2 2\"/></svg>").unwrap();
+        let tag3 = dock_icon_tag_in(&icons_dir);
+        assert!(tag3.contains("action/b"));
+        assert!(tag3.contains("M2 2"));
+
+        // clip-app.js partial edit in default_dock_dir -> invalidates bytes + sha256
+        let (bytes1, hash1) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+        assert!(String::from_utf8_lossy(&bytes1).contains("v1"));
+
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(default_dock_dir.join("_sub.js"), "const sub='v2';\n").unwrap();
+        let (bytes2, hash2) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+        assert!(String::from_utf8_lossy(&bytes2).contains("v2"));
+        assert_ne!(hash1, hash2);
+
+        // adding an override partial in dock_dir -> invalidates via dock_dir_mtime
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(dock_dir.join("_sub.js"), "const sub='override';\n").unwrap();
+        let (bytes3, hash3) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+        assert!(String::from_utf8_lossy(&bytes3).contains("override"));
+        assert_ne!(hash2, hash3);
+
+        // editing a glyph svg referenced by clip-app.js -> invalidates script cache
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(glyph_dir.join("play.svg"), "<svg><path d=\"M7 7\"/></svg>").unwrap();
+        let (bytes4, hash4) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+        assert!(String::from_utf8_lossy(&bytes4).contains("M7 7"));
+        assert_ne!(hash3, hash4);
+
+        // deleting all .svg files clears stale icon_cache entries and avoids re-walking until a new .svg appears
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::remove_file(&svg_a).unwrap();
+        std::fs::remove_file(action_dir.join("b.svg")).unwrap();
+        std::fs::remove_file(glyph_dir.join("play.svg")).unwrap();
+        let empty_tag = dock_icon_tag_in(&icons_dir);
+        assert_eq!(empty_tag, "");
+        {
+            let cache = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(cache.dir, icons_dir);
+            assert!(cache.files.is_empty());
+            assert!(cache.tag.is_empty());
+            assert!(!cache.dirs.is_empty());
+        }
+
+        // adding a new .svg afterwards invalidates the cached empty state via directory mtime
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::write(action_dir.join("c.svg"), "<svg><path d=\"M3 3\"/></svg>").unwrap();
+        let tag4 = dock_icon_tag_in(&icons_dir);
+        assert!(tag4.contains("action/c"));
+        assert!(tag4.contains("M3 3"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dock_icon_tag_script_hash_and_font_tag_caches_hit_warm() {
+        let dir = std::env::temp_dir().join(format!("rk_http_resp_bench_{}", uuid::Uuid::new_v4().simple()));
+        let dock_dir = dir.join("dock");
+        let default_dock_dir = dir.join("default_dock");
+        let icons_dir = dir.join("icons");
+        let action_dir = icons_dir.join("action");
+        let glyph_dir = icons_dir.join("glyph");
+        let fonts_dir = dir.join("fonts");
+        std::fs::create_dir_all(&dock_dir).unwrap();
+        std::fs::create_dir_all(&default_dock_dir).unwrap();
+        std::fs::create_dir_all(&action_dir).unwrap();
+        std::fs::create_dir_all(&glyph_dir).unwrap();
+        std::fs::create_dir_all(&fonts_dir).unwrap();
+
+        for i in 0..40 {
+            std::fs::write(
+                action_dir.join(format!("ic_{i:02}.svg")),
+                format!("<svg viewBox=\"0 0 16 16\"><path d=\"M0 0 L{i} {i}\"/></svg>"),
+            )
+            .unwrap();
+        }
+        std::fs::write(glyph_dir.join("play.svg"), "<svg><path d=\"M0 0 L4 4\"/></svg>").unwrap();
+        std::fs::write(dock_dir.join("_sub.js"), "function helper(){return '{{glyph:play}}';}\n").unwrap();
+        std::fs::write(
+            dock_dir.join("clip-app.js"),
+            "//#include sub\nconst x = 1;\n",
+        )
+        .unwrap();
+
+        let t_cold_icons = Instant::now();
+        let mut icons_cold = String::new();
+        for _ in 0..20 {
+            {
+                let mut c = icon_cache().lock().unwrap_or_else(|e| e.into_inner());
+                *c = IconCache::default();
+            }
+            icons_cold = dock_icon_tag_in(&icons_dir);
+        }
+        let cold_icons_20_ms = t_cold_icons.elapsed().as_secs_f64() * 1000.0;
+        assert!(icons_cold.contains("action/ic_00"));
+
+        let t_warm_icons = Instant::now();
+        for _ in 0..20 {
+            let tag = dock_icon_tag_in(&icons_dir);
+            assert_eq!(tag.len(), icons_cold.len());
+        }
+        let warm_icons_20_ms = t_warm_icons.elapsed().as_secs_f64() * 1000.0;
+
+        let t_cold_js = Instant::now();
+        let mut js_bytes = Arc::new(Vec::new());
+        let mut js_hash = String::new();
+        for _ in 0..20 {
+            {
+                let mut c = dock_script_cache().lock().unwrap_or_else(|e| e.into_inner());
+                *c = None;
+            }
+            (js_bytes, js_hash) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+        }
+        let cold_js_20_ms = t_cold_js.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(js_hash.len(), 64);
+
+        let t_warm_js = Instant::now();
+        for _ in 0..20 {
+            let (b, h) = dock_script_bytes_and_hash_in(&dock_dir, &default_dock_dir, &icons_dir).unwrap();
+            assert_eq!(b.len(), js_bytes.len());
+            assert_eq!(h, js_hash);
+        }
+        let warm_js_20_ms = t_warm_js.elapsed().as_secs_f64() * 1000.0;
+
+        let t_cold_font = Instant::now();
+        let mut font_cold = String::new();
+        for _ in 0..20 {
+            {
+                let mut c = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+                *c = None;
+            }
+            font_cold = font_style_tag_for("", &fonts_dir);
+        }
+        let cold_font_20_ms = t_cold_font.elapsed().as_secs_f64() * 1000.0;
+
+        let t_warm_font = Instant::now();
+        for _ in 0..20 {
+            let f = font_style_tag_for("", &fonts_dir);
+            assert_eq!(f, font_cold);
+        }
+        let warm_font_20_ms = t_warm_font.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "[bench] http::response(20x) icons_cold={cold_icons_20_ms:.2}ms icons_warm={warm_icons_20_ms:.2}ms js_cold={cold_js_20_ms:.2}ms js_warm={warm_js_20_ms:.2}ms font_cold={cold_font_20_ms:.2}ms font_warm={warm_font_20_ms:.2}ms"
+        );
+        assert!(warm_icons_20_ms < cold_icons_20_ms);
+        assert!(warm_js_20_ms < cold_js_20_ms);
+
+        let sentinel = "<style id=\"rk-font\">__cached_hit__</style>";
+        {
+            let mut c = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = c.as_mut().expect("font_style_cache should be populated");
+            assert_eq!(entry.ui_font, "");
+            assert_eq!(entry.fonts_dir, fonts_dir);
+            assert_eq!(entry.tag, font_cold);
+            entry.tag = sentinel.to_string();
+        }
+        assert_eq!(font_style_tag_for("", &fonts_dir), sentinel);
+
+        let segoe_tag = font_style_tag_for("Segoe UI", &fonts_dir);
+        assert_ne!(segoe_tag, sentinel);
+        assert!(segoe_tag.contains("Segoe UI"));
+        {
+            let mut c = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = c.as_mut().expect("font_style_cache should be updated");
+            assert_eq!(entry.ui_font, "Segoe UI");
+            entry.dir_mtime_ns = entry.dir_mtime_ns.wrapping_add(1);
+            entry.tag = sentinel.to_string();
+        }
+        assert_eq!(font_style_tag_for("Segoe UI", &fonts_dir), segoe_tag);
+
+        let fonts_dir_2 = dir.join("fonts2");
+        std::fs::create_dir_all(&fonts_dir_2).unwrap();
+        {
+            let mut c = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+            let entry = c.as_mut().expect("font_style_cache should still be populated");
+            entry.tag = sentinel.to_string();
+        }
+        assert_eq!(font_style_tag_for("Segoe UI", &fonts_dir_2), segoe_tag);
+        {
+            let mut c = font_style_cache().lock().unwrap_or_else(|e| e.into_inner());
+            assert_eq!(c.as_ref().map(|e| e.fonts_dir.as_path()), Some(fonts_dir_2.as_path()));
+            *c = None;
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -835,9 +835,17 @@
     "source": "09241e09c6be8934",
     "text": "録画したゲームや選んだゲームはこの一覧に残ります。動画は変更されません。"
   },
+  "clips.gifClipboardCopyFailed": {
+    "source": "ed26e39d7b82bc8e",
+    "text": "GIF をクリップボードにコピーできませんでした。"
+  },
   "clips.gifCopiedToTheClipboard": {
     "source": "ac3416cedb0f97ea",
     "text": "GIF をクリップボードにコピーしました"
+  },
+  "clips.gifExportCancelled": {
+    "source": "8bd6ca398ff4bc7b",
+    "text": "GIF の書き出しをキャンセルしました。"
   },
   "clips.gifExportFailed": {
     "source": "32e2c60c154128e1",
@@ -1741,6 +1749,10 @@
     "source": "4486784a476a860d",
     "text": "GIF を変更できませんでした"
   },
+  "clips.theGifCouldNotBeReadAsAPicture": {
+    "source": "ed4cfe938098a776",
+    "text": "GIF を画像として読み込めませんでした。"
+  },
   "clips.theGifsCouldNotBeLoaded": {
     "source": "1351c9bb603d5a0b",
     "text": "GIF を読み込めませんでした。"
@@ -1776,6 +1788,10 @@
   "clips.theScreenshotCouldNotBeChanged": {
     "source": "40e00a266bbed39e",
     "text": "スクリーンショットを変更できませんでした"
+  },
+  "clips.theScreenshotCouldNotBeReadAsAPicture": {
+    "source": "fab4602445beed04",
+    "text": "スクリーンショットを画像として読み込めませんでした。"
   },
   "clips.theScreenshotsCouldNotBeLoaded": {
     "source": "062e22fc98feebba",
@@ -8715,6 +8731,10 @@
     "source": "57c90d71ddcf005f",
     "text": "録画を開始・停止するホットキー"
   },
+  "settings.recordingQualityGpuUseRequireRestart": {
+    "source": "146341f2ea8af84a",
+    "text": "録画品質、GPU 使用、クリップサイズ、コーデック、音声トラック、テーマ、フォント、またはインターフェースレイアウトの変更には OBS の再起動が必要です。"
+  },
   "settings.recordingResolution": {
     "source": "aa11c4208d573a1e",
     "text": "録画の解像度"
@@ -9893,6 +9913,10 @@
     "source": "805ecf305a20fd8d",
     "text": "完了しました。OBS を起動しています…"
   },
+  "setup.downloadConnectionFailed": {
+    "source": "375519ece4f530a2",
+    "text": "ダウンロード接続を開けませんでした: {error}"
+  },
   "setup.downloadExceedsTheExpectedSize": {
     "source": "48ecd5797e06f049",
     "text": "ダウンロードが想定サイズを超えています。"
@@ -10056,6 +10080,14 @@
   "setup.leavesTheTrayIconDefault": {
     "source": "21b01da416abaae8",
     "text": "トレイアイコンは既定のままにします。"
+  },
+  "setup.legacyBackupChangedAfterImport": {
+    "source": "ae687fabd6b50f60",
+    "text": "旧 OBS バックアップはインポート後に変更されました。"
+  },
+  "setup.legacyBackupInvalidTimestamp": {
+    "source": "0a585ae12a10af2f",
+    "text": "旧 OBS バックアップフォルダーのタイムスタンプが無効です。"
   },
   "setup.letsClipReadyNotificationsShowUp": {
     "source": "45983e728131990a",
@@ -10338,6 +10370,10 @@
   "setup.savesCurrentReplaykitSettingsForThe": {
     "source": "28a8fb6b6bdc9443",
     "text": "次回のインストールに備えて、現在の ReplayKit の設定を保存します。"
+  },
+  "setup.sceneFileInvalid": {
+    "source": "ce74c0e70e86a1cd",
+    "text": "OBS シーンファイルが有効な JSON オブジェクトではありません。"
   },
   "setup.sceneSourceSettings": {
     "source": "f0c4e89a22ba77c8",
@@ -10663,6 +10699,10 @@
     "source": "720b8eebedf6a4a9",
     "text": "ReplayKit は録画品質 {name} を認識できません。"
   },
+  "setup.unpackingBundledFilesFailed": {
+    "source": "fd61cf24aed3ef9a",
+    "text": "同梱されている ReplayKit ファイルの展開に失敗しました: {error}"
+  },
   "setup.update": {
     "source": "71060b462f3d44a6",
     "text": "更新"
@@ -10690,6 +10730,10 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "アップデートファイルを確認"
+  },
+  "setup.websocketConfigInvalid": {
+    "source": "ccc22ed32c43f234",
+    "text": "obs-websocket の設定ファイルが無効です。"
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

@@ -46,7 +46,7 @@ pub fn is_projector_window(hwnd_val: i64) -> bool {
 }
 
 pub fn operation_pending() -> bool {
-    *op_slot().running.lock().unwrap()
+    *op_slot().running.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // single-slot timed worker: a timed-out win32 call keeps the slot busy until it finishes
@@ -55,7 +55,7 @@ where
     F: FnOnce(Arc<AtomicBool>) -> bool + Send + 'static,
 {
     {
-        let mut busy = op_slot().running.lock().unwrap();
+        let mut busy = op_slot().running.lock().unwrap_or_else(|e| e.into_inner());
         if *busy {
             return false;
         }
@@ -79,21 +79,21 @@ where
                 }
             };
             {
-                let mut busy = op_slot().running.lock().unwrap();
+                let mut busy = op_slot().running.lock().unwrap_or_else(|e| e.into_inner());
                 *busy = false;
             }
             let (lock, cv) = &*d_worker;
-            *lock.lock().unwrap() = Some(ok);
+            *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(ok);
             cv.notify_all();
         });
 
     if spawn.is_err() {
-        *op_slot().running.lock().unwrap() = false;
+        *op_slot().running.lock().unwrap_or_else(|e| e.into_inner()) = false;
         return false;
     }
 
     let (lock, cv) = &*done;
-    let guard = lock.lock().unwrap();
+    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let (guard, _) = cv
         .wait_timeout_while(guard, Duration::from_millis(timeout_ms), |r| r.is_none())
         .unwrap();

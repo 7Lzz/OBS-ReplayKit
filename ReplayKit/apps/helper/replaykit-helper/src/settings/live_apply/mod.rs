@@ -573,9 +573,9 @@ pub fn apply_live_settings(settings: &mut Value, opts: ApplyLiveOptions<'_>) -> 
     }
 
     let restart_reason = if opts.restart_obs {
-        "Recording quality, GPU-use, clip-size, codec, audio tracks, theme, font, or interface layout changes require OBS to restart."
+        locales::message("settings.recordingQualityGpuUseRequireRestart", &[])
     } else {
-        ""
+        String::new()
     };
 
     json!({

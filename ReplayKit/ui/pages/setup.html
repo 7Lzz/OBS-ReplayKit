@@ -528,7 +528,7 @@
     const total = (parts && (parts[1] !== undefined || parts[2] !== undefined))
       ? (parseInt(parts[1] || "0", 10) * 60) + parseInt(parts[2] || "0", 10)
       : parseInt(raw, 10);
-    return Number.isFinite(total) ? Math.max(REPLAY_SECONDS_MIN, Math.min(REPLAY_SECONDS_MAX, total)) : 90;
+    return Number.isFinite(total) ? Math.max(REPLAY_SECONDS_MIN, Math.min(REPLAY_SECONDS_MAX, total)) : D.replaySeconds;
   }
   function replaySecondsLabel(value) {
     const v = Math.max(0, Math.round(value));
@@ -636,6 +636,21 @@
   let step = 1;
   // a wizard that was moved past its welcome step holds choices the user made, so the shell keeps its page until it is finished
   let wizardMoved = false;
+  let initialSnapshot = "";
+  function snapshotState() {
+    const snap = clone(state);
+    if (snap.theme !== "custom") delete snap.themeCustom;
+    if (window.RKMic && RKMic.collect) Object.assign(snap, RKMic.collect());
+    if (window.RKOverlay && RKOverlay.collect) Object.assign(snap, RKOverlay.collect());
+    if (window.RKAppearance && RKAppearance.collect) {
+      const ap = RKAppearance.collect();
+      Object.keys(ap).forEach((k) => {
+        if (k === "themeCustom" && snap.theme !== "custom") return;
+        if (ap[k] !== undefined) snap[k] = ap[k];
+      });
+    }
+    return JSON.stringify(snap);
+  }
   window.__rkCanUnload = () => !wizardMoved || step === "done";
   const crumbs = Array.from(document.querySelectorAll(".wiz-tabs .tab"));
   function setTabsDisabled(off) { crumbs.forEach((c) => { c.disabled = off; }); }
@@ -644,6 +659,7 @@
     if (step === 3) commitReplaySeconds(readReplaySeconds());
     step = n;
     if (n !== 1) wizardMoved = true;
+    else if (initialSnapshot) wizardMoved = snapshotState() !== initialSnapshot;
     els.panels.forEach((p) => { p.hidden = p.dataset.step !== String(n); });
     const done = n === "done";
     crumbs.forEach((c) => { c.classList.toggle("is-active", !done && Number(c.dataset.step) === n); });
@@ -815,6 +831,7 @@
     }
 
     showStep(1);
+    initialSnapshot = snapshotState();
   }
 
   init();

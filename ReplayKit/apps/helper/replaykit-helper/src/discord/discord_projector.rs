@@ -581,7 +581,7 @@ fn repark_locked(settings: &Value, title_override: &str) -> Value {
         });
     }
 
-    keep_state().lock().unwrap().parked_window = None;
+    keep_state().lock().unwrap_or_else(|e| e.into_inner()).parked_window = None;
     DISABLE_PENDING.store(false, Ordering::SeqCst);
     if projector_native::operation_pending() {
         return json!({
@@ -657,7 +657,7 @@ fn repark_locked(settings: &Value, title_override: &str) -> Value {
         log::write(&format!("warn: {msg}"));
     }
 
-    keep_state().lock().unwrap().parked_window = Some(ParkedWindow {
+    keep_state().lock().unwrap_or_else(|e| e.into_inner()).parked_window = Some(ParkedWindow {
         hwnd: open.hwnd,
         title: title.clone(),
         rect: rect.clone(),
@@ -678,7 +678,7 @@ fn repark_locked(settings: &Value, title_override: &str) -> Value {
 }
 
 pub fn repark(settings: Option<&Value>, title_override: &str) -> Value {
-    let _proj = state().projector_lock.lock().unwrap();
+    let _proj = state().projector_lock.lock().unwrap_or_else(|e| e.into_inner());
     let owned = match settings {
         Some(s) => s.clone(),
         None => match crate::discord::read_settings_compat() {
@@ -690,7 +690,7 @@ pub fn repark(settings: Option<&Value>, title_override: &str) -> Value {
 }
 
 pub fn inspect(settings: Option<&Value>, title_override: &str) -> Value {
-    let _proj = state().projector_lock.lock().unwrap();
+    let _proj = state().projector_lock.lock().unwrap_or_else(|e| e.into_inner());
     let owned = match settings {
         Some(s) => s.clone(),
         None => match crate::discord::read_settings_compat() {
@@ -722,7 +722,7 @@ pub fn inspect(settings: Option<&Value>, title_override: &str) -> Value {
         });
     }
 
-    keep_state().lock().unwrap().parked_window = None;
+    keep_state().lock().unwrap_or_else(|e| e.into_inner()).parked_window = None;
     DISABLE_PENDING.store(false, Ordering::SeqCst);
     if projector_native::operation_pending() {
         return json!({
@@ -787,7 +787,7 @@ pub fn inspect(settings: Option<&Value>, title_override: &str) -> Value {
 }
 
 fn disable_locked(settings: &Value, title_override: &str) -> Value {
-    keep_state().lock().unwrap().parked_window = None;
+    keep_state().lock().unwrap_or_else(|e| e.into_inner()).parked_window = None;
     let mut warnings: Vec<String> = Vec::new();
     let title = if title_override.trim().is_empty() {
         get_projector_share_title(Some(settings))
@@ -830,7 +830,7 @@ fn disable_locked(settings: &Value, title_override: &str) -> Value {
 }
 
 pub fn disable(settings: Option<&Value>, title_override: &str) -> Value {
-    let _proj = state().projector_lock.lock().unwrap();
+    let _proj = state().projector_lock.lock().unwrap_or_else(|e| e.into_inner());
     let owned = match settings {
         Some(s) => s.clone(),
         None => match crate::discord::read_settings_compat() {
@@ -919,7 +919,7 @@ fn keep_alive_tick() {
 fn keep_projector_alive() {
     if DISABLE_PENDING.load(Ordering::SeqCst) {
         if let Ok(pending_settings) = crate::discord::read_settings_compat() {
-            let _proj = state().projector_lock.lock().unwrap();
+            let _proj = state().projector_lock.lock().unwrap_or_else(|e| e.into_inner());
             if DISABLE_PENDING.load(Ordering::SeqCst) {
                 let _ = disable_locked(&pending_settings, "");
             }
@@ -929,7 +929,7 @@ fn keep_projector_alive() {
 
     let now = Instant::now();
     let (should_run, left_its_place) = {
-        let mut ks = keep_state().lock().unwrap();
+        let mut ks = keep_state().lock().unwrap_or_else(|e| e.into_inner());
         let interval_secs = if ks.failures > 1 {
             (KEEP_ALIVE_SECONDS * 2.0f64.powi(ks.failures - 1)).min(KEEP_ALIVE_MAX_BACKOFF_SECONDS)
         } else {
@@ -1021,7 +1021,7 @@ fn keep_projector_alive() {
     }
     stop_share_bridge();
     let result = repark(Some(&settings), "");
-    let mut ks = keep_state().lock().unwrap();
+    let mut ks = keep_state().lock().unwrap_or_else(|e| e.into_inner());
     if result.get("ok").and_then(Value::as_bool) != Some(true) {
         ks.failures += 1;
         let msg = result.get("message").and_then(Value::as_str).unwrap_or("");
@@ -1058,14 +1058,14 @@ pub fn start_at_startup() {
                 false
             };
             if attempted {
-                keep_state().lock().unwrap().keep_alive_at = Some(Instant::now());
+                keep_state().lock().unwrap_or_else(|e| e.into_inner()).keep_alive_at = Some(Instant::now());
             }
             STARTUP_STATE.store(if attempted { 2 } else { 0 }, Ordering::SeqCst);
         });
 }
 
 fn apply_startup() -> bool {
-    let _proj = state().projector_lock.lock().unwrap();
+    let _proj = state().projector_lock.lock().unwrap_or_else(|e| e.into_inner());
     if !window_info_ready() || projector_native::operation_pending() {
         return false;
     }

@@ -34,7 +34,7 @@ fn wd() -> &'static Mutex<WatchdogState> {
 }
 
 pub fn resolve() {
-    let mut g = wd().lock().unwrap();
+    let mut g = wd().lock().unwrap_or_else(|e| e.into_inner());
     if g.resolved {
         return;
     }
@@ -93,17 +93,28 @@ pub fn resolve() {
 }
 
 pub fn open_handle() {
-    let mut g = wd().lock().unwrap();
+    let mut g = wd().lock().unwrap_or_else(|e| e.into_inner());
     if g.parent_pid > 0 && g.parent_handle == 0 {
         g.parent_handle = win32::open_parent_for_sync(g.parent_pid);
     }
 }
 
 pub fn check_alive() -> bool {
-    let mut g = wd().lock().unwrap();
-    if g.parent_handle != 0 && win32::parent_exited(g.parent_handle) {
-        g.parent_died = true;
-        return false;
+    let mut g = wd().lock().unwrap_or_else(|e| e.into_inner());
+    check_alive_with(&mut g, win32::parent_exited, win32::list_processes)
+}
+
+fn check_alive_with(
+    g: &mut WatchdogState,
+    exited_fn: fn(isize) -> bool,
+    list_fn: fn() -> Vec<win32::ProcessEntry>,
+) -> bool {
+    if g.parent_handle != 0 {
+        if exited_fn(g.parent_handle) {
+            g.parent_died = true;
+            return false;
+        }
+        return true;
     }
     if let Some(last) = g.last_check
         && last.elapsed() < Duration::from_secs(5)
@@ -115,7 +126,7 @@ pub fn check_alive() -> bool {
         return true;
     }
     let pid = g.parent_pid;
-    let procs = win32::list_processes();
+    let procs = list_fn();
     let exists = procs.iter().any(|p| p.pid == pid);
     if !exists {
         g.parent_died = true;
@@ -132,23 +143,58 @@ pub fn check_alive() -> bool {
 }
 
 pub fn exited_now() -> bool {
-    let g = wd().lock().unwrap();
+    let g = wd().lock().unwrap_or_else(|e| e.into_inner());
     g.parent_handle != 0 && win32::parent_exited(g.parent_handle)
 }
 
 pub fn get_parent_pid() -> u32 {
     resolve();
-    wd().lock().unwrap().parent_pid
+    wd().lock().unwrap_or_else(|e| e.into_inner()).parent_pid
 }
 
 pub fn parent_name() -> String {
-    wd().lock().unwrap().parent_name.clone()
+    wd().lock().unwrap_or_else(|e| e.into_inner()).parent_name.clone()
 }
 
 pub fn parent_died() -> bool {
-    wd().lock().unwrap().parent_died
+    wd().lock().unwrap_or_else(|e| e.into_inner()).parent_died
 }
 
 pub fn parent_start_ft() -> Option<i64> {
-    wd().lock().unwrap().parent_start_ft
+    wd().lock().unwrap_or_else(|e| e.into_inner()).parent_start_ft
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn check_alive_uses_fast_path_when_parent_handle_is_alive() {
+        static LIST_CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn alive_handle(_: isize) -> bool {
+            false
+        }
+        fn dead_handle(_: isize) -> bool {
+            true
+        }
+        fn counting_list() -> Vec<win32::ProcessEntry> {
+            LIST_CALLS.fetch_add(1, Ordering::SeqCst);
+            Vec::new()
+        }
+
+        let mut state = WatchdogState {
+            parent_pid: 1234,
+            parent_handle: 99,
+            last_check: Some(Instant::now() - Duration::from_secs(60)),
+            ..Default::default()
+        };
+        assert!(check_alive_with(&mut state, alive_handle, counting_list));
+        assert_eq!(LIST_CALLS.load(Ordering::SeqCst), 0);
+        assert!(!state.parent_died);
+
+        assert!(!check_alive_with(&mut state, dead_handle, counting_list));
+        assert_eq!(LIST_CALLS.load(Ordering::SeqCst), 0);
+        assert!(state.parent_died);
+    }
 }

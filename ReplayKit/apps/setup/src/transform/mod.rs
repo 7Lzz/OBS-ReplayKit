@@ -48,7 +48,7 @@ fn encoder_cache() -> &'static Mutex<Option<CachedEncoder>> {
 
 // pick the recording encoder once per install, memoised across basic.ini + recordencoder.json writes.
 fn resolve_encoder(prefs: &Preferences) -> Result<EncoderChoice, SetupError> {
-    let mut guard = encoder_cache().lock().unwrap();
+    let mut guard = encoder_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ref c) = *guard
         && c.codec_preference == prefs.codec_preference
         && c.recording_preset == prefs.recording_preset
@@ -76,7 +76,7 @@ fn resolve_encoder(prefs: &Preferences) -> Result<EncoderChoice, SetupError> {
 // force a re-pick on the next encoder resolve (e.g. user swapped gpu between runs).
 #[allow(dead_code)]
 pub fn reset_encoder_cache() {
-    *encoder_cache().lock().unwrap() = None;
+    *encoder_cache().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn even_dimension(value: f64) -> i32 {

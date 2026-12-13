@@ -14,9 +14,17 @@ const MANIFEST_FILE: &str = "strip.json";
 const FRAMES: usize = 24;
 // the width of a frame in pixels, which is what the editor draws them at
 const FRAME_WIDTH: i32 = 160;
+
 // frames are cut out a few at a time, quickly when the editor waits for them and gently when it is only a warm up after a recording
-const PARALLEL_FRAMES: usize = 6;
-const PARALLEL_FRAMES_GENTLE: usize = 2;
+fn parallel_workers(gentle: bool) -> usize {
+    if gentle {
+        return 1;
+    }
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    (cpus / 2).clamp(2, 4)
+}
 
 fn jobs() -> &'static PreviewJobs {
     static J: OnceLock<PreviewJobs> = OnceLock::new();
@@ -133,11 +141,7 @@ fn make(source: &Path, dir: &Path, gentle: bool) -> Result<(), String> {
 
     let made = Arc::new(Mutex::new([false; FRAMES]));
     let next_idx = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let workers = if gentle {
-        PARALLEL_FRAMES_GENTLE
-    } else {
-        PARALLEL_FRAMES
-    };
+    let workers = parallel_workers(gentle);
 
     let mut handles = Vec::with_capacity(workers);
     for _ in 0..workers {
@@ -234,4 +238,16 @@ fn make(source: &Path, dir: &Path, gentle: bool) -> Result<(), String> {
     fs::write(dir.join(MANIFEST_FILE), manifest.to_string()).map_err(|e| e.to_string())?;
     fs::write(dir.join(clip_cache::DONE_MARKER), "ok").map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_workers_is_bounded() {
+        assert_eq!(parallel_workers(true), 1);
+        let normal = parallel_workers(false);
+        assert!((2..=4).contains(&normal), "unexpected worker count {normal}");
+    }
 }

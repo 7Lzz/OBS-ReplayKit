@@ -121,21 +121,21 @@ impl Signal {
         }
     }
     fn reset(&self) {
-        *self.lock.lock().unwrap() = None;
+        *self.lock.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
     fn set(&self) {
-        *self.lock.lock().unwrap() = Some(true);
+        *self.lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(true);
         self.cv.notify_all();
     }
     fn fail(&self) {
-        let mut g = self.lock.lock().unwrap();
+        let mut g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_none() {
             *g = Some(false);
             self.cv.notify_all();
         }
     }
     fn wait_ms(&self, timeout_ms: u64) -> bool {
-        let guard = self.lock.lock().unwrap();
+        let guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = *guard {
             return v;
         }
@@ -160,14 +160,14 @@ impl PendingBool {
         })
     }
     fn resolve(&self, val: bool) {
-        let mut g = self.lock.lock().unwrap();
+        let mut g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_none() {
             *g = Some(val);
             self.cv.notify_all();
         }
     }
     fn wait_ms(&self, timeout_ms: u64) -> Option<bool> {
-        let guard = self.lock.lock().unwrap();
+        let guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = *guard {
             return Some(v);
         }
@@ -228,7 +228,7 @@ fn fail_pending_waiters() {
     let done_waiters: Vec<Arc<PendingBool>> = pg()
         .done_popup_acks
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .values()
         .cloned()
         .collect();
@@ -238,7 +238,7 @@ fn fail_pending_waiters() {
     let cfg_waiters: Vec<Arc<PendingBool>> = pg()
         .config_replies
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .values()
         .cloned()
         .collect();
@@ -253,7 +253,7 @@ pub fn capture_peer() -> bool {
 
 // the language OBS started in, as the plugin says on connecting; None while no plugin is connected
 pub fn obs_locale() -> Option<String> {
-    pg().obs_locale.lock().unwrap().clone()
+    pg().obs_locale.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn start() {
@@ -267,7 +267,7 @@ pub fn start() {
 
 pub fn stop() {
     pg().stop.store(true, Ordering::Relaxed);
-    let old = pg().active_handle.lock().unwrap().take();
+    let old = pg().active_handle.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(h) = old {
         unsafe {
             let _ = CancelIoEx(h.0, None);
@@ -328,7 +328,7 @@ fn run_loop() {
             pg().capture_peer.store(is_capture_peer, Ordering::Relaxed);
 
             {
-                *pg().active_handle.lock().unwrap() = Some(pipe.clone());
+                *pg().active_handle.lock().unwrap_or_else(|e| e.into_inner()) = Some(pipe.clone());
                 state().ipc_connected.store(true, Ordering::Relaxed);
                 log::write("IPC pipe connected to the native plugin.");
 
@@ -358,8 +358,8 @@ fn run_loop() {
             }
 
             pg().capture_peer.store(false, Ordering::Relaxed);
-            *pg().obs_locale.lock().unwrap() = None;
-            *pg().active_handle.lock().unwrap() = None;
+            *pg().obs_locale.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *pg().active_handle.lock().unwrap_or_else(|e| e.into_inner()) = None;
             state().ipc_connected.store(false, Ordering::Relaxed);
             fail_pending_waiters();
             crate::hooks::on_pipe_disconnected();
@@ -392,7 +392,7 @@ fn dispatch(line: &str) {
         "DONEPOPUP_ACK" if peer => {
             let mut parts = payload.split(' ');
             if let (Some(id), Some(ok), None) = (parts.next(), parts.next(), parts.next())
-                && let Some(p) = pg().done_popup_acks.lock().unwrap().get(id).cloned()
+                && let Some(p) = pg().done_popup_acks.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
             {
                 p.resolve(ok == "1");
             }
@@ -405,7 +405,7 @@ fn dispatch(line: &str) {
             } else {
                 None
             };
-            *pg().obs_locale.lock().unwrap() = val;
+            *pg().obs_locale.lock().unwrap_or_else(|e| e.into_inner()) = val;
         }
         "CONFIG_ACK" if peer => {
             if payload.len() == 34
@@ -413,7 +413,7 @@ fn dispatch(line: &str) {
                 && matches!(payload.as_bytes()[33], b'0' | b'1')
             {
                 let id = &payload[..32];
-                if let Some(p) = pg().config_replies.lock().unwrap().get(id).cloned() {
+                if let Some(p) = pg().config_replies.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned() {
                     p.resolve(payload.as_bytes()[33] == b'1');
                 }
             }
@@ -435,11 +435,11 @@ pub fn try_write(line: &str) -> bool {
         ));
         return false;
     }
-    let handle = pg().active_handle.lock().unwrap().clone();
+    let handle = pg().active_handle.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(h) = handle else {
         return false;
     };
-    let _write_guard = pg().write_lock.lock().unwrap();
+    let _write_guard = pg().write_lock.lock().unwrap_or_else(|e| e.into_inner());
     let mut w = PipeWriter(h);
     let mut payload = String::with_capacity(bytes + 1);
     payload.push_str(line);
@@ -448,7 +448,7 @@ pub fn try_write(line: &str) -> bool {
 }
 
 pub fn render_share_card_and_wait(request_json: &str, timeout_ms: u64) -> bool {
-    let _g = pg().share_card_lock.lock().unwrap();
+    let _g = pg().share_card_lock.lock().unwrap_or_else(|e| e.into_inner());
     pg().share_card_ack.reset();
     pg().share_card_result.store(0, Ordering::Relaxed);
     if !try_write(&format!("SHARECARD {request_json}")) {
@@ -467,7 +467,7 @@ pub fn apply_obs_config(command: &str, value: &str, timeout_ms: u64) -> bool {
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
     let reply = PendingBool::new();
-    pg().config_replies.lock().unwrap().insert(id.clone(), reply.clone());
+    pg().config_replies.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), reply.clone());
     let sent = try_write(&format!("{command} {id} {value}"));
     let result = if sent {
         match reply.wait_ms(timeout_ms) {
@@ -480,13 +480,13 @@ pub fn apply_obs_config(command: &str, value: &str, timeout_ms: u64) -> bool {
     } else {
         false
     };
-    pg().config_replies.lock().unwrap().remove(&id);
+    pg().config_replies.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     result
 }
 
 // tells the plugin's close-to-tray filter the next OBS WM_CLOSE is a real restart/exit; waits for the ack so the close can't beat the message
 pub fn send_allow_close_and_wait(timeout_ms: u64) -> bool {
-    let _g = pg().allow_close_lock.lock().unwrap();
+    let _g = pg().allow_close_lock.lock().unwrap_or_else(|e| e.into_inner());
     pg().allow_close_ack.reset();
     if !try_write("ALLOWCLOSE") {
         return false;
@@ -496,7 +496,7 @@ pub fn send_allow_close_and_wait(timeout_ms: u64) -> bool {
 
 // OBS refuses to start an output, without an error, while its settings dialog exists, and the plugin keeps that dialog parked after the OBS settings view is left; this has the plugin drop a parked one and waits until OBS takes outputs again
 pub fn release_obs_outputs_and_wait(timeout_ms: u64) -> bool {
-    let _g = pg().release_outputs_lock.lock().unwrap();
+    let _g = pg().release_outputs_lock.lock().unwrap_or_else(|e| e.into_inner());
     pg().outputs_released_ack.reset();
     if !try_write("RELEASEOUTPUTS") {
         return false;
@@ -572,9 +572,9 @@ pub fn send_done_popup(id: &str) -> bool {
         return false;
     }
     let pending = PendingBool::new();
-    pg().done_popup_acks.lock().unwrap().insert(id.to_string(), pending.clone());
+    pg().done_popup_acks.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), pending.clone());
     let ok = try_write(&format!("DONEPOPUP {id}")) && pending.wait_ms(1500) == Some(true);
-    pg().done_popup_acks.lock().unwrap().remove(id);
+    pg().done_popup_acks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     ok
 }
 pub fn send_done_popup_close() { try_write("DONEPOPUPCLOSE"); }

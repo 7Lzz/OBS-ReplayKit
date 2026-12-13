@@ -7,9 +7,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
 
-add_compile_options(/W3 /utf-8 /MP /Gy /d2FH4-)
+add_compile_options(/Zi /W3 /utf-8 /MP /Gy /d2FH4-)
 add_compile_definitions(UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
-add_link_options(/OPT:REF /OPT:ICF /INCREMENTAL:NO /Brepro)
+add_link_options(/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO /Brepro)
 
 # libuiohooks own cmake file asks for cmake 4.2, and on windows it is these files built into a shared library
 set(UIOHOOK_DIR "${IO_SRC}/deps/libuiohook")

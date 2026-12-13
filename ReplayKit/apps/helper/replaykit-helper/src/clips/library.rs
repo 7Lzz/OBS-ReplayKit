@@ -1642,7 +1642,7 @@ struct Snapshot {
     folder: String,
     created: Instant,
     linked: usize,
-    sorted: Mutex<HashMap<String, Vec<Value>>>,
+    sorted: Mutex<HashMap<String, Arc<Vec<Value>>>>,
 }
 
 impl Snapshot {
@@ -1669,13 +1669,13 @@ impl Snapshot {
         }
     }
 
-    fn sorted_for(&self, sort: &str) -> Vec<Value> {
+    fn sorted_for(&self, sort: &str) -> Arc<Vec<Value>> {
         let mut g = self.sorted.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = g.get(sort) {
-            return v.clone();
+            return Arc::clone(v);
         }
-        let s = sort_clips_for_page(&self.body, sort);
-        g.insert(sort.to_string(), s.clone());
+        let s = Arc::new(sort_clips_for_page(&self.body, sort));
+        g.insert(sort.to_string(), Arc::clone(&s));
         s
     }
 }
@@ -1752,53 +1752,66 @@ pub fn get_clips_list_json() -> String {
     get_snapshot(None).json.clone()
 }
 
-pub fn get_clips_page_json(
+fn page_from_snapshot(
+    snap: &Snapshot,
     offset: i32,
     limit: i32,
     sort: &str,
     game: &str,
     linked_only: bool,
+    indexing: (bool, bool),
 ) -> String {
+    let (idx_running, idx_queued) = indexing;
     let safe_sort = normalize_clip_sort(sort);
-    let snap = get_snapshot(None);
-    let mut items = snap.sorted_for(safe_sort);
-    if game != "all" || linked_only {
-        items.retain(|c| {
-            games::matches_game(c, game)
-                && (!linked_only
-                    || c.get("streamable_url")
-                        .and_then(Value::as_str)
-                        .is_some_and(|s| !s.is_empty()))
-        });
-    }
-    let total = items.len();
-    let safe_offset = (offset.max(0) as usize).min(total);
-    let safe_limit = if limit > 0 {
-        (limit as usize).min(constants::CLIPS_PAGE_LIMIT_MAX)
+    let items_arc = snap.sorted_for(safe_sort);
+    let (total, safe_offset, safe_limit, page, linked) = if game == "all" && !linked_only {
+        let total = items_arc.len();
+        let safe_offset = (offset.max(0) as usize).min(total);
+        let safe_limit = if limit > 0 {
+            (limit as usize).min(constants::CLIPS_PAGE_LIMIT_MAX)
+        } else {
+            total.clamp(1, constants::CLIPS_PAGE_LIMIT_MAX)
+        };
+        let page: Vec<Value> = if total > 0 && safe_offset < total {
+            let end = (safe_offset + safe_limit).min(total);
+            items_arc[safe_offset..end].to_vec()
+        } else {
+            Vec::new()
+        };
+        (total, safe_offset, safe_limit, page, snap.linked)
     } else {
-        total.clamp(1, constants::CLIPS_PAGE_LIMIT_MAX)
-    };
-    let page: Vec<Value> = if total > 0 && safe_offset < total {
-        let end = (safe_offset + safe_limit).min(total);
-        items[safe_offset..end].to_vec()
-    } else {
-        Vec::new()
-    };
-    let linked = if game == "all" && !linked_only {
-        snap.linked
-    } else {
-        items
+        let filtered: Vec<&Value> = items_arc
+            .iter()
+            .filter(|c| {
+                games::matches_game(c, game)
+                    && (!linked_only
+                        || c.get("streamable_url")
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.is_empty()))
+            })
+            .collect();
+        let total = filtered.len();
+        let safe_offset = (offset.max(0) as usize).min(total);
+        let safe_limit = if limit > 0 {
+            (limit as usize).min(constants::CLIPS_PAGE_LIMIT_MAX)
+        } else {
+            total.clamp(1, constants::CLIPS_PAGE_LIMIT_MAX)
+        };
+        let page: Vec<Value> = if total > 0 && safe_offset < total {
+            let end = (safe_offset + safe_limit).min(total);
+            filtered[safe_offset..end].iter().map(|v| (*v).clone()).collect()
+        } else {
+            Vec::new()
+        };
+        let linked = filtered
             .iter()
             .filter(|c| {
                 c.get("streamable_url")
                     .and_then(Value::as_str)
                     .is_some_and(|s| !s.is_empty())
             })
-            .count()
-    };
-    let (idx_running, idx_queued) = {
-        let cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
-        (cm.clip_index_repair_running, cm.clip_index_repair_queued)
+            .count();
+        (total, safe_offset, safe_limit, page, linked)
     };
     let payload = json!({
         "version": format!("{}|sort:{safe_sort}|game:{game}|linked:{linked_only}", snap.version),
@@ -1815,6 +1828,29 @@ pub fn get_clips_page_json(
         "clips": page,
     });
     payload.to_string()
+}
+
+pub fn get_clips_page_json(
+    offset: i32,
+    limit: i32,
+    sort: &str,
+    game: &str,
+    linked_only: bool,
+) -> String {
+    let snap = get_snapshot(None);
+    let (idx_running, idx_queued) = {
+        let cm = state().clips_meta.lock().unwrap_or_else(|e| e.into_inner());
+        (cm.clip_index_repair_running, cm.clip_index_repair_queued)
+    };
+    page_from_snapshot(
+        &snap,
+        offset,
+        limit,
+        sort,
+        game,
+        linked_only,
+        (idx_running, idx_queued),
+    )
 }
 
 pub fn get_clips_by_name_json(names: &[String], sort: &str) -> String {
@@ -1859,4 +1895,69 @@ pub fn find_latest_clip() -> Option<SafeClipPath> {
     let first = clips.first()?;
     let name = first.get("name")?.as_str()?;
     get_safe_clip_path_in(name, &root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_from_snapshot_slices_and_filters_equivalently() {
+        let body: Vec<Value> = (0..10)
+            .map(|i| {
+                json!({
+                    "name": format!("clip_{i:02}.mp4"),
+                    "mtime": 1000 + i as i64,
+                    "size": 100 + i as i64,
+                    "streamable_url": if i % 2 == 0 { "https://streamable.com/abc" } else { "" },
+                    "game": "desktop",
+                    "capture": { "id": "desktop", "name": "Desktop" }
+                })
+            })
+            .collect();
+        let snap = Snapshot::new(body, "sig".into(), "folder".into());
+
+        let page1: Value = serde_json::from_str(&page_from_snapshot(
+            &snap,
+            2,
+            3,
+            "newest",
+            "all",
+            false,
+            (false, false),
+        ))
+        .unwrap();
+        assert_eq!(page1["total"], 10);
+        assert_eq!(page1["linked"], 5);
+        assert_eq!(page1["offset"], 2);
+        assert_eq!(page1["limit"], 3);
+        let names: Vec<&str> = page1["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["clip_07.mp4", "clip_06.mp4", "clip_05.mp4"]);
+
+        let linked_page: Value = serde_json::from_str(&page_from_snapshot(
+            &snap,
+            1,
+            2,
+            "oldest",
+            "all",
+            true,
+            (true, false),
+        ))
+        .unwrap();
+        assert_eq!(linked_page["total"], 5);
+        assert_eq!(linked_page["linked"], 5);
+        assert_eq!(linked_page["indexing"]["running"], true);
+        let lnames: Vec<&str> = linked_page["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(lnames, vec!["clip_02.mp4", "clip_04.mp4"]);
+    }
 }

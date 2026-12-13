@@ -835,9 +835,17 @@
     "source": "09241e09c6be8934",
     "text": "Os jogos que você grava ou escolhe ficam nesta lista. Seu vídeo não é alterado."
   },
+  "clips.gifClipboardCopyFailed": {
+    "source": "ed26e39d7b82bc8e",
+    "text": "Não foi possível copiar o GIF para a área de transferência."
+  },
   "clips.gifCopiedToTheClipboard": {
     "source": "ac3416cedb0f97ea",
     "text": "GIF copiado para a área de transferência"
+  },
+  "clips.gifExportCancelled": {
+    "source": "8bd6ca398ff4bc7b",
+    "text": "Exportação de GIF cancelada."
   },
   "clips.gifExportFailed": {
     "source": "32e2c60c154128e1",
@@ -1743,6 +1751,10 @@
     "source": "4486784a476a860d",
     "text": "Não foi possível alterar o GIF"
   },
+  "clips.theGifCouldNotBeReadAsAPicture": {
+    "source": "ed4cfe938098a776",
+    "text": "Não foi possível ler o GIF como uma imagem."
+  },
   "clips.theGifsCouldNotBeLoaded": {
     "source": "1351c9bb603d5a0b",
     "text": "Não foi possível carregar os GIFs."
@@ -1778,6 +1790,10 @@
   "clips.theScreenshotCouldNotBeChanged": {
     "source": "40e00a266bbed39e",
     "text": "Não foi possível alterar a captura de tela"
+  },
+  "clips.theScreenshotCouldNotBeReadAsAPicture": {
+    "source": "fab4602445beed04",
+    "text": "Não foi possível ler a captura de tela como uma imagem."
   },
   "clips.theScreenshotsCouldNotBeLoaded": {
     "source": "062e22fc98feebba",
@@ -8719,6 +8735,10 @@
     "source": "57c90d71ddcf005f",
     "text": "Tecla de atalho para iniciar ou parar a gravação"
   },
+  "settings.recordingQualityGpuUseRequireRestart": {
+    "source": "146341f2ea8af84a",
+    "text": "Alterações na qualidade de gravação, uso de GPU, tamanho do clipe, codec, faixas de áudio, tema, fonte ou layout da interface exigem que o OBS seja reiniciado."
+  },
   "settings.recordingResolution": {
     "source": "aa11c4208d573a1e",
     "text": "Resolução de gravação"
@@ -9899,6 +9919,10 @@
     "source": "805ecf305a20fd8d",
     "text": "Concluído. O OBS está iniciando…"
   },
+  "setup.downloadConnectionFailed": {
+    "source": "375519ece4f530a2",
+    "text": "Não foi possível abrir uma conexão de download: {error}"
+  },
   "setup.downloadExceedsTheExpectedSize": {
     "source": "48ecd5797e06f049",
     "text": "O download excede o tamanho esperado."
@@ -10062,6 +10086,14 @@
   "setup.leavesTheTrayIconDefault": {
     "source": "21b01da416abaae8",
     "text": "Mantém o ícone da bandeja no padrão."
+  },
+  "setup.legacyBackupChangedAfterImport": {
+    "source": "ae687fabd6b50f60",
+    "text": "O backup legado do OBS foi alterado após a importação."
+  },
+  "setup.legacyBackupInvalidTimestamp": {
+    "source": "0a585ae12a10af2f",
+    "text": "A pasta de backup legado do OBS tem um carimbo de data/hora inválido."
   },
   "setup.letsClipReadyNotificationsShowUp": {
     "source": "45983e728131990a",
@@ -10346,6 +10378,10 @@
   "setup.savesCurrentReplaykitSettingsForThe": {
     "source": "28a8fb6b6bdc9443",
     "text": "Salva as configurações atuais do ReplayKit para a próxima instalação."
+  },
+  "setup.sceneFileInvalid": {
+    "source": "ce74c0e70e86a1cd",
+    "text": "O arquivo de cena do OBS não é um objeto JSON válido."
   },
   "setup.sceneSourceSettings": {
     "source": "f0c4e89a22ba77c8",
@@ -10671,6 +10707,10 @@
     "source": "720b8eebedf6a4a9",
     "text": "O ReplayKit não conhece a qualidade de gravação {name}."
   },
+  "setup.unpackingBundledFilesFailed": {
+    "source": "fd61cf24aed3ef9a",
+    "text": "Falha ao extrair os arquivos empacotados do ReplayKit: {error}"
+  },
   "setup.update": {
     "source": "71060b462f3d44a6",
     "text": "Atualizar"
@@ -10698,6 +10738,10 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "Verificar os arquivos da atualização"
+  },
+  "setup.websocketConfigInvalid": {
+    "source": "ccc22ed32c43f234",
+    "text": "O arquivo de configuração do obs-websocket é inválido."
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

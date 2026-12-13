@@ -121,7 +121,7 @@ pub fn from_path(path_str: &str) -> Value {
     let dir = dir_for(&reference);
 
     {
-        let _g = store_gate().lock().unwrap();
+        let _g = store_gate().lock().unwrap_or_else(|e| e.into_inner());
         if resolve(&reference).is_none() {
             file_util::clip_cache_prune(&dir);
             if let Err(e) = (|| -> std::io::Result<()> {

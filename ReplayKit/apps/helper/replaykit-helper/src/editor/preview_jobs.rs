@@ -31,7 +31,7 @@ impl PreviewJobs {
     where
         F: FnOnce() -> Result<(), String> + Send + 'static,
     {
-        let mut jobs = self.jobs.lock().unwrap();
+        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         jobs.retain(|_, j| j.running || now.saturating_duration_since(j.finished_at) < Duration::from_secs(10));
         if let Some(existing) = jobs.get(key) {
@@ -77,13 +77,30 @@ impl PreviewJobs {
         let jobs_ref = self.jobs.clone();
         let key_owned = key.to_string();
         std::thread::spawn(move || {
-            struct SlotDrop;
+            struct SlotDrop {
+                jobs_ref: Arc<Mutex<HashMap<String, PreviewJob>>>,
+                key: String,
+                finished: bool,
+            }
             impl Drop for SlotDrop {
                 fn drop(&mut self) {
+                    if !self.finished {
+                        let mut g = self.jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(j) = g.get_mut(&self.key) {
+                            j.running = false;
+                            j.error.get_or_insert_with(|| "internal error".to_string());
+                            j.finished_at = Instant::now();
+                        }
+                    }
                     SLOTS_IN_USE.fetch_sub(1, Ordering::AcqRel);
                 }
             }
-            let _slot_guard = SlotDrop;
+            let mut slot_guard = SlotDrop {
+                jobs_ref: Arc::clone(&jobs_ref),
+                key: key_owned.clone(),
+                finished: false,
+            };
+            // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
             let err = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let _reader = job_coordinator::read_source(&source);
                 work()
@@ -106,6 +123,7 @@ impl PreviewJobs {
                 j.error = err;
                 j.finished_at = Instant::now();
             }
+            slot_guard.finished = true;
         });
         None
     }

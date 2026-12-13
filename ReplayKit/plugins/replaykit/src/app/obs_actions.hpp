@@ -17,5 +17,7 @@ void ToggleRecording();
 void ToggleReplayBuffer();
 // puts the WASD Overlay and Mouse Overlay items of the current scene into a group named Group, the shape the helper scene file gives the input overlay; no obs request makes a group
 void GroupInputOverlay();
+// closes any open confirmation or error dialogs before the module unloads
+void UnloadObsActions();
 
 } // namespace rk

@@ -65,7 +65,7 @@ pub fn profile_directory() -> PathBuf {
 }
 
 pub fn open_or_get_status() -> Value {
-    let mut g = gate().lock().unwrap();
+    let mut g = gate().lock().unwrap_or_else(|e| e.into_inner());
     if !g.window_open {
         g.window_open = true;
         g.last_error.clear();
@@ -80,12 +80,12 @@ pub fn open_or_get_status() -> Value {
 }
 
 pub fn get_status() -> Value {
-    let g = gate().lock().unwrap();
+    let g = gate().lock().unwrap_or_else(|e| e.into_inner());
     status_locked(&g)
 }
 
 pub fn clear_profile() -> bool {
-    let g = gate().lock().unwrap();
+    let g = gate().lock().unwrap_or_else(|e| e.into_inner());
     if g.window_open {
         return false;
     }
@@ -101,7 +101,7 @@ pub fn clear_profile() -> bool {
 
 fn status_locked(g: &SignInGate) -> Value {
     {
-        let a = state().auth.lock().unwrap();
+        let a = state().auth.lock().unwrap_or_else(|e| e.into_inner());
         if a.signed_in {
             return json!({
                 "ok": true,
@@ -125,11 +125,11 @@ fn status_locked(g: &SignInGate) -> Value {
 
 fn set_error(msg: String) {
     log::write(&msg);
-    gate().lock().unwrap().last_error = msg;
+    gate().lock().unwrap_or_else(|e| e.into_inner()).last_error = msg;
 }
 
 fn set_closed() {
-    let mut g = gate().lock().unwrap();
+    let mut g = gate().lock().unwrap_or_else(|e| e.into_inner());
     g.window_open = false;
     g.hwnd = 0;
 }
@@ -596,7 +596,7 @@ unsafe fn run_window_sta(profile_dir: &std::path::Path) -> Result<(), String> {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
     }
-    gate().lock().unwrap().hwnd = hwnd.0 as isize;
+    gate().lock().unwrap_or_else(|e| e.into_inner()).hwnd = hwnd.0 as isize;
     win32::focus_hwnd(hwnd.0 as isize);
     apply_theme(hwnd.0 as isize);
 

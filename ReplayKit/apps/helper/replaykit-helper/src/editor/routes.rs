@@ -92,6 +92,14 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                         parsed = false;
                     }
                 }
+                let (Ok(start), Ok(end)) = (from_res, to_res) else {
+                    response::send_json(
+                        r.stream,
+                        400,
+                        &json!({ "ok": false, "message": locales::message("editor.badRequest", &[]) }),
+                    );
+                    return Some(false);
+                };
                 if !parsed {
                     response::send_json(
                         r.stream,
@@ -102,8 +110,8 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
                 }
                 let started = speech::start_transcribe(
                     &r.q("file", ""),
-                    from_res.unwrap(),
-                    to_res.unwrap(),
+                    start,
+                    end,
                     tracks,
                     &r.q("language", ""),
                     &r.q("model", ""),
@@ -747,4 +755,60 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::HttpRequest;
+    use std::collections::HashMap;
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn speech_transcribe_malformed_query_returns_400_without_panic() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        for (start, end, tracks) in [
+            ("notanumber", "5.0", "0"),
+            ("0.0", "", "0"),
+            ("0.0", "5.0", "0,bad"),
+        ] {
+            let mut client = TcpStream::connect(addr).unwrap();
+            let (mut server_stream, _) = listener.accept().unwrap();
+
+            let mut query = HashMap::new();
+            query.insert("start".into(), start.into());
+            query.insert("end".into(), end.into());
+            query.insert("tracks".into(), tracks.into());
+            query.insert("file".into(), "demo.mp4".into());
+            let mut req = HttpRequest {
+                method: "POST".into(),
+                path: "/speech/transcribe".into(),
+                query,
+                headers: HashMap::new(),
+                body: String::new(),
+                upload_length: 0,
+                upload_reader: None,
+            };
+            let mut rr = RouteRequest {
+                stream: &mut server_stream,
+                req: &mut req,
+            };
+            let handled = handle(&mut rr);
+            assert_eq!(handled, Some(false));
+            drop(server_stream);
+
+            let mut reader = BufReader::new(&mut client);
+            let mut status = String::new();
+            reader.read_line(&mut status).unwrap();
+            assert!(
+                status.starts_with("HTTP/1.1 400"),
+                "expected 400 for ({start},{end},{tracks}), got {status}"
+            );
+            let mut rest = String::new();
+            let _ = reader.read_to_string(&mut rest);
+        }
+    }
 }

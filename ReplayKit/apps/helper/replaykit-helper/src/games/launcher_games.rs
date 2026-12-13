@@ -17,6 +17,7 @@ use windows::Win32::UI::Shell::{
 #[derive(Clone)]
 struct Entry {
     folder: String,
+    folder_chars: usize,
     name: String,
     source: String,
 }
@@ -103,7 +104,9 @@ fn add(list: &mut Vec<Entry>, folder: Option<&str>, name: Option<&str>, source: 
     if list.len() >= 5000 || !Path::new(&folder).is_dir() {
         return;
     }
-    list.push(Entry { folder: format!("{folder}\\"), name, source: source.into() });
+    let folder_lower = format!("{folder}\\").to_lowercase();
+    let folder_chars = folder_lower.chars().count();
+    list.push(Entry { folder: folder_lower, folder_chars, name, source: source.into() });
 }
 
 // every subkey of a registry folder, in both views of the machine part where a launcher may have written it
@@ -319,10 +322,10 @@ pub fn find(file: &str) -> Option<Game> {
     }
     let snapshot = state().lock().unwrap_or_else(|e| e.into_inner()).entries.clone();
     let lower = path.to_lowercase();
-    let matches: Vec<&Entry> = snapshot.iter().filter(|e| lower.starts_with(&e.folder.to_lowercase())).collect();
-    let deepest = matches.iter().map(|e| e.folder.chars().count()).max()?;
+    let matches: Vec<&Entry> = snapshot.iter().filter(|e| lower.starts_with(&e.folder)).collect();
+    let deepest = matches.iter().map(|e| e.folder_chars).max()?;
     let mut names: Vec<String> = Vec::new();
-    for e in matches.iter().filter(|e| e.folder.chars().count() == deepest) {
+    for e in matches.iter().filter(|e| e.folder_chars == deepest) {
         if !names.iter().any(|n| n.eq_ignore_ascii_case(&e.name)) {
             names.push(e.name.clone());
         }

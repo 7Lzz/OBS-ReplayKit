@@ -455,12 +455,12 @@ fn quit_locked(wait_ms: u32) -> bool {
 }
 
 pub fn quit(wait_ms: u32) -> bool {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     quit_locked(wait_ms)
 }
 
 pub fn ensure_running(title: &str, keep_secs: i32) -> ShareWindowInfo {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let mut info = hello(500);
     if info.ok && info.protocol != SHARE_WINDOW_PROTOCOL_VERSION {
         log::write(&format!(

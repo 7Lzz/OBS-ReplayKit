@@ -131,7 +131,7 @@ pub fn run_args(args: &[String]) -> i32 {
     if rest.len() == 1 && rest[0].eq_ignore_ascii_case("--prepare-theme") {
         let mut cfg = serde_json::Map::new();
         cfg.insert("scriptDir".into(), json!(constants::helper_root().to_string_lossy().to_string()));
-        state().config.lock().unwrap().config = cfg;
+        state().config.lock().unwrap_or_else(|e| e.into_inner()).config = cfg;
         let raw = serde_json::Value::Object(config::read_settings_raw());
         settings::themes_prepare_for_launch(&raw);
         return 0;
@@ -140,14 +140,14 @@ pub fn run_args(args: &[String]) -> i32 {
     if !rest.is_empty() && rest[0] == obs_process::RELAUNCH_MODE {
         let mut cfg = serde_json::Map::new();
         cfg.insert("scriptDir".into(), json!(constants::helper_root().to_string_lossy().to_string()));
-        state().config.lock().unwrap().config = cfg;
+        state().config.lock().unwrap_or_else(|e| e.into_inner()).config = cfg;
         return obs_process::run_relauncher(get_named_arg(rest, "-ObsPath"), get_named_arg(rest, "-ObsPid"));
     }
 
     if !rest.is_empty() && rest[0] == obs_process::RESTART_MODE {
         let mut cfg = serde_json::Map::new();
         cfg.insert("scriptDir".into(), json!(constants::helper_root().to_string_lossy().to_string()));
-        state().config.lock().unwrap().config = cfg;
+        state().config.lock().unwrap_or_else(|e| e.into_inner()).config = cfg;
         return obs_process::run_restart(
             get_named_arg(rest, "-ObsPid"),
             get_named_arg(rest, "-ObsWindow"),
@@ -297,7 +297,7 @@ fn run_server(args: &[String]) -> i32 {
     };
 
     write_startup_status(config_path, "starting", "");
-    state().config.lock().unwrap().config_path = PathBuf::from(config_path);
+    state().config.lock().unwrap_or_else(|e| e.into_inner()).config_path = PathBuf::from(config_path);
     config::load_config();
     config::clear_logs_at_startup();
 

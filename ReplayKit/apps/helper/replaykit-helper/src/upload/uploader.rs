@@ -34,7 +34,7 @@ pub struct UploadAuth {
 }
 
 pub fn capture_auth() -> Result<UploadAuth, String> {
-    let required = state().auth.lock().unwrap().signed_in;
+    let required = state().auth.lock().unwrap_or_else(|e| e.into_inner()).signed_in;
     let cookies = if required { auth::capture_cookies() } else { String::new() };
     if required && cookies.trim().is_empty() {
         return Err(locales::message("share.signedInStreamableSessionIsUnavailable", &[]));
@@ -195,6 +195,7 @@ pub fn start_streamable_upload(
     let clip_name_bg = clip_name.clone();
     let root_bg = clip.root.clone();
     std::thread::spawn(move || {
+        // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let cancel = guard.cancel_flag();
             let outcome = upload_worker::run(
@@ -496,7 +497,7 @@ pub fn delete_streamable_upload(clip: &SafeClipPath, expected_url: &str) -> (u16
     }
 
     let cookies = {
-        let a = state().auth.lock().unwrap();
+        let a = state().auth.lock().unwrap_or_else(|e| e.into_inner());
         if !a.signed_in {
             return (403, Some(locales::message("common.signInToStreamable", &[])));
         }

@@ -11,7 +11,7 @@ use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NA
 // what a language code of obs looks like; a code names a translation file, so nothing else is ever read as one
 fn code_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-z]{2,3}-[A-Za-z]{2,4}$").unwrap())
+    RE.get_or_init(|| Regex::new(r"^[a-z]{2,3}-[A-Za-z]{2,4}$").expect("valid language code regex"))
 }
 
 pub fn is_code(code: &str) -> bool {
@@ -85,13 +85,15 @@ pub fn windows_default(available: &[String]) -> String {
     for windows in preferred_ui_languages() {
         let mut lang_match: Option<&String> = None;
         for code in available {
-            if windows.len() >= code.len() && windows[..code.len()].eq_ignore_ascii_case(code) {
+            if windows
+                .get(..code.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(code))
+            {
                 return code.clone();
             }
             if lang_match.is_none()
-                && windows.len() >= 2
-                && code.len() >= 2
-                && windows[..2].eq_ignore_ascii_case(&code[..2])
+                && let (Some(win_lang), Some(code_lang)) = (windows.get(..2), code.get(..2))
+                && win_lang.eq_ignore_ascii_case(code_lang)
             {
                 lang_match = Some(code);
             }

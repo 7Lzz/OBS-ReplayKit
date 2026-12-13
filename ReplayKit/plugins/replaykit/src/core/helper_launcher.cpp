@@ -303,8 +303,9 @@ void HelperLauncherStop()
 	g_stopped = true;
 	if (g_watchdog)
 		g_watchdog->stop();
-	HttpRequest("POST", "/shutdown", nullptr, 500);
 	if (g_process) {
+		if (WaitForSingleObject(g_process, 0) == WAIT_TIMEOUT)
+			HttpRequest("POST", "/shutdown", nullptr, 100);
 		CloseHandle(g_process);
 		g_process = nullptr;
 	}

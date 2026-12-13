@@ -106,7 +106,7 @@ pub fn ensure_ffmpeg_alias(ffmpeg_path: &str) -> String {
         return ffmpeg_path.to_string();
     };
     let alias_path = dir.join(VIDEO_TOOLS_ENCODER_ALIAS);
-    let _g = alias_lock().lock().unwrap();
+    let _g = alias_lock().lock().unwrap_or_else(|e| e.into_inner());
     let Some(identity) = file_util::file_identity(src) else {
         return ffmpeg_path.to_string();
     };
@@ -161,14 +161,14 @@ fn tool_paths_cache() -> &'static Mutex<Option<(Value, Instant)>> {
 pub fn get_tool_paths() -> Value {
     let now = Instant::now();
     {
-        let caps = state().capabilities.lock().unwrap();
+        let caps = state().capabilities.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((ref v, at)) = *caps
             && tool_paths_fresh(v, at, now)
         {
             return v.clone();
         }
     }
-    let mut guard = tool_paths_cache().lock().unwrap();
+    let mut guard = tool_paths_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((ref v, at)) = *guard
         && tool_paths_fresh(v, at, now)
     {
@@ -204,7 +204,7 @@ pub fn ffprobe_exe() -> Option<PathBuf> {
 pub fn get_helper_capabilities(refresh: bool) -> Value {
     let now = Instant::now();
     if !refresh {
-        let guard = state().capabilities.lock().unwrap();
+        let guard = state().capabilities.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((ref v, at)) = *guard
             && tool_paths_fresh(v, at, now)
         {
@@ -212,9 +212,9 @@ pub fn get_helper_capabilities(refresh: bool) -> Value {
         }
     }
     static PROBE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    let _pg = PROBE_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let _pg = PROBE_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
     if !refresh {
-        let guard = state().capabilities.lock().unwrap();
+        let guard = state().capabilities.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((ref v, at)) = *guard
             && tool_paths_fresh(v, at, now)
         {
@@ -284,8 +284,8 @@ pub fn get_helper_capabilities(refresh: bool) -> Value {
         h264_qsv as i32,
         libx265 as i32
     ));
-    *state().capabilities.lock().unwrap() = Some((caps.clone(), now));
-    *tool_paths_cache().lock().unwrap() = Some((caps.clone(), now));
+    *state().capabilities.lock().unwrap_or_else(|e| e.into_inner()) = Some((caps.clone(), now));
+    *tool_paths_cache().lock().unwrap_or_else(|e| e.into_inner()) = Some((caps.clone(), now));
     caps
 }
 

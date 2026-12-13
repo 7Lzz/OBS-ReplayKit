@@ -24,6 +24,35 @@ use windows::core::PCWSTR;
 use crate::log::log;
 use crate::protocol::{MAGIC, PRODUCER_NONE, SharedState};
 
+fn create_signal_pair<F1, F2>(create_frame: F1, create_audio: F2) -> Option<(HANDLE, HANDLE)>
+where
+    F1: FnOnce() -> windows::core::Result<HANDLE>,
+    F2: FnOnce() -> windows::core::Result<HANDLE>,
+{
+    let frame_ev = create_frame();
+    let audio_ev = create_audio();
+    match (frame_ev, audio_ev) {
+        (Ok(fe), Ok(ae)) if !fe.0.is_null() && !ae.0.is_null() => Some((fe, ae)),
+        (fe_res, ae_res) => {
+            if let Ok(fe) = fe_res
+                && !fe.0.is_null()
+            {
+                unsafe {
+                    let _ = CloseHandle(fe);
+                }
+            }
+            if let Ok(ae) = ae_res
+                && !ae.0.is_null()
+            {
+                unsafe {
+                    let _ = CloseHandle(ae);
+                }
+            }
+            None
+        }
+    }
+}
+
 fn local_name(name: &str) -> Vec<u16> {
     crate::wide_null(&format!("Local\\{name}"))
 }
@@ -98,20 +127,17 @@ impl SharedStateHost {
 
         let frame_name = local_name(SHARE_WINDOW_FRAME_EVENT_NAME);
         let audio_name = local_name(SHARE_WINDOW_AUDIO_EVENT_NAME);
-        let frame_ev = unsafe { CreateEventW(security, false, false, PCWSTR(frame_name.as_ptr())) };
-        let audio_ev = unsafe { CreateEventW(security, false, false, PCWSTR(audio_name.as_ptr())) };
-        match (frame_ev, audio_ev) {
-            (Ok(fe), Ok(ae)) if !fe.0.is_null() && !ae.0.is_null() => {
-                self.frame_event = fe;
-                self.audio_event = ae;
-            }
-            _ => {
-                log!("could not create the share signals: {}", unsafe {
-                    GetLastError().0
-                });
-                return false;
-            }
-        }
+        let Some((fe, ae)) = create_signal_pair(
+            || unsafe { CreateEventW(security, false, false, PCWSTR(frame_name.as_ptr())) },
+            || unsafe { CreateEventW(security, false, false, PCWSTR(audio_name.as_ptr())) },
+        ) else {
+            log!("could not create the share signals: {}", unsafe {
+                GetLastError().0
+            });
+            return false;
+        };
+        self.frame_event = fe;
+        self.audio_event = ae;
         log!(
             "shared state ready ({} bytes{})",
             size,
@@ -302,5 +328,26 @@ mod tests {
         assert_eq!(backing.producer_state.load(Ordering::SeqCst), PRODUCER_NONE);
         // clear raw pointer so Drop does not call UnmapViewOfFile on heap memory
         host.state = std::ptr::null_mut();
+    }
+
+    #[test]
+    fn create_signal_pair_closes_frame_event_when_audio_event_fails() {
+        use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, GetHandleInformation};
+        use windows::core::Error;
+
+        let mut captured_frame = HANDLE::default();
+        let res = create_signal_pair(
+            || {
+                let h = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }?;
+                captured_frame = h;
+                Ok(h)
+            },
+            || Err(Error::from(ERROR_ACCESS_DENIED)),
+        );
+        assert!(res.is_none());
+        assert!(!captured_frame.0.is_null());
+        let mut flags = 0u32;
+        let still_open = unsafe { GetHandleInformation(captured_frame, &mut flags) }.is_ok();
+        assert!(!still_open, "frame_ev handle must be closed on audio_ev failure");
     }
 }

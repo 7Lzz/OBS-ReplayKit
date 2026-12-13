@@ -61,7 +61,7 @@ impl EncoderChoice {
 }
 
 fn re(pat: &str) -> Regex {
-    Regex::new(pat).unwrap()
+    Regex::new(pat).expect("valid gpu regex")
 }
 
 fn gen_label(snake: &str) -> String {
@@ -268,10 +268,14 @@ pub fn reg_query_vram(hkey: HKEY) -> i64 {
             continue;
         }
         if ty == REG_QWORD || (ty == REG_BINARY && size >= 8) {
-            return u64::from_le_bytes(buf[..8].try_into().unwrap()) as i64;
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(&buf[..8]);
+            return u64::from_le_bytes(raw) as i64;
         }
         if ty == REG_DWORD || (ty == REG_BINARY && size >= 4) {
-            let v = u32::from_le_bytes(buf[..4].try_into().unwrap());
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(&buf[..4]);
+            let v = u32::from_le_bytes(raw);
             if v == u32::MAX {
                 continue;
             }
@@ -307,7 +311,7 @@ pub fn query_video_controllers() -> Vec<(String, i64, String)> {
             if res.is_err() {
                 break;
             }
-            let sub = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let sub = String::from_utf16_lossy(&name_buf[..(name_len as usize).min(name_buf.len())]);
             if sub.len() != 4 || !sub.bytes().all(|b| b.is_ascii_digit()) {
                 continue;
             }

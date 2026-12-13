@@ -3,8 +3,18 @@ use crate::config;
 use crate::setup_log;
 use regex::Regex;
 use replaykit_shared::values::THEME_SHEET_FILE_NAME;
+use std::ffi::c_void;
 use std::fs;
 use std::sync::OnceLock;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
+
+// 20 = immersive dark mode (19 on pre-20H1), 34 = border colour, 35 = caption colour, 36 = caption text colour. COLORREF is 0x00bbggrr.
+const DWMWA_DARK: i32 = 20;
+const DWMWA_DARK_PRE20H1: i32 = 19;
+const DWMWA_BORDER_COLOR: i32 = 34;
+const DWMWA_CAPTION_COLOR: i32 = 35;
+const DWMWA_TEXT_COLOR: i32 = 36;
 
 // the page sits in an elevated installer, and the helper never writes markup, at-rules or urls into the sheet, so one that has any is not used
 fn unsafe_re() -> &'static Regex {
@@ -126,4 +136,44 @@ fn token(css: &str, name: &str, fallback: Rgb) -> Rgb {
         return fallback;
     };
     Rgb::new(((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8)
+}
+
+// applies the theme caption, border, and text colours to a titled Win32 window via DWM
+pub fn apply_title_bar_theme(hwnd: HWND, theme: &WindowTheme) {
+    let dark: i32 = if theme.dark { 1 } else { 0 };
+    let caption: u32 = theme.panel.colorref();
+    let border: u32 = theme.border.colorref();
+    let text: u32 = theme.text.colorref();
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_DARK),
+            &dark as *const i32 as *const c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_DARK_PRE20H1),
+            &dark as *const i32 as *const c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_CAPTION_COLOR),
+            &caption as *const u32 as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_BORDER_COLOR),
+            &border as *const u32 as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWINDOWATTRIBUTE(DWMWA_TEXT_COLOR),
+            &text as *const u32 as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
 }

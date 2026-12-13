@@ -1,6 +1,7 @@
 // the live program picture for page previews: the program scene drawn again at preview size without the replaykit overlays (the page draws the overlay itself, so the picture must not hold it), read back a frame late so the gpu never waits, encoded to jpeg by a worker and written into the file mapping the helper streams from
 #include "prelude.hpp"
 #include "core/program_preview.hpp"
+#include "core/graphics_device.hpp"
 #include "core/shared_values.hpp"
 
 #include <graphics/matrix4.h>
@@ -135,22 +136,27 @@ void HandOff(gs_stagesurf_t *stage)
 
 void OnRendered(void *)
 {
-	if (g_busy.load())
+	if (g_busy.load() || GraphicsStatus().Lost())
 		return;
 	if (!g_render)
 		g_render = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
+	if (!g_render)
+		return;
 	gs_texrender_reset(g_render);
-	if (!g_render || !gs_texrender_begin(g_render, g_width, g_height))
+	if (!gs_texrender_begin(g_render, g_width, g_height))
 		return;
 	DrawProgram();
 	gs_texrender_end(g_render);
 
+	gs_texture_t *tex = gs_texrender_get_texture(g_render);
+	if (!tex)
+		return;
 	gs_stagesurf_t *&stage = g_stages[g_next];
 	if (!stage)
 		stage = gs_stagesurface_create(g_width, g_height, GS_BGRA);
 	if (!stage)
 		return;
-	gs_stage_texture(stage, gs_texrender_get_texture(g_render));
+	gs_stage_texture(stage, tex);
 	g_staged[g_next] = true;
 	const int other = g_next ^ 1;
 	if (g_staged[other])
@@ -181,14 +187,8 @@ void Teardown()
 {
 	obs_remove_main_rendered_callback(OnRendered, nullptr);
 	obs_enter_graphics();
-	gs_texrender_destroy(g_render);
-	gs_stagesurface_destroy(g_stages[0]);
-	gs_stagesurface_destroy(g_stages[1]);
+	ReleaseProgramPreviewGraphics();
 	obs_leave_graphics();
-	g_render = nullptr;
-	g_stages[0] = g_stages[1] = nullptr;
-	g_staged[0] = g_staged[1] = false;
-	g_next = 0;
 	UnmapViewOfFile(g_view);
 	CloseHandle(g_mapping);
 	g_view = nullptr;
@@ -319,6 +319,22 @@ void ProgramPreviewShutdown()
 	std::lock_guard<std::mutex> lock(g_control);
 	g_shuttingDown = true;
 	StopLocked();
+}
+
+void ReleaseProgramPreviewGraphics()
+{
+	if (g_render) {
+		gs_texrender_destroy(g_render);
+		g_render = nullptr;
+	}
+	for (int i = 0; i < 2; ++i) {
+		if (g_stages[i]) {
+			gs_stagesurface_destroy(g_stages[i]);
+			g_stages[i] = nullptr;
+		}
+		g_staged[i] = false;
+	}
+	g_next = 0;
 }
 
 }

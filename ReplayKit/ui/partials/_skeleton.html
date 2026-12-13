@@ -333,11 +333,13 @@
   }
 
   // a page is kept only at the top of every list it scrolls and with nothing open over it, the state it loads in
+  var SCROLLABLES = ".scroll-area, .main, .sidebar, .box, .scroll, .list, .ed-scroll, .ed-lib-body, .deleted-body, .game-picker-list, .cmp-items, [data-skel-scroll]";
   function settledState(doc) {
     if (doc.hidden || !doc.body || doc.querySelector(TRANSIENT)) return false;
-    var all = doc.body.getElementsByTagName("*");
-    for (var i = 0; i < all.length; i++) if (all[i].scrollTop > 0) return false;
-    return !(doc.scrollingElement && doc.scrollingElement.scrollTop > 0);
+    if (doc.scrollingElement && doc.scrollingElement.scrollTop > 0) return false;
+    var scrollers = doc.body.querySelectorAll(SCROLLABLES);
+    for (var i = 0; i < scrollers.length; i++) if (scrollers[i].scrollTop > 0) return false;
+    return true;
   }
   function sameShape(a, b) {
     if (!a || !b || a.w !== b.w || a.h !== b.h || a.b.length !== b.b.length) return false;

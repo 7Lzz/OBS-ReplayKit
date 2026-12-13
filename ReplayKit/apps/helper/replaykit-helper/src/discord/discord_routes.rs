@@ -257,20 +257,22 @@ fn write_settings_disk(settings: &Value) -> Result<(), String> {
 }
 
 fn set_cover_setting(key: &str, value: &str, only_from: &[&str]) -> Result<Value, String> {
-    let settings = crate::settings::store::with_gate(|| -> Result<Value, String> {
-        let mut settings = crate::discord::read_settings_compat()?;
-        let cur = settings.get(key).and_then(Value::as_str).unwrap_or("");
-        if only_from.is_empty() || only_from.contains(&cur) {
-            if let Some(obj) = settings.as_object_mut() {
-                obj.insert(key.into(), Value::String(value.to_string()));
+    crate::settings::store::with_save_apply_lock(|| {
+        let settings = crate::settings::store::with_gate(|| -> Result<Value, String> {
+            let mut settings = crate::discord::read_settings_compat()?;
+            let cur = settings.get(key).and_then(Value::as_str).unwrap_or("");
+            if only_from.is_empty() || only_from.contains(&cur) {
+                if let Some(obj) = settings.as_object_mut() {
+                    obj.insert(key.into(), Value::String(value.to_string()));
+                }
+                settings = crate::discord::normalize_compat(&settings)?;
+                write_settings_disk(&settings)?;
             }
-            settings = crate::discord::normalize_compat(&settings)?;
-            write_settings_disk(&settings)?;
-        }
+            Ok(settings)
+        })?;
+        share_cover::apply(&settings, true);
         Ok(settings)
-    })?;
-    share_cover::apply(&settings, true);
-    Ok(settings)
+    })
 }
 
 fn get_input_monitor_type(input_name: &str) -> Result<String, String> {
@@ -451,86 +453,88 @@ fn get_share_preview_state(repair_monitoring: bool) -> Value {
 }
 
 fn set_share_preview_enabled(enabled: bool) -> Value {
-    let (settings, available, effective) = match crate::settings::store::with_gate(|| -> Result<(Value, bool, bool), String> {
-        let mut settings = crate::discord::read_settings_compat()?;
-        let available = discord_projector::test_discord_screenshare_enabled(&settings);
-        let effective = enabled && available;
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("discord_output_mode".into(), json!("projector"));
-            obj.insert("shareMode".into(), json!("projector"));
-            obj.insert("discord_projector_enabled".into(), json!(effective));
+    crate::settings::store::with_save_apply_lock(|| {
+        let (settings, available, effective) = match crate::settings::store::with_gate(|| -> Result<(Value, bool, bool), String> {
+            let mut settings = crate::discord::read_settings_compat()?;
+            let available = discord_projector::test_discord_screenshare_enabled(&settings);
+            let effective = enabled && available;
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("discord_output_mode".into(), json!("projector"));
+                obj.insert("shareMode".into(), json!("projector"));
+                obj.insert("discord_projector_enabled".into(), json!(effective));
+            }
+            settings = crate::discord::normalize_compat(&settings)?;
+            write_settings_disk(&settings)?;
+            Ok((settings, available, effective))
+        }) {
+            Ok(v) => v,
+            Err(e) => return json!({ "ok": false, "message": e }),
+        };
+
+        let mut applied: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        if enabled && !available {
+            warnings.push(locales::message("settings.discordScreenshareSupportIsDisabledIn", &[]));
         }
-        settings = crate::discord::normalize_compat(&settings)?;
-        write_settings_disk(&settings)?;
-        Ok((settings, available, effective))
-    }) {
-        Ok(v) => v,
-        Err(e) => return json!({ "ok": false, "message": e }),
-    };
 
-    let mut applied: Vec<String> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-    if enabled && !available {
-        warnings.push(locales::message("settings.discordScreenshareSupportIsDisabledIn", &[]));
-    }
+        let device_capture = settings
+            .get("recordingAudioMode")
+            .and_then(Value::as_str)
+            == Some("output_device");
+        let desired_monitor = if effective && !device_capture && !discord_stream_worker::held() {
+            "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
+        } else {
+            "OBS_MONITORING_TYPE_NONE"
+        };
+        if let Err(e) = set_desktop_audio_monitor_type(OVERLAY_SCENE_DESKTOP_AUDIO_SOURCE_NAME, desired_monitor) {
+            warnings.push(locales::message(
+                "settings.discordOutputModeWasSavedBut",
+                &[("message", e.clone())],
+            ));
+        }
 
-    let device_capture = settings
-        .get("recordingAudioMode")
-        .and_then(Value::as_str)
-        == Some("output_device");
-    let desired_monitor = if effective && !device_capture && !discord_stream_worker::held() {
-        "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
-    } else {
-        "OBS_MONITORING_TYPE_NONE"
-    };
-    if let Err(e) = set_desktop_audio_monitor_type(OVERLAY_SCENE_DESKTOP_AUDIO_SOURCE_NAME, desired_monitor) {
-        warnings.push(locales::message(
-            "settings.discordOutputModeWasSavedBut",
-            &[("message", e.clone())],
-        ));
-    }
-
-    discord_projector::stop_share_bridge();
-    let projector = if effective {
-        discord_projector::repark(Some(&settings), "")
-    } else {
-        discord_projector::disable(Some(&settings), "")
-    };
-    if projector.get("ok").and_then(Value::as_bool) == Some(true) {
-        if let Some(arr) = projector.get("applied").and_then(Value::as_array) {
-            for a in arr {
-                if let Some(s) = a.as_str() {
-                    applied.push(s.to_string());
+        discord_projector::stop_share_bridge();
+        let projector = if effective {
+            discord_projector::repark(Some(&settings), "")
+        } else {
+            discord_projector::disable(Some(&settings), "")
+        };
+        if projector.get("ok").and_then(Value::as_bool) == Some(true) {
+            if let Some(arr) = projector.get("applied").and_then(Value::as_array) {
+                for a in arr {
+                    if let Some(s) = a.as_str() {
+                        applied.push(s.to_string());
+                    }
+                }
+            }
+        } else {
+            let pmsg = projector.get("message").and_then(Value::as_str).unwrap_or("");
+            let warn = if effective {
+                locales::message("settings.obsProjectorWasNotReadyError", &[("error", pmsg.to_string())])
+            } else {
+                locales::message("settings.sharePreviewCouldNotBeDisabled", &[("error", pmsg.to_string())])
+            };
+            warnings.push(warn);
+        }
+        if let Some(arr) = projector.get("warnings").and_then(Value::as_array) {
+            for w in arr {
+                if let Some(s) = w.as_str() {
+                    warnings.push(s.to_string());
                 }
             }
         }
-    } else {
-        let pmsg = projector.get("message").and_then(Value::as_str).unwrap_or("");
-        let warn = if effective {
-            locales::message("settings.obsProjectorWasNotReadyError", &[("error", pmsg.to_string())])
-        } else {
-            locales::message("settings.sharePreviewCouldNotBeDisabled", &[("error", pmsg.to_string())])
-        };
-        warnings.push(warn);
-    }
-    if let Some(arr) = projector.get("warnings").and_then(Value::as_array) {
-        for w in arr {
-            if let Some(s) = w.as_str() {
-                warnings.push(s.to_string());
-            }
-        }
-    }
 
-    json!({
-        "ok": true,
-        "enabled": effective,
-        "available": available,
-        "settings": settings,
-        "applied": applied,
-        "warnings": warnings,
-        "message": "",
-        "restartRequired": false,
-        "restartReason": "",
+        json!({
+            "ok": true,
+            "enabled": effective,
+            "available": available,
+            "settings": settings,
+            "applied": applied,
+            "warnings": warnings,
+            "message": "",
+            "restartRequired": false,
+            "restartReason": "",
+        })
     })
 }
 

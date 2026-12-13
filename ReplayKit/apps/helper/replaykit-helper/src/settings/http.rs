@@ -296,7 +296,7 @@ pub fn get_settings_payload() -> Result<Value, String> {
         if let Some(obj) = settings.as_object_mut() {
             obj.insert("overlayOpacity".into(), json!(op));
         }
-        let _ = schema::write_settings(&settings);
+        let _ = store::with_gate(|| schema::write_settings(&settings));
     }
     // language lives in OBS user.ini, so it joins the payload only here, never the file
     if let Some(obj) = settings.as_object_mut() {
@@ -1092,48 +1092,44 @@ fn take_language(incoming: &mut Map<String, Value>) -> Result<Option<String>, St
     Ok(Some(code.to_string()))
 }
 
-fn save_apply_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
-}
-
 // language lives in OBS user.ini rather than the settings file: it is extracted and validated before saving,
 // then written to OBS once the rest has saved; switching language restarts OBS since it reads language only on start
 pub fn save_settings_from_request(body: &str) -> Result<Value, String> {
     // serialize concurrent saves without holding store::gate() across UAC prompts or slow OBS IPC
-    let _save_guard = save_apply_lock().lock().unwrap_or_else(|e| e.into_inner());
-    if body.trim().is_empty() {
-        return Err(locales::message("settings.missingSettingsBody", &[]));
-    }
-    let parsed: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
-    let Some(mut incoming) = parsed.as_object().cloned() else {
-        return Err(locales::message("settings.missingSettingsBody", &[]));
-    };
-    let language = take_language(&mut incoming)?;
-    let (mut result, restart_language) = save_settings(&incoming, language.as_deref())?;
-    if restart_language
-        && result.get("ok").and_then(Value::as_bool) == Some(true)
-        && let Some(obj) = result.as_object_mut()
-    {
-        obj.insert("restartRequired".into(), Value::Bool(true));
-        let empty_reason = obj
-            .get("restartReason")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty);
-        if empty_reason {
-            obj.insert(
-                "restartReason".into(),
-                Value::String(locales::message(
-                    "settings.changingLanguageRequiresObsRestart",
-                    &[],
-                )),
-            );
+    store::with_save_apply_lock(|| {
+        if body.trim().is_empty() {
+            return Err(locales::message("settings.missingSettingsBody", &[]));
         }
-    }
-    if let Some(saved) = result.get_mut("settings").and_then(Value::as_object_mut) {
-        saved.insert("language".into(), Value::String(locales::picked()));
-    }
-    Ok(result)
+        let parsed: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+        let Some(mut incoming) = parsed.as_object().cloned() else {
+            return Err(locales::message("settings.missingSettingsBody", &[]));
+        };
+        let language = take_language(&mut incoming)?;
+        let (mut result, restart_language) = save_settings(&incoming, language.as_deref())?;
+        if restart_language
+            && result.get("ok").and_then(Value::as_bool) == Some(true)
+            && let Some(obj) = result.as_object_mut()
+        {
+            obj.insert("restartRequired".into(), Value::Bool(true));
+            let empty_reason = obj
+                .get("restartReason")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty);
+            if empty_reason {
+                obj.insert(
+                    "restartReason".into(),
+                    Value::String(locales::message(
+                        "settings.changingLanguageRequiresObsRestart",
+                        &[],
+                    )),
+                );
+            }
+        }
+        if let Some(saved) = result.get_mut("settings").and_then(Value::as_object_mut) {
+            saved.insert("language".into(), Value::String(locales::picked()));
+        }
+        Ok(result)
+    })
 }
 
 fn save_settings(
@@ -1233,7 +1229,7 @@ fn save_settings(
     }
 
     if test_screenshare_capture_only_request(incoming) {
-        schema::write_settings(&settings)?;
+        store::with_gate(|| schema::write_settings(&settings))?;
         let preset = recording::get_preset_spec(
             settings.get("recordingPreset").and_then(Value::as_str).unwrap_or(""),
             &settings,
@@ -1258,11 +1254,11 @@ fn save_settings(
                 restart_language,
             ));
         }
-        schema::write_settings(&settings)?;
+        store::with_gate(|| schema::write_settings(&settings))?;
         return Ok((wrap_live(settings, &hotkey_release, &live), restart_language));
     }
 
-    schema::write_settings(&settings)?;
+    store::with_gate(|| schema::write_settings(&settings))?;
 
     if test_only_storage_limit_changed(&previous, &settings)
         || test_only_keys_changed(&previous, &settings, BEHAVIOR_KEYS)

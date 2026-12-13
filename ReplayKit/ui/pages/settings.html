@@ -1464,7 +1464,7 @@
     els.screenshareGameOverrideList.innerHTML = state.screenshareGameOverrides.map((item, index) => {
       const sub = item.className ? item.className : item.exeName;
       raLoadIcon(item.exeName);
-      return '<div class="game-rule-row" data-index="' + index + '">' +
+      return '<div class="game-rule-row" data-index="' + index + '" data-exe="' + escapeHtml(item.exeName.toLowerCase()) + '">' +
         '<span class="game-rule-ic">' + raIconHtml(item.exeName, "audio/game") + '</span>' +
         '<div class="game-rule-text"><div class="game-rule-main" translate="no">' + escapeHtml(item.label) + '</div>' +
         '<div class="game-rule-sub" translate="no">' + escapeHtml(sub) + '</div></div>' +
@@ -1472,15 +1472,17 @@
         '<svg viewBox="0 0 16 16" aria-hidden="true">' + ((window.RK_ICONS || {})["action/backspace"] || "").replace(/^<svg[^>]*>/i, "").replace(/<\/svg>\s*$/i, "") + '</svg>' +
         '</button></div>';
     }).join("");
-    els.screenshareGameOverrideList.querySelectorAll(".game-rule-remove").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.screenshareGameOverrides.splice(parseInt(btn.dataset.index, 10), 1);
-        renderScreenshareGameOverrides();
-        syncScreenshareCaptureFields();
-        markDirty();
-      });
-    });
   }
+  els.screenshareGameOverrideList.addEventListener("click", (e) => {
+    const btn = e.target.closest(".game-rule-remove");
+    if (!btn) return;
+    const index = parseInt(btn.dataset.index, 10);
+    if (!Number.isFinite(index) || index < 0 || index >= state.screenshareGameOverrides.length) return;
+    state.screenshareGameOverrides.splice(index, 1);
+    renderScreenshareGameOverrides();
+    syncScreenshareCaptureFields();
+    markDirty();
+  });
 
   function addScreenshareGameOverride() {
     const option = selectedComboOption(els.screenshareGameOverridePicker);
@@ -3197,7 +3199,23 @@
   });
   els.shareCoverVideoSound.addEventListener("change", () => { readUi(); syncShareCoverRows(); markDirty(); });
   if (SETTING_LIMITS.shareCoverTextMaxLength) els.shareCoverText.maxLength = SETTING_LIMITS.shareCoverTextMaxLength;
-  els.shareCoverText.addEventListener("input", () => { readUi(); syncShareCoverRows(); markDirty(); });
+  let shareCoverTextTimer = 0;
+  function refreshShareCoverTextPreview() {
+    clearTimeout(shareCoverTextTimer);
+    shareCoverTextTimer = 0;
+    if (window.RKShareCardEditor) RKShareCardEditor.refresh();
+  }
+  els.shareCoverText.addEventListener("input", () => {
+    state.share_cover_text = coverTextValue(els.shareCoverText.value);
+    markDirty();
+    clearTimeout(shareCoverTextTimer);
+    shareCoverTextTimer = setTimeout(refreshShareCoverTextPreview, 120);
+  });
+  els.shareCoverText.addEventListener("change", () => {
+    readUi();
+    refreshShareCoverTextPreview();
+    markDirty();
+  });
   [
     [els.shareCoverTextColor, els.shareCoverTextColorValue, "share_cover_text_color", "resetShareCoverTextColor"],
     [els.shareCoverBoxColor, els.shareCoverBoxColorValue, "share_cover_box_color", "resetShareCoverBoxColor"],
@@ -3389,12 +3407,24 @@
       .then((res) => (res.ok ? res.blob() : null))
       .then((blob) => {
         const prev = raIcons.get(key);
-        if (typeof prev === "string") URL.revokeObjectURL(prev);
-        raIcons.set(key, blob ? URL.createObjectURL(blob) : false);
-        renderRecordingAudio();
-        // the auto game list shows the same icons; keep its disabled state in sync with capture mode
-        renderScreenshareGameOverrides();
-        syncScreenshareCaptureFields();
+        const nextUrl = blob ? URL.createObjectURL(blob) : false;
+        raIcons.set(key, nextUrl);
+        if (blob || typeof prev === "string") {
+          renderRecordingAudio();
+          // update matching game-override icons in place instead of rebuilding the whole override list
+          if (els.screenshareGameOverrideList) {
+            const iconHtml = raIconHtml(exe, "audio/game");
+            els.screenshareGameOverrideList.querySelectorAll(".game-rule-row").forEach((row) => {
+              if (row.dataset.exe === key) {
+                const ic = row.querySelector(".game-rule-ic");
+                if (ic) ic.innerHTML = iconHtml;
+              }
+            });
+          }
+        }
+        if (typeof prev === "string" && prev !== nextUrl) {
+          requestAnimationFrame(() => URL.revokeObjectURL(prev));
+        }
       })
       .catch(() => { raIcons.set(key, false); });
   }

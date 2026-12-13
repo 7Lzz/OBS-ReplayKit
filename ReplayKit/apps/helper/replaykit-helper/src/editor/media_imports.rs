@@ -228,7 +228,7 @@ where
 fn store(temp: &Path, id: &str, ext: &str, name: &str) -> std::io::Result<Value> {
     let dir = root_dir().join(id);
     {
-        let _g = store_gate().lock().unwrap();
+        let _g = store_gate().lock().unwrap_or_else(|e| e.into_inner());
         if !dir.join(CACHE_DONE_MARKER).is_file() {
             file_util::clip_cache_prune(&dir);
             if dir.exists() {

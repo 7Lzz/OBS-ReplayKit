@@ -45,6 +45,12 @@ window.RKScreenshots = {
     const kind = RKScreenshots.KINDS[options.kind || "screenshot"];
     // the words of a gallery are whole sentences per kind, so a translation never has to join a noun into one
     const say = (screenshotText, gifText) => kind.list === "gifs" ? gifText : screenshotText;
+    const escapeHtml = (s) => String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
     const area = document.getElementById(kind.area);
     const grid = document.getElementById(kind.grid);
     const empty = document.getElementById(kind.empty);
@@ -250,12 +256,13 @@ window.RKScreenshots = {
       const body = document.createElement("div");
       body.className = "body";
       const deleteLabel = say(RK_M("clips.deleteScreenshot"), RK_M("clips.deleteGif"));
-      const deleteAttrs = 'data-delete-kind="' + kind.noun.toLowerCase() + '"' + (kind.deleteLabel ? ' data-delete-label="' + kind.deleteLabel + '"' : "");
+      const deleteLabelEsc = escapeHtml(deleteLabel);
+      const deleteAttrs = 'data-delete-kind="' + escapeHtml(kind.noun.toLowerCase()) + '"';
       body.innerHTML =
         '<div class="title-row"><span class="name" translate="no"></span>' +
         '<button class="icon-mini-btn edit-btn" data-tooltip="Rename" aria-label="Rename" type="button" data-i18n-aria-label="common.rename" data-i18n-data-tooltip="common.rename">' + svg(icons.EDIT) + "</button>" +
         '<div class="title-actions">' +
-          '<button class="icon-mini-btn delete-btn" ' + deleteAttrs + ' data-tooltip="' + deleteLabel + '" aria-label="' + deleteLabel + '" type="button">' + svg(icons.TRASH_DUAL) + '<span class="delete-confirm-text" data-i18n="common.delete2"></span></button>' +
+          '<button class="icon-mini-btn delete-btn" ' + deleteAttrs + ' data-tooltip="' + deleteLabelEsc + '" aria-label="' + deleteLabelEsc + '" type="button">' + svg(icons.TRASH_DUAL) + '<span class="delete-confirm-text" data-i18n="common.delete2"></span></button>' +
           '<div class="menu-container"><button class="icon-mini-btn menu-btn" data-tooltip="More options" aria-label="More options" type="button" data-i18n-aria-label="common.moreOptions" data-i18n-data-tooltip="common.moreOptions">' + svg(icons.MORE) + "</button>" +
             '<div class="menu-dropdown" data-skel="skip">' +
               '<div class="menu-heading" data-i18n="clips.share"></div>' +
@@ -264,8 +271,8 @@ window.RKScreenshots = {
               '<div class="menu-item" data-act="rename">' + svg(icons.EDIT).replace("<svg", '<svg class="menu-item-icon"') + "<span data-i18n='clips.editName'></span></div>" +
               '<div class="menu-item" data-act="reveal">' + svg(icons.FOLDER_OPEN).replace("<svg", '<svg class="menu-item-icon"') + "<span data-i18n='clips.openFileLocation'></span></div>" +
               '<div class="menu-separator"></div>' +
-              '<div class="menu-item delete-menu-item delete-btn" data-act="delete" ' + deleteAttrs + ' role="button" tabindex="0" aria-label="' + deleteLabel + '">' + svg(icons.TRASH_DUAL).replace("<svg", '<svg class="menu-item-icon"') + '<span class="menu-item-label" data-i18n="common.delete"></span></div>' +
-              '<div class="menu-item delete-menu-item delete-btn perm-delete-item" data-act="delete-permanent" data-delete-permanent="true" ' + deleteAttrs + ' role="button" tabindex="0" aria-label="' + RK_M("clips.permanentlyDelete") + '">' + svg(icons.TRASH_DELETE).replace("<svg", '<svg class="menu-item-icon"') + '<span class="menu-item-label" data-i18n="clips.permanentlyDelete"></span></div>' +
+              '<div class="menu-item delete-menu-item delete-btn" data-act="delete" ' + deleteAttrs + ' role="button" tabindex="0" aria-label="' + deleteLabelEsc + '">' + svg(icons.TRASH_DUAL).replace("<svg", '<svg class="menu-item-icon"') + '<span class="menu-item-label" data-i18n="common.delete"></span></div>' +
+              '<div class="menu-item delete-menu-item delete-btn perm-delete-item" data-act="delete-permanent" data-delete-permanent="true" ' + deleteAttrs + ' role="button" tabindex="0" aria-label="' + escapeHtml(RK_M("clips.permanentlyDelete")) + '">' + svg(icons.TRASH_DELETE).replace("<svg", '<svg class="menu-item-icon"') + '<span class="menu-item-label" data-i18n="clips.permanentlyDelete"></span></div>' +
             "</div></div>" +
         "</div></div>" +
         '<div class="meta"></div>';
@@ -277,7 +284,7 @@ window.RKScreenshots = {
       const copyButton = document.createElement("button");
       copyButton.type = "button";
       copyButton.className = "btn action-link-btn";
-      copyButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">' + icons.CLIPBOARD + '</svg><span class="btn-label">' + kind.copyLabel + '</span>';
+      copyButton.innerHTML = '<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">' + icons.CLIPBOARD + '</svg><span class="btn-label">' + escapeHtml(kind.copyLabel) + '</span>';
       copyButton.addEventListener("click", event => { event.stopPropagation(); copy(currentRow(), copyButton); });
       actions.appendChild(copyButton);
       card.append(picture, body, actions);

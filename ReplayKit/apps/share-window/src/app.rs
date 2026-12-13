@@ -1,7 +1,7 @@
 // the share window as a whole: shows live frames while obs sends them and the card while it is away, and closes itself once obs stayed away for the keep time, unless the helper said obs is coming back
 use std::ffi::c_void;
-use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use replaykit_shared::values::SHARE_WINDOW_PROTOCOL_VERSION;
 use windows::Win32::Foundation::{COLORREF, CloseHandle, HANDLE, WAIT_OBJECT_0};
@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use crate::audio_out::{AudioOut, load_card_sound};
+use crate::audio_out::{AudioOut, CardSound, load_card_sound};
 use crate::card::{CardImage, load_card_image};
 use crate::card_video::{CardVideo, VideoFrame};
 use crate::control_pipe::ControlPipe;
@@ -208,6 +208,68 @@ pub struct Options {
     pub keep_seconds: i64,
 }
 
+struct DecodedSound {
+    generation: u64,
+    sound: Option<Arc<CardSound>>,
+    volume: f32,
+}
+
+struct SoundLoadCoordinator {
+    sound_gen: u64,
+    pending: Arc<Mutex<Option<DecodedSound>>>,
+}
+
+impl SoundLoadCoordinator {
+    fn new() -> Self {
+        Self {
+            sound_gen: 0,
+            pending: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn bump(&mut self) -> u64 {
+        self.sound_gen = self.sound_gen.wrapping_add(1);
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.sound_gen
+    }
+
+    fn spawn_decode(&mut self, path: String, volume: f32) {
+        self.spawn_decode_with(path, volume, load_card_sound);
+    }
+
+    fn spawn_decode_with<F>(&mut self, path: String, volume: f32, loader: F)
+    where
+        F: FnOnce(&str) -> Option<CardSound> + Send + 'static,
+    {
+        let generation = self.bump();
+        let pending = Arc::clone(&self.pending);
+        std::thread::spawn(move || {
+            let sound = loader(&path).map(Arc::new);
+            let mut slot = pending.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_none_or(|prev| generation >= prev.generation) {
+                *slot = Some(DecodedSound {
+                    generation,
+                    sound,
+                    volume,
+                });
+            }
+        });
+    }
+
+    fn apply_if_ready(&mut self, live: bool, audio: &AudioOut) -> bool {
+        let ready = self.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(item) = ready else {
+            return false;
+        };
+        if item.generation == self.sound_gen && !live {
+            audio.set_card_sound(item.sound, item.volume);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 pub struct ShareApp {
     // drop worker threads before shared memory, window, and security descriptor they reference
     audio: AudioOut,
@@ -224,6 +286,7 @@ pub struct ShareApp {
     card_path: String,
     sound_path: String,
     sound_volume: f32,
+    sound_loader: SoundLoadCoordinator,
 
     media_foundation: bool,
     video: CardVideo,
@@ -281,6 +344,7 @@ impl ShareApp {
             card_path: String::new(),
             sound_path: String::new(),
             sound_volume: 0.0,
+            sound_loader: SoundLoadCoordinator::new(),
             media_foundation: false,
             video: CardVideo::new(),
             video_path: String::new(),
@@ -621,14 +685,16 @@ impl ShareApp {
                 self.video.play(now);
                 self.card_shown_at = now;
             }
-            // the card shows only while obs is away, so its sound is decoded as it comes up rather than held in memory the whole time obs runs
-            let sound = if !self.live && !self.sound_path.is_empty() {
-                load_card_sound(&self.sound_path).map(std::sync::Arc::new)
+            // the card shows only while obs is away, so its sound is decoded on a background thread as it comes up rather than held in memory or blocking the present loop
+            if !self.live && !self.sound_path.is_empty() {
+                self.sound_loader
+                    .spawn_decode(self.sound_path.clone(), self.sound_volume);
             } else {
-                None
-            };
-            self.audio.set_card_sound(sound, self.sound_volume);
+                self.sound_loader.bump();
+                self.audio.set_card_sound(None, self.sound_volume);
+            }
         }
+        self.sound_loader.apply_if_ready(self.live, &self.audio);
         self.audio.set_card_showing(!self.live);
 
         // live frames are presented as obs sends them, which also carries the card fading out; a card that fades in or moves is presented on its own schedule at the obs rate, and a still one every REPRESENT_MS
@@ -896,7 +962,9 @@ impl ShareApp {
             }
             "SOUND" => {
                 if rest == "none" {
+                    self.sound_loader.bump();
                     self.sound_path.clear();
+                    self.sound_volume = 0.0;
                     self.audio.set_card_sound(None, 0.0);
                     return ok_json();
                 }
@@ -910,20 +978,17 @@ impl ShareApp {
                 if !usable_file(path) {
                     return fail_json("sound takes none, or a volume and a wav path");
                 }
-                let Some(sound) = load_card_sound(path) else {
-                    return fail_json("the sound could not be read");
-                };
                 self.sound_path = path.to_string();
                 self.sound_volume = (volume as f32) / 100.0;
-                // the decoded sound is held only while the card shows, see tick
-                self.audio.set_card_sound(
-                    if self.live {
-                        None
-                    } else {
-                        Some(std::sync::Arc::new(sound))
-                    },
-                    self.sound_volume,
-                );
+                // the decoded sound is held only while the card shows; decode off-thread so the present loop never hitches
+                if self.live {
+                    self.sound_loader.bump();
+                    self.audio.set_card_sound(None, self.sound_volume);
+                } else {
+                    self.audio.set_card_sound(None, self.sound_volume);
+                    self.sound_loader
+                        .spawn_decode(self.sound_path.clone(), self.sound_volume);
+                }
                 ok_json()
             }
             "QUIT" => {
@@ -1018,5 +1083,120 @@ mod tests {
         assert_eq!(parse_double("59.94", 1.0, 1000.0), Some(59.94));
         assert_eq!(parse_double("NaN", 1.0, 1000.0), None);
         assert_eq!(parse_double("0.5", 1.0, 1000.0), None);
+    }
+
+    fn fake_sound(sample: f32) -> CardSound {
+        CardSound {
+            samples: vec![sample; 4],
+            sample_rate: 48000,
+            channels: 2,
+        }
+    }
+
+    #[test]
+    fn async_sound_loader_rejects_stale_generation_and_live_transitions() {
+        let audio = AudioOut::new();
+        let mut loader = SoundLoadCoordinator::new();
+
+        // start decode gen 1, then supersede it with SOUND none (gen 2) before gen 1 finishes
+        let (tx1, rx1) = std::sync::mpsc::channel();
+        loader.spawn_decode_with("first.wav".into(), 0.5, move |_| {
+            let _ = rx1.recv();
+            Some(fake_sound(0.25))
+        });
+        let gen_after_bump = loader.bump();
+        assert_eq!(gen_after_bump, 2);
+        let _ = tx1.send(());
+        // wait briefly for background thread to publish
+        for _ in 0..50 {
+            if loader.pending.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!loader.apply_if_ready(false, &audio));
+        assert!(audio.state_json().contains("\"cardSound\":false"));
+
+        // start decode gen 3, then transition live=true (gen 4) before applying
+        loader.spawn_decode_with("second.wav".into(), 0.75, |_| Some(fake_sound(0.5)));
+        for _ in 0..50 {
+            if loader.pending.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        loader.bump(); // live transition
+        assert!(!loader.apply_if_ready(true, &audio));
+        assert!(audio.state_json().contains("\"cardSound\":false"));
+
+        // matching gen when !live applies cleanly
+        loader.spawn_decode_with("third.wav".into(), 0.9, |_| Some(fake_sound(0.75)));
+        let mut applied = false;
+        for _ in 0..50 {
+            if loader.apply_if_ready(false, &audio) {
+                applied = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(applied);
+        assert!(audio.state_json().contains("\"cardSound\":true"));
+    }
+
+    #[test]
+    fn async_sound_loader_rapid_a_none_b_live_race() {
+        let audio = AudioOut::new();
+        let mut loader = SoundLoadCoordinator::new();
+
+        // SOUND A (gen 1, slow) -> SOUND none (gen 2) -> SOUND B (gen 3, fast)
+        let (tx_a, rx_a) = std::sync::mpsc::channel();
+        loader.spawn_decode_with("a.wav".into(), 0.25, move |_| {
+            let _ = rx_a.recv();
+            Some(fake_sound(0.11))
+        });
+        assert_eq!(loader.bump(), 2); // SOUND none
+        loader.spawn_decode_with("b.wav".into(), 0.80, |_| Some(fake_sound(0.77)));
+
+        // Wait for B to apply cleanly while A is still blocked
+        let mut applied_b = false;
+        for _ in 0..50 {
+            if loader.apply_if_ready(false, &audio) {
+                applied_b = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(applied_b);
+        assert!(audio.state_json().contains("\"cardSound\":true"));
+
+        // Now A finishes late and writes gen 1 into pending after B was already taken
+        let _ = tx_a.send(());
+        for _ in 0..50 {
+            if loader.pending.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Must be rejected and leave B intact
+        assert!(!loader.apply_if_ready(false, &audio));
+        assert!(audio.state_json().contains("\"cardSound\":true"));
+
+        // Transition live=true while a new decode C (gen 4) is in flight
+        let (tx_c, rx_c) = std::sync::mpsc::channel();
+        loader.spawn_decode_with("c.wav".into(), 0.90, move |_| {
+            let _ = rx_c.recv();
+            Some(fake_sound(0.99))
+        });
+        assert_eq!(loader.bump(), 5); // live=true bump
+        audio.set_card_sound(None, 0.90);
+        let _ = tx_c.send(());
+        for _ in 0..50 {
+            if loader.pending.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!loader.apply_if_ready(true, &audio));
+        assert!(audio.state_json().contains("\"cardSound\":false"));
     }
 }

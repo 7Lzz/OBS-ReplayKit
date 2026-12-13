@@ -1,7 +1,7 @@
 // OBS hotkey sync, hotkey capture lease, and open-clips hotkey push
 use crate::locales;
 use crate::pipe_client;
-use crate::settings::{obs_config, schema};
+use crate::settings::{obs_config, schema, store};
 use crate::state::state;
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
@@ -136,7 +136,7 @@ pub fn sync_hotkeys_from_obs(mut settings: Value) -> Value {
     settings = sync_recording_keybind_from_obs(settings);
     settings = sync_screenshot_keybind_from_obs(settings);
     if before != hotkey_signature(&settings) {
-        let _ = schema::write_settings(&settings);
+        let _ = store::with_gate(|| schema::write_settings(&settings));
     }
     settings
 }
@@ -167,7 +167,7 @@ pub fn sync_replay_buffer_seconds_from_obs(mut settings: Value) -> Value {
     if let Some(obj) = settings.as_object_mut() {
         obj.insert("replaySeconds".into(), json!(clamped));
     }
-    let _ = schema::write_settings(&settings);
+    let _ = store::with_gate(|| schema::write_settings(&settings));
     settings
 }
 

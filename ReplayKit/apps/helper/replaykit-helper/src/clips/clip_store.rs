@@ -266,13 +266,13 @@ pub fn update_folder(
     )
 }
 
-pub fn set_transcode(path: &Path, shortcode: &str, status: i32, percent: i32) -> bool {
+pub fn set_transcode_checked(path: &Path, shortcode: &str, status: i32, percent: i32) -> io::Result<bool> {
     if shortcode.is_empty() {
-        return false;
+        return Ok(false);
     }
     let mut found = false;
     let url_match = format!("https://streamable.com/{shortcode}");
-    let _ = update(
+    update(
         path,
         |db| {
             let mut changed = false;
@@ -325,6 +325,58 @@ pub fn set_transcode(path: &Path, shortcode: &str, status: i32, percent: i32) ->
             Ok(changed)
         },
         0,
-    );
-    found
+    )?;
+    Ok(found)
+}
+
+pub fn set_transcode(path: &Path, shortcode: &str, status: i32, percent: i32) -> bool {
+    set_transcode_checked(path, shortcode, status, percent).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reentrant_with_lock_fails_fast_with_busy_message() {
+        let dir = std::env::temp_dir().join(format!("rk_clip_store_reent_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("clips_db.json");
+        let expected = locales::message("clips.clipDatabaseIsBusy", &[]);
+        let res = with_lock(&db, |p| {
+            let inner = with_lock(p, |_| Ok(()));
+            assert_eq!(inner.unwrap_err(), expected);
+            Ok(())
+        });
+        assert!(res.is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reentrant_read_and_update_fail_fast_and_release_guard_on_error() {
+        let dir = std::env::temp_dir().join(format!("rk_clip_store_reent2_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("clips_db.json");
+        let alt_db = dir.join(".").join("CLIPS_DB.JSON");
+        let folder = dir.join("clips");
+        let expected = locales::message("clips.clipDatabaseIsBusy", &[]);
+
+        let err_res: Result<(), String> = with_lock(&db, |_| {
+            let r_err = read(&alt_db, |_| Ok(()), 0).unwrap_err();
+            assert_eq!(r_err.to_string(), expected);
+            let u_err = update(&alt_db, |_| Ok(false), 0).unwrap_err();
+            assert_eq!(u_err.to_string(), expected);
+            let rf_err = read_folder(&alt_db, &folder, |_| Ok(())).unwrap_err();
+            assert_eq!(rf_err.to_string(), expected);
+            let uf_err = update_folder(&alt_db, &folder, |_| Ok(false)).unwrap_err();
+            assert_eq!(uf_err.to_string(), expected);
+            Err("outer-error".to_string())
+        });
+        assert_eq!(err_res.unwrap_err(), "outer-error");
+
+        // thread-local guard must be cleared after outer error so subsequent lock succeeds
+        let after = with_lock(&db, |_| Ok(99));
+        assert_eq!(after.unwrap(), 99);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

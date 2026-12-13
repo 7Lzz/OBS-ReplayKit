@@ -21,6 +21,13 @@ constexpr int kGraphicsRestartDelayMs = 5000;
 
 // generic obs-lifecycle confirm (Exit / Restart). plain QMessageBox on purpose -- it should read like obss own dialogs, not the in-obs themed sheet. non-modal + single-instance: pressing the tray item again drops the box that is showing and pops a fresh one instead of stacking or being ignored.
 QPointer<QMessageBox> g_lifecycleBox;
+QList<QPointer<QMessageBox>> g_openBoxes;
+
+void TrackBox(QMessageBox *box)
+{
+	g_openBoxes.erase(std::remove_if(g_openBoxes.begin(), g_openBoxes.end(), [](const QPointer<QMessageBox> &p) { return p.isNull(); }), g_openBoxes.end());
+	g_openBoxes.append(QPointer<QMessageBox>(box));
+}
 
 void ReportActionFailure(const QString &title, const std::string &response);
 
@@ -38,6 +45,7 @@ void ShowLifecycleConfirm(const QString &title, const QString &body, const char 
 	});
 	QObject::connect(box, &QMessageBox::finished, box, &QObject::deleteLater);
 	g_lifecycleBox = box;
+	TrackBox(box);
 	box->show();
 	box->raise();
 	box->activateWindow();
@@ -55,6 +63,7 @@ void ReportActionFailure(const QString &title, const std::string &response)
 		[title, text]() {
 			auto *box = new QMessageBox(QMessageBox::Warning, title, text, QMessageBox::Ok, nullptr);
 			QObject::connect(box, &QMessageBox::finished, box, &QObject::deleteLater);
+			TrackBox(box);
 			box->show();
 			box->raise();
 			box->activateWindow();
@@ -205,6 +214,21 @@ void GroupInputOverlay()
 			blog(LOG_WARNING, "[replaykit] input overlay group: %s or %s is not in the current scene", kWasdSourceName, kMouseSourceName);
 	}
 	obs_source_release(current);
+}
+
+void UnloadObsActions()
+{
+	if (g_lifecycleBox) {
+		g_lifecycleBox->close();
+		delete g_lifecycleBox.data();
+	}
+	for (const QPointer<QMessageBox> &box : g_openBoxes) {
+		if (box) {
+			box->close();
+			delete box.data();
+		}
+	}
+	g_openBoxes.clear();
 }
 
 } // namespace rk

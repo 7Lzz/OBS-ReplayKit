@@ -187,7 +187,30 @@
   window.addEventListener("resize", reposition);
   window.addEventListener("scroll", hide, true);
 
-  // pulls native title= attributes onto data-tooltip so an existing page gets the modern tip without every element being rewritten by hand, and keeps doing it for markup added later.
+  // pulls native title= attributes onto data-tooltip and wires .control-note aria-describedby on existing and later-added markup through one observer.
+  var noteCount = 0;
+  function prepareNotes(root) {
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 9)) return;
+    var notes = Array.from(root.querySelectorAll(".control-note:not([data-note-ready])"));
+    if (root.nodeType === 1 && root.matches(".control-note:not([data-note-ready])")) notes.unshift(root);
+    notes.forEach(function (note) {
+      if (!note.isConnected) return;
+      note.dataset.noteReady = "true";
+      if (!note.id) {
+        var id;
+        do { id = "control-note-" + (++noteCount); } while (document.getElementById(id));
+        note.id = id;
+      }
+      var row = note.closest(".form-row, .ed-row, .trim-mode-row, .check-row");
+      if (!row || note.closest(".theme-section-title, .ed-sec-head, .ovp-hint")) return;
+      if (note.closest(".label") && !note.closest(".page")) row.appendChild(note);
+      var controls = row.classList.contains("ed-row") ? row.querySelectorAll("input, select, button, [role=combobox]")
+        : [row.querySelector("input, select, [role=combobox], .mic-test > button")];
+      controls.forEach(function (control) {
+        if (control) control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), note.id].filter(Boolean).join(" "));
+      });
+    });
+  }
   function adopt(root) {
     var nodes = [];
     if (root && root.nodeType === 1 && root.hasAttribute("title")) nodes.push(root);
@@ -201,18 +224,28 @@
   }
   var watched = new WeakSet();
   function watch(root) {
-    if (watched.has(root)) return;
+    if (!root || watched.has(root)) return;
     watched.add(root);
     adopt(root);
+    prepareNotes(root);
     new MutationObserver(function (changes) {
       changes.forEach(function (change) {
         if (change.type === "attributes") adopt(change.target);
-        else change.addedNodes.forEach(adopt);
+        else change.addedNodes.forEach(function (node) {
+          adopt(node);
+          prepareNotes(node);
+        });
       });
     }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
   }
-  if (document.body) watch(document.body);
-  else document.addEventListener("DOMContentLoaded", function () { watch(document.body); }, { once:true });
+  if (document.body) {
+    watch(document.body);
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function () { adopt(document.body); prepareNotes(document.body); }, { once:true });
+    }
+  } else {
+    document.addEventListener("DOMContentLoaded", function () { watch(document.body); }, { once:true });
+  }
 
   window.RKTooltip = {
     show: show,
@@ -223,40 +256,5 @@
     // fn(el) -> true to mute the tip for that control, e.g. while its own menu is open
     suppressWhen: function (fn) { if (typeof fn === "function") suppress = fn; },
   };
-})();
-</script>
-<script>
-(function () {
-  var count = 0;
-  function prepareNotes(root) {
-    if (root.nodeType !== 1 && root.nodeType !== 9) return;
-    var notes = Array.from(root.querySelectorAll(".control-note:not([data-note-ready])"));
-    if (root.nodeType === 1 && root.matches(".control-note:not([data-note-ready])")) notes.unshift(root);
-    notes.forEach(function (note) {
-      if (!note.isConnected) return;
-      note.dataset.noteReady = "true";
-      if (!note.id) {
-        var id;
-        do { id = "control-note-" + (++count); } while (document.getElementById(id));
-        note.id = id;
-      }
-      var row = note.closest(".form-row, .ed-row, .trim-mode-row, .check-row");
-      if (!row || note.closest(".theme-section-title, .ed-sec-head, .ovp-hint")) return;
-      if (note.closest(".label") && !note.closest(".page")) row.appendChild(note);
-      var controls = row.classList.contains("ed-row") ? row.querySelectorAll("input, select, button, [role=combobox]")
-        : [row.querySelector("input, select, [role=combobox], .mic-test > button")];
-      controls.forEach(function (control) {
-        if (control) control.setAttribute("aria-describedby", [control.getAttribute("aria-describedby"), note.id].filter(Boolean).join(" "));
-      });
-    });
-  }
-  function start() {
-    prepareNotes(document);
-    new MutationObserver(function (changes) {
-      changes.forEach(function (change) { change.addedNodes.forEach(prepareNotes); });
-    }).observe(document.body, { childList:true, subtree:true });
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once:true });
-  else start();
 })();
 </script>

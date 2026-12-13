@@ -13,6 +13,7 @@
 #include "chrome/title_keybind_badge.hpp"
 #include "core/async.hpp"
 #include "core/dev_log.hpp"
+#include "core/draw_util.hpp"
 #include "core/helper_client.hpp"
 #include "core/json_lite.hpp"
 #include "core/native_hotkeys.hpp"
@@ -136,6 +137,7 @@ void ApplyNotifyThemeColors(const std::string &settingsBody)
 	}
 	if (!changed)
 		return;
+	ClearTintedSvgCache();
 	AnchoredPanel::SetGround(g_notifySurface);
 	RefreshNotifyBadges();
 	ShellRepaintChrome();

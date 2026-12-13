@@ -94,7 +94,7 @@ fn new_item(kind: &str, key: &str, title: &str, body: &str, url: &str, link_labe
 }
 
 pub fn get() -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     snapshot(read_items())
 }
 
@@ -106,7 +106,7 @@ pub fn add(kind: &str, key: &str, title: &str, body: &str, url: &str, link_label
             "message": locales::message("notifications.notificationNeedsATitle", &[]),
         });
     }
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let mut items = read_items();
     if !key.is_empty() {
         for item in &mut items {
@@ -143,7 +143,7 @@ pub fn announce(
         return false;
     }
     {
-        let _g = gate().lock().unwrap();
+        let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
         let items = read_items();
         let mut keep: Vec<Value> = items
             .into_iter()
@@ -160,7 +160,7 @@ pub fn forget(key: &str) {
     if key.is_empty() {
         return;
     }
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let items = read_items();
     let before = items.len();
     let keep: Vec<Value> = items
@@ -177,7 +177,7 @@ pub fn dismiss_key(key: &str) {
 }
 
 pub fn mark_read(id: &str) -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let mut items = read_items();
     for item in &mut items {
         if item.get("id").and_then(Value::as_str) == Some(id)
@@ -192,7 +192,7 @@ pub fn mark_read(id: &str) -> Value {
 }
 
 pub fn mark_unread(id: &str) -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let mut items = read_items();
     for item in &mut items {
         if item.get("id").and_then(Value::as_str) == Some(id)
@@ -207,7 +207,7 @@ pub fn mark_unread(id: &str) -> Value {
 }
 
 pub fn mark_all_read() -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let mut items = read_items();
     for item in &mut items {
         if let Some(o) = item.as_object_mut() {
@@ -219,7 +219,7 @@ pub fn mark_all_read() -> Value {
 }
 
 pub fn dismiss(id: &str) -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let items: Vec<Value> = read_items()
         .into_iter()
         .filter(|i| i.get("id").and_then(Value::as_str) != Some(id))
@@ -229,14 +229,14 @@ pub fn dismiss(id: &str) -> Value {
 }
 
 pub fn clear() -> Value {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     let empty = Vec::new();
     write_items(&empty);
     snapshot(empty)
 }
 
 pub fn unread_count() -> usize {
-    let _g = gate().lock().unwrap();
+    let _g = gate().lock().unwrap_or_else(|e| e.into_inner());
     read_items()
         .iter()
         .filter(|i| !i.get("read").and_then(Value::as_bool).unwrap_or(false))

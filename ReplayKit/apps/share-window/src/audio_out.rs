@@ -388,7 +388,7 @@ impl AudioOut {
     }
 
     pub fn set_card_sound(&self, sound: Option<Arc<CardSound>>, volume: f32) {
-        let mut guard = self.shared.card_lock.lock().unwrap();
+        let mut guard = self.shared.card_lock.lock().unwrap_or_else(|e| e.into_inner());
         *guard = (sound, volume.clamp(0.0, 1.0));
     }
 
@@ -397,7 +397,13 @@ impl AudioOut {
     }
 
     pub fn state_json(&self) -> String {
-        let has_sound = self.shared.card_lock.lock().unwrap().0.is_some();
+        let has_sound = self
+            .shared
+            .card_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+            .is_some();
         format!(
             "{{\"device\":{},\"slots\":{},\"relayedFrames\":{},\"underruns\":{},\"dropped\":{},\"cardSound\":{},\"cardFrames\":{}}}",
             self.shared.device_ok.load(Ordering::SeqCst),
@@ -564,7 +570,7 @@ impl AudioWorker {
     fn feed_card(&mut self) {
         let showing = self.shared.card_showing.load(Ordering::SeqCst);
         let (sound, volume) = {
-            let g = self.shared.card_lock.lock().unwrap();
+            let g = self.shared.card_lock.lock().unwrap_or_else(|e| e.into_inner());
             (g.0.clone(), g.1)
         };
         let Some(sound) = sound else {

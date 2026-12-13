@@ -77,7 +77,7 @@ fn version_re() -> &'static Regex {
 
 fn set_ready(version: &str) {
     let changed = {
-        let mut g = st().lock().unwrap();
+        let mut g = st().lock().unwrap_or_else(|e| e.into_inner());
         if g.ready_version == version {
             false
         } else {
@@ -91,7 +91,7 @@ fn set_ready(version: &str) {
 }
 
 pub fn ready_version() -> String {
-    st().lock().unwrap().ready_version.clone()
+    st().lock().unwrap_or_else(|e| e.into_inner()).ready_version.clone()
 }
 
 pub fn start() {
@@ -100,7 +100,7 @@ pub fn start() {
         && raw.get("checkObsUpdates").and_then(Value::as_bool) == Some(true);
     set_enabled(on);
     let spawn = {
-        let mut g = st().lock().unwrap();
+        let mut g = st().lock().unwrap_or_else(|e| e.into_inner());
         if g.started {
             false
         } else {
@@ -127,7 +127,7 @@ pub fn start() {
 
 pub fn set_enabled(on: bool) {
     let changed = {
-        let mut g = st().lock().unwrap();
+        let mut g = st().lock().unwrap_or_else(|e| e.into_inner());
         if g.enabled == on {
             false
         } else {
@@ -205,7 +205,7 @@ pub fn installed_version_string() -> String {
 
 fn check() {
     let (is_enabled, needs_fetch) = {
-        let g = st().lock().unwrap();
+        let g = st().lock().unwrap_or_else(|e| e.into_inner());
         let due = g.checked_at.is_none_or(|t| t.elapsed() >= CHECK_EVERY);
         (g.enabled, due)
     };
@@ -230,12 +230,12 @@ fn check() {
             if !version_re().is_match(tag) {
                 return Err(format!("GitHub named the latest OBS release {tag}"));
             }
-            let mut g = st().lock().unwrap();
+            let mut g = st().lock().unwrap_or_else(|e| e.into_inner());
             g.latest = tag.to_string();
             g.checked_at = Some(Instant::now());
         }
         let (enabled_now, latest_now, prev_ready) = {
-            let g = st().lock().unwrap();
+            let g = st().lock().unwrap_or_else(|e| e.into_inner());
             (g.enabled, g.latest.clone(), g.ready_version.clone())
         };
         let installed = installed_version();

@@ -72,7 +72,7 @@ pub fn handle_account_routes(r: &mut RouteRequest<'_>) -> Option<bool> {
         }
         "/me" => {
             let (signed_in, username, plan, size_cap) = {
-                let a = state().auth.lock().unwrap();
+                let a = state().auth.lock().unwrap_or_else(|e| e.into_inner());
                 (a.signed_in, a.username.clone(), a.plan.clone(), a.size_cap)
             };
             let masked = constants::get_masked_identity(&username);

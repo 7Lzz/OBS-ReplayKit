@@ -228,10 +228,11 @@ pub fn save(
         )
     };
     if session_raw.is_null() {
-        return Err(SetupError::plain(format!(
-            "WinHttpOpen failed: {}",
-            std::io::Error::last_os_error()
-        )));
+        let err = std::io::Error::last_os_error().to_string();
+        return Err(setup_locale::error(
+            "setup.downloadConnectionFailed",
+            &[("error", &err)],
+        ));
     }
     let session = HInternet(session_raw);
     let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;

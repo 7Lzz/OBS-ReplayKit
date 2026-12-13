@@ -43,6 +43,8 @@ QString TrMessage(const char *id, std::initializer_list<std::pair<const char *, 
 {
 	const QString key = QString::fromUtf8(id);
 	const QString text = g_messages.value(key).toString(key);
+	if (vars.size() == 0)
+		return text;
 	static const QRegularExpression placeholder(QStringLiteral("\\{([A-Za-z0-9_]+)\\}"));
 	QString result;
 	qsizetype end = 0;

@@ -176,7 +176,7 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
             {
                 response::send_json(
                     r.stream,
-                    500,
+                    400,
                     &json!({ "error": locales::message("clips.invalidGameFilter", &[]) }),
                 );
                 return Some(false);
@@ -1027,4 +1027,50 @@ pub fn handle(r: &mut RouteRequest<'_>) -> Option<bool> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{HttpRequest, RouteRequest};
+    use std::collections::HashMap;
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn clips_route_returns_400_on_invalid_game_filter() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = TcpStream::connect(addr).unwrap();
+        let (mut server_stream, _) = listener.accept().unwrap();
+
+        let mut query = HashMap::new();
+        query.insert("offset".into(), "0".into());
+        query.insert("limit".into(), "10".into());
+        query.insert("game".into(), "bad!game".into());
+        let mut req = HttpRequest {
+            method: "GET".into(),
+            path: "/clips".into(),
+            query,
+            headers: HashMap::new(),
+            body: String::new(),
+            upload_length: 0,
+            upload_reader: None,
+        };
+        let mut rr = RouteRequest {
+            stream: &mut server_stream,
+            req: &mut req,
+        };
+        let handled = handle(&mut rr);
+        assert_eq!(handled, Some(false));
+        drop(server_stream);
+
+        let mut reader = BufReader::new(&mut client);
+        let mut status = String::new();
+        reader.read_line(&mut status).unwrap();
+        assert!(status.starts_with("HTTP/1.1 400"), "expected 400, got {status}");
+        let mut rest = String::new();
+        let _ = reader.read_to_string(&mut rest);
+        assert!(rest.contains(&locales::message("clips.invalidGameFilter", &[])));
+    }
 }

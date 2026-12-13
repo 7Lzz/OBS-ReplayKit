@@ -284,7 +284,9 @@ fn start_uninstall(state: &Rc<RefCell<UninstallWindowState>>) {
         post_to_page(HWND(hwnd_raw as *mut c_void), &q_post, payload);
     });
 
-    let _ = thread::Builder::new()
+    let running_thread = running.clone();
+    let queue_thread = queue.clone();
+    if let Err(e) = thread::Builder::new()
         .name("uninstall-flow".into())
         .spawn(move || {
             let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -296,10 +298,10 @@ fn start_uninstall(state: &Rc<RefCell<UninstallWindowState>>) {
             match res {
                 Ok(()) => {
                     setup_log::line("=== uninstall flow complete ===");
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = 0;
                             on_flow_succeeded(st);
@@ -310,10 +312,10 @@ fn start_uninstall(state: &Rc<RefCell<UninstallWindowState>>) {
                     let msg = ex.shown.clone();
                     builtin_page::write_error_log(&msg);
                     setup_log::line(&format!("=== uninstall flow FAILED: {msg} ==="));
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = 1;
                             on_flow_failed(st, &msg);
@@ -326,7 +328,21 @@ fn start_uninstall(state: &Rc<RefCell<UninstallWindowState>>) {
                     CoUninitialize();
                 }
             }
-        });
+        })
+    {
+        let msg = e.to_string();
+        builtin_page::write_error_log(&msg);
+        setup_log::line(&format!("=== uninstall flow spawn FAILED: {msg} ==="));
+        running.store(false, Ordering::SeqCst);
+        enqueue(
+            hwnd,
+            &queue,
+            Box::new(move |st| {
+                st.borrow_mut().exit_code = 1;
+                on_flow_failed(st, &msg);
+            }),
+        );
+    }
 }
 
 fn on_flow_succeeded(state: &Rc<RefCell<UninstallWindowState>>) {

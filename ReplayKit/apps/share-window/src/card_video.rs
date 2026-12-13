@@ -289,7 +289,7 @@ impl CardVideo {
         }
 
         {
-            let mut st = self.shared.lock.lock().unwrap();
+            let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             st.stopping = false;
             st.rewinding = false;
             st.playing = false;
@@ -304,12 +304,12 @@ impl CardVideo {
             run_decode(shared, send_data);
         }));
 
-        let st = self.shared.lock.lock().unwrap();
+        let st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
         let (st, _) = self
             .shared
             .wake
             .wait_timeout_while(st, Duration::from_secs(4), |s| s.opened == 0)
-            .unwrap();
+            .unwrap_or_else(|e| e.into_inner());
         let ok = st.opened > 0;
         drop(st);
         if !ok {
@@ -323,12 +323,12 @@ impl CardVideo {
     pub fn close(&mut self) {
         if let Some(handle) = self.thread.take() {
             {
-                let mut st = self.shared.lock.lock().unwrap();
+                let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
                 st.stopping = true;
             }
             self.shared.wake.notify_all();
             let _ = handle.join();
-            let mut st = self.shared.lock.lock().unwrap();
+            let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             st.ahead.clear();
             st.spare.clear();
             st.playing = false;
@@ -340,14 +340,14 @@ impl CardVideo {
     }
 
     pub fn play(&self, now: u64) {
-        let mut st = self.shared.lock.lock().unwrap();
+        let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
         st.playing = true;
         st.play_started_at = now;
     }
 
     pub fn rewind(&self) {
         {
-            let mut st = self.shared.lock.lock().unwrap();
+            let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             st.playing = false;
             st.rewinding = true;
             while let Some(frame) = st.ahead.pop_front() {
@@ -360,7 +360,7 @@ impl CardVideo {
     pub fn take_due(&self, now: u64, out: &mut VideoFrame) -> bool {
         let mut took = false;
         {
-            let mut st = self.shared.lock.lock().unwrap();
+            let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             if !st.playing {
                 return false;
             }
@@ -452,7 +452,7 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
                 (len as f64) / 1e7
             );
             {
-                let mut st = shared.lock.lock().unwrap();
+                let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
                 st.opened = 1;
             }
             shared.wake.notify_all();
@@ -464,7 +464,7 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
                 e.code().0 as u32
             );
             {
-                let mut st = shared.lock.lock().unwrap();
+                let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
                 st.opened = -1;
             }
             shared.wake.notify_all();
@@ -483,11 +483,11 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
 
     loop {
         let pixels = {
-            let mut st = shared.lock.lock().unwrap();
+            let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             st = shared
                 .wake
                 .wait_while(st, |s| !s.stopping && !s.rewinding && s.ahead.len() >= AHEAD)
-                .unwrap();
+                .unwrap_or_else(|e| e.into_inner());
             if st.stopping {
                 break;
             }
@@ -539,6 +539,7 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
             }
         }
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+            recycle_spare(&shared, pixels);
             // a loop that gave no frame would spin here forever
             if !frame_this_loop {
                 loop_err = Some(E_FAIL.into());
@@ -556,6 +557,7 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
             continue;
         }
         let Some(sample) = sample else {
+            recycle_spare(&shared, pixels);
             continue;
         };
         let sample_len = unsafe { sample.GetSampleDuration().unwrap_or(0) };
@@ -572,7 +574,7 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
         }
         frame_this_loop = true;
         shared.decoded.fetch_add(1, Ordering::SeqCst);
-        let mut st = shared.lock.lock().unwrap();
+        let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
         // a rewind that came in while this frame was decoded makes it a frame of the old place
         if st.rewinding || st.stopping {
             st.spare.push(frame.pixels);
@@ -587,5 +589,12 @@ fn run_decode(shared: Arc<VideoShared>, data: SendHGlobal) {
     drop(reader);
     if co.is_ok() {
         unsafe { CoUninitialize() };
+    }
+}
+
+fn recycle_spare(shared: &VideoShared, pixels: Vec<u8>) {
+    if !pixels.is_empty() {
+        let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
+        st.spare.push(pixels);
     }
 }

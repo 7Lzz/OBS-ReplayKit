@@ -246,18 +246,27 @@ fn verified_file_cache() -> &'static Mutex<VerifiedFileMap> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn evict_verified_file(path: &Path) {
+    let mut cache = verified_file_cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.remove(path);
+}
+
 fn matches_file(path: &Path, hash: &str, length: Option<u64>, max_bytes: u64, allow_cache: bool) -> bool {
     if !path.is_file() || file_util::is_reparse_point(path) {
+        evict_verified_file(path);
         return false;
     }
     let Ok(file) = File::open(path) else {
+        evict_verified_file(path);
         return false;
     };
     let Ok(meta) = file.metadata() else {
+        evict_verified_file(path);
         return false;
     };
     let len = meta.len();
     if len > max_bytes || length.is_some_and(|expected| len != expected) {
+        evict_verified_file(path);
         return false;
     }
     let mtime = meta.last_write_time();
@@ -274,12 +283,14 @@ fn matches_file(path: &Path, hash: &str, length: Option<u64>, max_bytes: u64, al
     let ok = digest_reader(file)
         .map(|actual| actual.eq_ignore_ascii_case(hash))
         .unwrap_or(false);
+    let mut cache = verified_file_cache().lock().unwrap_or_else(|e| e.into_inner());
     if ok {
-        let mut cache = verified_file_cache().lock().unwrap_or_else(|e| e.into_inner());
         if cache.len() >= 64 {
             cache.clear();
         }
         cache.insert(path.to_path_buf(), (len, mtime, hash.to_ascii_uppercase()));
+    } else {
+        cache.remove(path);
     }
     ok
 }
@@ -483,6 +494,19 @@ fn install_worker_loop() {
         }
     }
     let _guard = InstallWorkerGuard;
+    struct InstallItemGuard(&'static str, bool);
+    impl Drop for InstallItemGuard {
+        fn drop(&mut self) {
+            if !self.1 {
+                let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+                st.installing = None;
+                st.queued.remove(self.0);
+                st.install_errors
+                    .entry(self.0.to_string())
+                    .or_insert_with(|| "internal error".into());
+            }
+        }
+    }
     loop {
         let next = {
             let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
@@ -491,6 +515,8 @@ fn install_worker_loop() {
                 None => return,
             }
         };
+        let mut item_guard = InstallItemGuard(next.id, false);
+        // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| install_model(next))).is_err() {
             log::write_crash_report("speech_install", "speech model installer panicked", false);
             let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
@@ -499,6 +525,7 @@ fn install_worker_loop() {
             st.install_errors
                 .insert(next.id.to_string(), "internal error".into());
         }
+        item_guard.1 = true;
     }
 }
 
@@ -673,22 +700,55 @@ pub fn start_transcribe(
     language: &str,
     model_id: &str,
 ) -> Value {
+    start_transcribe_with(
+        clip_name,
+        start,
+        end,
+        tracks,
+        language,
+        model_id,
+        installed,
+        installed_fresh,
+        |name| file_util::resolve_safe_clip_path(name, None).map(|s| s.full),
+        file_util::file_version,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_transcribe_with<FC, FF, RC, FV>(
+    clip_name: &str,
+    start: f64,
+    end: f64,
+    tracks: Vec<i32>,
+    language: &str,
+    model_id: &str,
+    fast_check: FC,
+    fresh_check: FF,
+    resolve_clip: RC,
+    version_fn: FV,
+) -> Value
+where
+    FC: FnOnce(&Model) -> bool,
+    FF: FnOnce(&Model) -> bool + Send + 'static,
+    RC: FnOnce(&str) -> Option<PathBuf>,
+    FV: FnOnce(&Path) -> Option<String>,
+{
     let Some(model) = find_model(model_id) else {
         return unknown_model();
     };
-    if !installed_fresh(model) {
+    if !fast_check(model) {
         return json!({ "ok": false, "message": locales::message("editor.autoSubtitlesAreNotSetUp", &[]) });
     }
     if !is_language(language) {
         return json!({ "ok": false, "message": locales::message("common.unknownLanguage", &[]) });
     }
-    let Some(selected) = file_util::resolve_safe_clip_path(clip_name, None) else {
+    let Some(clip_path) = resolve_clip(clip_name) else {
         return json!({ "ok": false, "message": locales::message("editor.theClipWasNotFound", &[]) });
     };
-    if !selected.full.is_file() {
+    if !clip_path.is_file() {
         return json!({ "ok": false, "message": locales::message("editor.theClipWasNotFound", &[]) });
     }
-    let Some(source_version) = file_util::file_version(&selected.full) else {
+    let Some(source_version) = version_fn(&clip_path) else {
         return json!({ "ok": false, "message": locales::message("storage.theSelectedClipChangedSelectIt", &[]) });
     };
     if !end.is_finite() || !start.is_finite() || end <= start || start < 0.0 || end - start > 3.0 * 60.0 * 60.0 {
@@ -731,10 +791,9 @@ pub fn start_transcribe(
     }
 
     let job_id = id.clone();
-    let clip_path = selected.full;
     let lang = language.to_string();
     std::thread::spawn(move || {
-        run_job(
+        run_job_with(
             &job_id,
             &cancel,
             &clip_path,
@@ -744,6 +803,7 @@ pub fn start_transcribe(
             &tracks,
             &lang,
             model,
+            fresh_check,
         );
     });
     json!({ "ok": true, "id": id })
@@ -795,7 +855,7 @@ fn finish_job(job_id: &str, state: &str, error: Option<String>) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_job(
+fn run_job_with<FF>(
     job_id: &str,
     cancel: &Arc<AtomicBool>,
     clip_path: &Path,
@@ -805,13 +865,46 @@ fn run_job(
     tracks: &[i32],
     language: &str,
     model: &Model,
-) {
+    fresh_check: FF,
+) where
+    FF: FnOnce(&Model) -> bool,
+{
+    if !fresh_check(model) {
+        finish_job(
+            job_id,
+            "error",
+            Some(locales::message("editor.autoSubtitlesAreNotSetUp", &[])),
+        );
+        return;
+    }
     let work = constants::scratch_dir().join(format!("speech-{job_id}"));
     // one at a time: two at once would share the processor and take twice as long
     if !transcribe_slot().acquire_cancellable(cancel) {
         finish_job(job_id, "error", Some("Cancelled".into()));
         return;
     }
+
+    struct RunJobGuard<'a> {
+        job_id: &'a str,
+        work: &'a Path,
+        finished: bool,
+    }
+    impl Drop for RunJobGuard<'_> {
+        fn drop(&mut self) {
+            if !self.finished {
+                finish_job(self.job_id, "error", Some("internal error".into()));
+            }
+            transcribe_slot().release();
+            if self.work.exists() {
+                let _ = fs::remove_dir_all(self.work);
+            }
+        }
+    }
+    let mut job_guard = RunJobGuard {
+        job_id,
+        work: &work,
+        finished: false,
+    };
 
     let res_fn = || -> Result<(), String> {
         if !installed(model) {
@@ -990,6 +1083,7 @@ fn run_job(
         finish_job(job_id, "done", None);
         Ok(())
     };
+    // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
     let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(res_fn)) {
         Ok(r) => r,
         Err(_) => {
@@ -1006,11 +1100,7 @@ fn run_job(
             finish_job(job_id, "error", Some(err));
         }
     }
-
-    transcribe_slot().release();
-    if work.exists() {
-        let _ = fs::remove_dir_all(&work);
-    }
+    job_guard.finished = true;
 }
 
 // second listen on unsure stretches combined into one file so the model loads once
@@ -1518,6 +1608,188 @@ mod tests {
         let (off, len) = find_pcm(&mut f).unwrap();
         assert_eq!(off, 44);
         assert_eq!(len, 32_000);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn start_transcribe_defers_fresh_hash_off_caller_thread() {
+        let dir = std::env::temp_dir().join(format!("rk_speech_perf_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let big_model = dir.join("synthetic_model.bin");
+        let clip_file = dir.join("clip.mp4");
+        fs::write(&clip_file, b"synthetic-mp4-header").unwrap();
+
+        // 64 MB synthetic model file to measure SHA-256 cost
+        let buf = vec![0xA5u8; 64 * 1024 * 1024];
+        fs::write(&big_model, &buf).unwrap();
+        drop(buf);
+        let digest = digest_reader(File::open(&big_model).unwrap()).unwrap();
+
+        // Baseline: synchronous full SHA-256 verification (allow_cache = false)
+        let sync_t0 = Instant::now();
+        assert!(matches_file(&big_model, &digest, Some(64 * 1024 * 1024), u64::MAX, false));
+        let sync_elapsed = sync_t0.elapsed();
+
+        // Now test start_transcribe_with: fast_check uses allow_cache = true (cached metadata hit),
+        // fresh_check runs allow_cache = false with wrong hash inside background thread.
+        let model_for_fast = big_model.clone();
+        let digest_fast = digest.clone();
+        let model_for_fresh = big_model.clone();
+        let clip_for_resolve = clip_file.clone();
+
+        let call_t0 = Instant::now();
+        let res = start_transcribe_with(
+            "clip.mp4",
+            0.0,
+            5.0,
+            vec![0],
+            "auto",
+            "fast",
+            move |_| matches_file(&model_for_fast, &digest_fast, Some(64 * 1024 * 1024), u64::MAX, true),
+            move |_| matches_file(&model_for_fresh, "0000", Some(64 * 1024 * 1024), u64::MAX, false),
+            move |_| Some(clip_for_resolve),
+            |p| Some(format!("v-{}", p.file_name()?.to_string_lossy())),
+        );
+        let call_elapsed = call_t0.elapsed();
+        assert_eq!(res.get("ok").and_then(Value::as_bool), Some(true));
+        let id = res.get("id").and_then(Value::as_str).unwrap().to_string();
+        assert!(
+            call_elapsed < Duration::from_millis(15),
+            "start_transcribe blocked caller thread for {call_elapsed:?} (sync hash took {sync_elapsed:?})"
+        );
+        eprintln!(
+            "[bench] speech::start_transcribe sync_64MB_hash={:.2}ms caller_return={:.3}ms",
+            sync_elapsed.as_secs_f64() * 1000.0,
+            call_elapsed.as_secs_f64() * 1000.0
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let final_state = loop {
+            let st = job_status(&id);
+            let s = st.get("state").and_then(Value::as_str).unwrap_or("");
+            if s == "error" || s == "done" {
+                break st;
+            }
+            assert!(Instant::now() < deadline, "background fresh check timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(final_state.get("state").and_then(Value::as_str), Some("error"));
+        assert_eq!(
+            final_state.get("message").and_then(Value::as_str),
+            Some(locales::message("editor.autoSubtitlesAreNotSetUp", &[]).as_str())
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn start_transcribe_missing_model_fast_fails_without_spawning_fresh_check() {
+        let dir = std::env::temp_dir().join(format!("rk_speech_fastfail_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let clip_file = dir.join("clip.mp4");
+        fs::write(&clip_file, b"clip").unwrap();
+        let fresh_called = Arc::new(AtomicBool::new(false));
+        let fresh_called_c = Arc::clone(&fresh_called);
+
+        let res = start_transcribe_with(
+            "clip.mp4",
+            0.0,
+            5.0,
+            vec![0],
+            "auto",
+            "fast",
+            |_| false,
+            move |_| {
+                fresh_called_c.store(true, Ordering::SeqCst);
+                true
+            },
+            move |_| Some(clip_file),
+            |_| Some("v1".into()),
+        );
+        assert_eq!(res.get("ok").and_then(Value::as_bool), Some(false));
+        assert_eq!(
+            res.get("message").and_then(Value::as_str),
+            Some(locales::message("editor.autoSubtitlesAreNotSetUp", &[]).as_str())
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(!fresh_called.load(Ordering::SeqCst));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn matches_file_fresh_check_evicts_stale_cache_when_corrupted_with_same_len_and_mtime() {
+        let dir = std::env::temp_dir().join(format!("rk_speech_evict_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let model_file = dir.join("model.bin");
+        fs::write(&model_file, b"valid-model-bytes-1234").unwrap();
+        let mtime = fs::metadata(&model_file).unwrap().modified().unwrap();
+        let digest = digest_reader(File::open(&model_file).unwrap()).unwrap();
+
+        assert!(matches_file(&model_file, &digest, Some(22), u64::MAX, true));
+
+        // Corrupt contents with identical length and preserved mtime
+        fs::write(&model_file, b"BAD!!-model-bytes-1234").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&model_file)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+
+        // Fresh check detects corruption
+        assert!(!matches_file(&model_file, &digest, Some(22), u64::MAX, false));
+        // Cached check afterwards must NOT return stale `true`
+        assert!(
+            !matches_file(&model_file, &digest, Some(22), u64::MAX, true),
+            "stale verified_file_cache entry survived failed fresh check"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_while_transcribe_slot_busy_transitions_to_error_without_leaking_slot() {
+        let dir = std::env::temp_dir().join(format!("rk_speech_cancel_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let clip_file = dir.join("clip.mp4");
+        fs::write(&clip_file, b"clip").unwrap();
+
+        struct SlotGuard;
+        impl Drop for SlotGuard {
+            fn drop(&mut self) {
+                transcribe_slot().release();
+            }
+        }
+        transcribe_slot().acquire();
+        let _hold = SlotGuard;
+
+        let res = start_transcribe_with(
+            "clip.mp4",
+            0.0,
+            5.0,
+            vec![0],
+            "auto",
+            "fast",
+            |_| true,
+            |_| true,
+            move |_| Some(clip_file),
+            |_| Some("v1".into()),
+        );
+        assert_eq!(res.get("ok").and_then(Value::as_bool), Some(true));
+        let id = res.get("id").and_then(Value::as_str).unwrap().to_string();
+
+        let _ = cancel(&id);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let final_state = loop {
+            let st = job_status(&id);
+            let s = st.get("state").and_then(Value::as_str).unwrap_or("");
+            if s == "error" || s == "done" {
+                break st;
+            }
+            assert!(Instant::now() < deadline, "cancelled job did not finish");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(final_state.get("state").and_then(Value::as_str), Some("error"));
+        assert_eq!(final_state.get("message").and_then(Value::as_str), Some("Cancelled"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -20,6 +20,7 @@
     --text:#ffffff;
     --text_muted:#969696;
     --red:#e33b57;
+    --on-danger:#ffffff;
     --warning:#E2A33B;
     --button_bg_hover:#464B59;
     --font:"Segoe UI",system-ui,sans-serif;
@@ -110,7 +111,7 @@
   .btn:disabled { opacity:.45; cursor:default; }
   .btn.is-danger { border-color:var(--red); color:var(--red); background:transparent; }
   .btn.is-danger:hover:not(:disabled) { background:rgba(227, 59, 87, .14); border-color:var(--red); }
-  .btn.is-solid { background:var(--red); border-color:var(--red); color:#fff; }
+  .btn.is-solid { background:var(--red); border-color:var(--red); color:var(--on-danger, #ffffff); }
   .btn.is-solid:hover:not(:disabled) { background:var(--red); filter:brightness(1.1); border-color:var(--red); }
   .btn.is-primary { background:var(--primary); border-color:var(--primary); color:var(--on-accent); }
   .btn.is-primary:hover:not(:disabled) { background:var(--primary_light); border-color:var(--primary_light); }
@@ -128,7 +129,7 @@
   .cmp-mode { margin-left:8px; font-size:12px; font-weight:500; color:var(--text_muted); }
   .cmp-mode.is-slow { color:var(--red); }
   .callout.is-slow { border-color:var(--red); background:color-mix(in srgb, var(--red) 9%, transparent); }
-  .callout.is-slow .bang { background:var(--red); color:var(--on-accent); }
+  .callout.is-slow .bang { background:var(--red); color:var(--on-danger, #ffffff); }
   .switch { display:flex; align-items:center; gap:8px; font-size:12.5px; }
   .switch .sw-hit { position:relative; display:flex; flex:none; cursor:pointer; }
   .switch input { position:absolute; opacity:0; pointer-events:none; }
@@ -336,8 +337,9 @@
     run:$("cmpRun"), ring:$("cmpRing"), arc:$("cmpArc"), pct:$("cmpPct"), runTitle:$("cmpTitle"), runCurrent:$("cmpCurrent"), runSaved:$("cmpSaved"), stop:$("cmpStop"), runStatus:$("cmpRunStatus"),
     done:$("cmpDone"), doneText:$("cmpDoneText"), ok:$("cmpOk"), cmpStatus:$("cmpStatus"),
   };
+  const isEmbedded = new URLSearchParams(location.search).get("embedded") === "1";
   let summary = null;
-  let shown = true;
+  let shown = !isEmbedded;
   let busy = false;
   let clearingTemp = false;
   let lastLegendHtml = "";
@@ -597,7 +599,7 @@
     els.list.textContent = "";
     const items = document.createElement("div");
     items.className = "cmp-items";
-    els.list.appendChild(items);
+    const frag = document.createDocumentFragment();
     cmp.clips.forEach((clip) => {
       const row = document.createElement("label");
       row.className = "cmp-row";
@@ -621,8 +623,10 @@
       size.className = "sz";
       size.textContent = clip.sizeText;
       row.append(box, mark, name, size);
-      items.appendChild(row);
+      frag.appendChild(row);
     });
+    items.appendChild(frag);
+    els.list.appendChild(items);
     renderPickedFoot();
   }
 
@@ -771,7 +775,7 @@
     const position = Math.min(st.total || 0, (st.done || 0) + (st.failed || 0) + 1);
     els.runTitle.textContent = RK_M("storage.compressingPositionOfTotal", { position: position, total: st.total || 0 });
     els.runCurrent.textContent = st.current || "";
-    els.runSaved.innerHTML = RK_MH("storage.freedSoFarSize", { size: st.savedText || "0 B" });
+    els.runSaved.innerHTML = RK_MH("storage.freedSoFarSize", { size: escHtml(st.savedText || "0 B") });
     if (st.cancelled || cmp.stopping) {
       els.stop.disabled = true;
       els.stop.textContent = RK_M("common.stopping");
@@ -893,7 +897,7 @@
   if (window.RKHover) RKHover.apply(document, { control:".btn" });
   if (window.RKTooltip) RKTooltip.watch(document.body);
   showPhase("pick");
-  window.__replaykitShowStorage();
+  if (!isEmbedded) window.__replaykitShowStorage();
 </script>
 </body>
 </html>

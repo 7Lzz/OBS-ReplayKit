@@ -594,13 +594,15 @@ pub fn remove(id: &str) -> io::Result<Value> {
             &[],
         )));
     }
-    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
-    heal_locked(&mut st);
-    let entry = clip_store::read(
-        &store_path(),
-        |db| Ok(db.get(id).and_then(Value::as_object).cloned()),
-        0,
-    )?;
+    let entry = {
+        let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+        heal_locked(&mut st);
+        clip_store::read(
+            &store_path(),
+            |db| Ok(db.get(id).and_then(Value::as_object).cloned()),
+            0,
+        )?
+    };
     let Some(entry) = entry else {
         return Ok(fail(locales::message(
             "storage.thatDeletedItemWasNotFound",
@@ -608,15 +610,18 @@ pub fn remove(id: &str) -> io::Result<Value> {
         )));
     };
     delete_stored(&entry)?;
+    let _st = gate().lock().unwrap_or_else(|e| e.into_inner());
     forget(id);
     Ok(json!({ "ok": true }))
 }
 
 pub fn empty() -> io::Result<Value> {
+    let db = {
+        let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+        heal_locked(&mut st);
+        clip_store::read(&store_path(), |d| Ok(d.clone()), 0)?
+    };
     let mut gone: Vec<String> = Vec::new();
-    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
-    heal_locked(&mut st);
-    let db = clip_store::read(&store_path(), |d| Ok(d.clone()), 0)?;
     let mut err: Option<io::Error> = None;
     for (id, val) in db {
         if let Some(entry) = val.as_object()
@@ -629,6 +634,7 @@ pub fn empty() -> io::Result<Value> {
     }
     // drop the records already deleted even if a later file is open in another program
     if !gone.is_empty() {
+        let _st = gate().lock().unwrap_or_else(|e| e.into_inner());
         let _ = clip_store::update(
             &store_path(),
             |data| {
@@ -651,13 +657,15 @@ pub fn empty() -> io::Result<Value> {
 pub fn purge() {
     let days = util::deleted_history_days();
     let now = util::now_unix_secs();
-    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
-    heal_locked(&mut st);
-    let db = match clip_store::read(&store_path(), |d| Ok(d.clone()), 0) {
-        Ok(d) => d,
-        Err(e) => {
-            log::write(&format!("Deleted history: could not be read: {e}"));
-            return;
+    let db = {
+        let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
+        heal_locked(&mut st);
+        match clip_store::read(&store_path(), |d| Ok(d.clone()), 0) {
+            Ok(d) => d,
+            Err(e) => {
+                log::write(&format!("Deleted history: could not be read: {e}"));
+                return;
+            }
         }
     };
     let mut gone = Vec::new();
@@ -686,6 +694,7 @@ pub fn purge() {
         return;
     }
     let count = gone.len();
+    let _st = gate().lock().unwrap_or_else(|e| e.into_inner());
     let _ = clip_store::update(
         &store_path(),
         |data| {

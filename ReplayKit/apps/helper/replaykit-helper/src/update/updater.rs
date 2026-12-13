@@ -357,7 +357,7 @@ pub fn get_latest_release(manual: bool) -> Result<ReleaseInfo, GitHubError> {
         RELEASE_CACHE_TTL_SECS
     });
     {
-        let c = release_cache().lock().unwrap();
+        let c = release_cache().lock().unwrap_or_else(|e| e.into_inner());
         if let (Some(info), Some(at)) = (&c.info, c.at)
             && at.elapsed() < max_age
         {
@@ -366,7 +366,7 @@ pub fn get_latest_release(manual: bool) -> Result<ReleaseInfo, GitHubError> {
     }
     let fetched = fetch_latest_release()?;
     {
-        let mut c = release_cache().lock().unwrap();
+        let mut c = release_cache().lock().unwrap_or_else(|e| e.into_inner());
         c.info = Some(fetched.clone());
         c.at = Some(Instant::now());
     }
@@ -566,7 +566,7 @@ fn ready_version_store() -> &'static Mutex<String> {
 
 fn set_ready(version: &str) {
     let changed = {
-        let mut rv = ready_version_store().lock().unwrap();
+        let mut rv = ready_version_store().lock().unwrap_or_else(|e| e.into_inner());
         if *rv == version {
             false
         } else {
@@ -580,7 +580,7 @@ fn set_ready(version: &str) {
 }
 
 pub fn ready_version() -> String {
-    ready_version_store().lock().unwrap().clone()
+    ready_version_store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn preview_badge(version: &str) -> Value {
@@ -627,7 +627,7 @@ pub fn show_badge(status: &Value) {
 }
 
 pub fn start_polling() {
-    let _g = state().update_check.lock().unwrap();
+    let _g = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
     if POLL_STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -648,7 +648,7 @@ pub fn start_polling() {
 }
 
 pub fn stop_polling() {
-    let _g = state().update_check.lock().unwrap();
+    let _g = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
     POLL_STOP.store(true, Ordering::Relaxed);
     POLL_STARTED.store(false, Ordering::SeqCst);
 }
@@ -658,7 +658,7 @@ fn poll_updates_once() {
         return;
     }
     let should_skip = {
-        let uc = state().update_check.lock().unwrap();
+        let uc = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
         POLL_STOP.load(Ordering::Relaxed) || uc.update_apply_in_progress
     };
     if !should_skip {
@@ -707,7 +707,7 @@ pub fn get_auto_update_status(manual: bool) -> Value {
 
 pub fn get_startup_update_status() -> Value {
     let already_claimed = {
-        let mut uc = state().update_check.lock().unwrap();
+        let mut uc = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
         let prev = uc.startup_update_checked;
         uc.startup_update_checked = true;
         prev
@@ -750,7 +750,7 @@ pub fn get_startup_update_status() -> Value {
         obj.insert("admin".into(), Value::Bool(win32::is_admin()));
         obj.insert("prompt".into(), Value::Bool(prompt));
     }
-    state().update_check.lock().unwrap().startup_update_pending = prompt;
+    state().update_check.lock().unwrap_or_else(|e| e.into_inner()).startup_update_pending = prompt;
     let mut brief = status.clone();
     if let Some(obj) = brief.as_object_mut() {
         obj.remove("releaseNotes");
@@ -1001,10 +1001,10 @@ fn own_temp_folders() -> &'static Mutex<HashSet<String>> {
 }
 
 fn create_own_temp_folder(path: &Path) -> Result<(), String> {
-    let _g = state().update_check.lock().unwrap();
+    let _g = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
     fs::create_dir_all(path).map_err(|e| e.to_string())?;
     if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-        own_temp_folders().lock().unwrap().insert(name.to_ascii_lowercase());
+        own_temp_folders().lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_ascii_lowercase());
     }
     Ok(())
 }
@@ -1012,7 +1012,7 @@ fn create_own_temp_folder(path: &Path) -> Result<(), String> {
 fn remove_own_temp_folder(path: &Path) {
     let _ = fs::remove_dir_all(path);
     if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
-        own_temp_folders().lock().unwrap().remove(&name.to_ascii_lowercase());
+        own_temp_folders().lock().unwrap_or_else(|e| e.into_inner()).remove(&name.to_ascii_lowercase());
     }
 }
 
@@ -1166,8 +1166,8 @@ pub fn clear_stale_update_folders() {
     if !root.is_dir() {
         return;
     }
-    let _g = state().update_check.lock().unwrap();
-    let own = own_temp_folders().lock().unwrap().clone();
+    let _g = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
+    let own = own_temp_folders().lock().unwrap_or_else(|e| e.into_inner()).clone();
     static STALE_RE: OnceLock<Regex> = OnceLock::new();
     let re = STALE_RE.get_or_init(|| {
         Regex::new(&format!(
@@ -1242,7 +1242,7 @@ fn progress_gate() -> &'static Mutex<ProgressState> {
 }
 
 pub fn set_progress_stage(stage: &str) {
-    let mut p = progress_gate().lock().unwrap();
+    let mut p = progress_gate().lock().unwrap_or_else(|e| e.into_inner());
     p.stage = stage.to_string();
     p.done = 0;
     p.total = 0;
@@ -1250,13 +1250,13 @@ pub fn set_progress_stage(stage: &str) {
 }
 
 fn set_progress_bytes(done: u64, total: u64) {
-    let mut p = progress_gate().lock().unwrap();
+    let mut p = progress_gate().lock().unwrap_or_else(|e| e.into_inner());
     p.done = done;
     p.total = total;
 }
 
 pub fn get_progress() -> Value {
-    let p = progress_gate().lock().unwrap();
+    let p = progress_gate().lock().unwrap_or_else(|e| e.into_inner());
     let secs = p.start.elapsed().as_secs_f64().max(0.001);
     let bps = if p.done > 0 { p.done as f64 / secs } else { 0.0 };
     json!({
@@ -1708,7 +1708,7 @@ fn installer_running() -> bool {
     let wpid = WATCHDOG_PID.load(Ordering::Relaxed);
     let in_handoff_window = handoff_deadline()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .is_some_and(|dl| Instant::now() < dl);
 
     (worker_pid > 0 && watchdog::is_running(worker_pid))
@@ -1721,7 +1721,7 @@ fn installer_running() -> bool {
 
 pub fn apply_update(automatic: bool) -> Value {
     {
-        let mut uc = state().update_check.lock().unwrap();
+        let mut uc = state().update_check.lock().unwrap_or_else(|e| e.into_inner());
         if uc.update_apply_in_progress || installer_running() {
             return json!({
                 "ok": false,
@@ -1781,7 +1781,7 @@ pub fn apply_update(automatic: bool) -> Value {
                 &attempt_id,
             )?;
             LAUNCHER_PID.store(pid, Ordering::Relaxed);
-            *handoff_deadline().lock().unwrap() = Some(Instant::now() + Duration::from_secs(45));
+            *handoff_deadline().lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + Duration::from_secs(45));
             Ok(pid)
         })();
 
@@ -1814,7 +1814,7 @@ pub fn apply_update(automatic: bool) -> Value {
         }))
     })();
 
-    state().update_check.lock().unwrap().update_apply_in_progress = false;
+    state().update_check.lock().unwrap_or_else(|e| e.into_inner()).update_apply_in_progress = false;
     match outcome {
         Ok(v) => v,
         Err(msg) => json!({ "ok": false, "message": msg, "releaseUrl": release_url }),

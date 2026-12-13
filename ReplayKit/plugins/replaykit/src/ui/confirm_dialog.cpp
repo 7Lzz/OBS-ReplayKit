@@ -16,7 +16,7 @@ namespace {
 
 class RKConfirmDialog;
 // the sheet that is up, so the native message of a window move can reach it
-RKConfirmDialog *g_confirmDialog = nullptr;
+QPointer<RKConfirmDialog> g_confirmDialog;
 
 // a themed confirm the dock cannot draw itself. it must dim EVERYTHING obs renders -- the preview and the cef docks are native child hwnds, so a plain child widget painted over them just shows black. this is a top-level frameless translucent window sized over obss client area; dwm composites the dim over the native surfaces. the card child is opaque so its text still gets cleartype. modal via QDialog::exec(). gui thread only.
 class RKConfirmDialog : public QDialog {
@@ -122,7 +122,7 @@ public:
 	{
 		if (!m_host)
 			return;
-		if (m_host != ObsMainWindowQt() || !g_shellHwnd) {
+		if (m_host.data() != ObsMainWindowQt() || !g_shellHwnd) {
 			syncToHost();
 			return;
 		}
@@ -161,10 +161,10 @@ protected:
 	}
 	bool eventFilter(QObject *o, QEvent *e) override
 	{
-		if (o == m_host) {
+		if (m_host && o == m_host.data()) {
 			if (e->type() == QEvent::Move || e->type() == QEvent::Resize)
 				FollowWindow();
-			else if (e->type() == QEvent::WindowStateChange && m_host && m_host->isMinimized())
+			else if (e->type() == QEvent::WindowStateChange && m_host->isMinimized())
 				reject();
 			else if (e->type() == QEvent::Hide)
 				reject();
@@ -180,7 +180,7 @@ private:
 		setGeometry(QRect(m_host->mapToGlobal(QPoint(0, 0)), m_host->size()));
 	}
 
-	QWidget *m_host = nullptr;
+	QPointer<QWidget> m_host;
 };
 
 bool g_confirmOpen = false;
@@ -220,11 +220,14 @@ bool ShowReplayKitConfirm(const QString &title, const QString &body, const QStri
 	mw->raise();
 	mw->activateWindow();
 
-	RKConfirmDialog dlg(mw, title, body, okText, danger);
-	dlg.show();
-	dlg.raise();
-	dlg.activateWindow();
-	return dlg.exec() == QDialog::Accepted;
+	QPointer<RKConfirmDialog> dlg = new RKConfirmDialog(mw, title, body, okText, danger);
+	dlg->show();
+	dlg->raise();
+	dlg->activateWindow();
+	const bool accepted = dlg->exec() == QDialog::Accepted;
+	if (dlg)
+		delete dlg.data();
+	return accepted;
 }
 
 } // namespace rk

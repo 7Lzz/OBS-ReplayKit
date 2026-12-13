@@ -361,7 +361,7 @@ fn resolve_style_icons(icon_path: Option<&Path>) -> (isize, isize) {
     let Some((s, b)) = load_icon_pair(p) else {
         return (0, 0);
     };
-    let mut st = icon_state().lock().unwrap();
+    let mut st = icon_state().lock().unwrap_or_else(|e| e.into_inner());
     let (old_s, old_b) = (st.style_small, st.style_big);
     st.style_small = s;
     st.style_big = b;
@@ -491,7 +491,7 @@ pub fn style_sign_in_windows(icon_path: Option<&Path>) {
         {
             continue;
         }
-        let mut set = sign_in_styled_titles().lock().unwrap();
+        let mut set = sign_in_styled_titles().lock().unwrap_or_else(|e| e.into_inner());
         if set.insert(lower) {
             pending.push(title);
         }
@@ -502,14 +502,14 @@ pub fn style_sign_in_windows(icon_path: Option<&Path>) {
 }
 
 pub fn reset_sign_in_window_style_cache() {
-    sign_in_styled_titles().lock().unwrap().clear();
+    sign_in_styled_titles().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 pub fn set_obs_window_icon(obs_main_hwnd: isize, icon_path: &str) {
     if !is_window(obs_main_hwnd) {
         return;
     }
-    let mut st = icon_state().lock().unwrap();
+    let mut st = icon_state().lock().unwrap_or_else(|e| e.into_inner());
     if !st.obs_captured {
         unsafe {
             st.obs_orig_small =
@@ -565,7 +565,7 @@ pub fn find_replaykit_settings_window() -> isize {
 }
 
 pub fn set_replaykit_window_icons(icon_path: &str) {
-    let mut st = icon_state().lock().unwrap();
+    let mut st = icon_state().lock().unwrap_or_else(|e| e.into_inner());
     let loaded = if !icon_path.is_empty() {
         load_icon_pair(Path::new(icon_path))
     } else {
@@ -734,7 +734,7 @@ pub fn enter_obs_window_fullscreen(needle: &str) -> bool {
         return false;
     };
     {
-        let mut map = fullscreen_windows().lock().unwrap();
+        let mut map = fullscreen_windows().lock().unwrap_or_else(|e| e.into_inner());
         map.entry(hwnd as i64).or_insert_with(|| FullscreenState {
             rect,
             style: unsafe { GetWindowLongPtrW(hw, GWL_STYLE) },
@@ -766,7 +766,7 @@ pub fn exit_obs_window_fullscreen(needle: &str) -> bool {
         return false;
     }
     let st = {
-        let mut map = fullscreen_windows().lock().unwrap();
+        let mut map = fullscreen_windows().lock().unwrap_or_else(|e| e.into_inner());
         map.remove(&(hwnd as i64))
     };
     let Some(st) = st else {
@@ -879,7 +879,7 @@ pub fn begin_resize_window(needle: &str, min_w: i32, min_h: i32, max_w: i32, max
     }
     let key = hwnd as i64;
     {
-        let mut set = resize_tracking().lock().unwrap();
+        let mut set = resize_tracking().lock().unwrap_or_else(|e| e.into_inner());
         if !set.insert(key) {
             return true;
         }
@@ -917,7 +917,7 @@ pub fn begin_resize_window(needle: &str, min_w: i32, min_h: i32, max_w: i32, max
             }
             std::thread::sleep(Duration::from_millis(15));
         }
-        resize_tracking().lock().unwrap().remove(&key);
+        resize_tracking().lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
     });
     true
 }

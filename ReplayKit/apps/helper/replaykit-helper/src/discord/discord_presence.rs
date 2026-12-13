@@ -79,13 +79,13 @@ fn shared() -> &'static PresenceShared {
 
 fn wake_worker() {
     let (lock, cv) = &shared().wake;
-    *lock.lock().unwrap() = true;
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
     cv.notify_all();
 }
 
 fn wait_wake(timeout_ms: u64) {
     let (lock, cv) = &shared().wake;
-    let mut guard = lock.lock().unwrap();
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     if !*guard {
         let (g, _) = cv
             .wait_timeout_while(guard, Duration::from_millis(timeout_ms), |w| !*w)
@@ -124,7 +124,7 @@ pub fn seen(
     capturing: bool,
 ) {
     if !capturing {
-        let mut g = shared().seen.lock().unwrap();
+        let mut g = shared().seen.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_some() {
             *g = None;
             drop(g);
@@ -149,7 +149,7 @@ pub fn seen(
     if process.is_empty() {
         return;
     }
-    let mut g = shared().seen.lock().unwrap();
+    let mut g = shared().seen.lock().unwrap_or_else(|e| e.into_inner());
     if g.as_ref().is_some_and(|s| s.game_id == gid) {
         return;
     }
@@ -204,14 +204,14 @@ fn is_recognition_on() -> bool {
 }
 
 pub fn state_json() -> Value {
-    let sent = shared().sent_key.lock().unwrap().clone();
+    let sent = shared().sent_key.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let activity = if sent.is_empty() {
         Value::Null
     } else {
         serde_json::from_str::<Value>(&sent).unwrap_or(Value::Null)
     };
-    let game = shared().seen.lock().unwrap().as_ref().map(|s| s.game_name.clone());
-    let last_err = shared().last_error.lock().unwrap().clone();
+    let game = shared().seen.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.game_name.clone());
+    let last_err = shared().last_error.lock().unwrap_or_else(|e| e.into_inner()).clone();
     json!({
         "ok": true,
         "applicationSet": !CLIENT_ID.is_empty(),
@@ -421,11 +421,11 @@ impl WorkerCtx {
     fn close(&mut self) {
         self.pipe = None;
         shared().connected.store(false, Ordering::SeqCst);
-        shared().sent_key.lock().unwrap().clear();
+        shared().sent_key.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     fn set_error(&self, msg: &str) {
-        *shared().last_error.lock().unwrap() = msg.to_string();
+        *shared().last_error.lock().unwrap_or_else(|e| e.into_inner()) = msg.to_string();
     }
 
     fn drain(&mut self) -> Result<(), String> {
@@ -561,12 +561,12 @@ impl WorkerCtx {
         if CLIENT_ID.is_empty() || !is_enabled() || !is_recognition_on() {
             return None;
         }
-        let sighting = shared().seen.lock().unwrap().clone()?;
+        let sighting = shared().seen.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
         let now_ms = Utc::now().timestamp_millis();
         let last_cap = shared().last_capture_unix_ms.load(Ordering::SeqCst);
         let expired = now_ms - last_cap > CAPTURE_EXPIRY_SECONDS * 1000;
         if expired || !is_process_running(&sighting.process) {
-            let mut g = shared().seen.lock().unwrap();
+            let mut g = shared().seen.lock().unwrap_or_else(|e| e.into_inner());
             if g.as_ref() == Some(&sighting) {
                 *g = None;
             }
@@ -626,7 +626,7 @@ impl WorkerCtx {
             return Ok(());
         };
         let key = want.to_string();
-        if self.pipe.is_some() && *shared().sent_key.lock().unwrap() == key {
+        if self.pipe.is_some() && *shared().sent_key.lock().unwrap_or_else(|e| e.into_inner()) == key {
             return Ok(());
         }
         let now = Instant::now();
@@ -648,7 +648,7 @@ impl WorkerCtx {
         }
         self.sent_at = Some(now);
         if self.set_activity(&want)? {
-            *shared().sent_key.lock().unwrap() = key;
+            *shared().sent_key.lock().unwrap_or_else(|e| e.into_inner()) = key;
             self.set_error("");
             let det = want.get("details").and_then(Value::as_str).unwrap_or("");
             log::write(&format!("Discord presence shows {det}"));

@@ -100,20 +100,23 @@ public:
 	// store the resolved theme colours and paint the rest state -- everything is a DIRECT stylesheet on the row / the label (no descendant selectors, no dynamic properties, no QMenu::hovered, which reports the wrong action for a QWidgetAction row so the highlight sticks on the plain item next to it); the rows own HoverEnter/HoverLeave, from WA_Hover, the same events that power :hover, drive SetHovered(). the hover look is the one obs draws on a selected item of a menu, the accent as the fill and its lighter step as the edge, so this row and the plain items next to it read as one
 	void ApplyThemeColors(const QString &accent, const QString &accentLight, const QString &onAccent, const QString &text)
 	{
-		m_fill = accent.isEmpty() ? QStringLiteral("palette(highlight)") : accent;
-		m_edge = accentLight.isEmpty() ? m_fill : accentLight;
+		const QString fill = accent.isEmpty() ? QStringLiteral("palette(highlight)") : accent;
+		const QString edge = accentLight.isEmpty() ? fill : accentLight;
 		// hardcoded white, not palette(window-text): obs themes via qss not qpalette, so the palette role is often qt-default black -- and this is only the value for the sub-100ms before the first /settings fetch lands anyway
-		m_inkRest = text.isEmpty() ? QStringLiteral("#FFFFFF") : text;
-		m_inkActive = HoverInk(onAccent, m_inkRest);
+		const QString inkRest = text.isEmpty() ? QStringLiteral("#FFFFFF") : text;
+		const QString inkActive = HoverInk(onAccent, inkRest);
+		m_rowHoverQss = QStringLiteral("#rkTrayActionRow { border-radius: 4px; background-color: %1; border: 1px solid %2; }").arg(fill, edge);
+		m_rowRestQss = QStringLiteral("#rkTrayActionRow { border-radius: 4px; border: 1px solid transparent; }");
+		m_labelHoverQss = QStringLiteral("color: %1;").arg(inkActive);
+		m_labelRestQss = QStringLiteral("color: %1;").arg(inkRest);
 		SetHovered(m_hovered);
 	}
 
 	void SetHovered(bool on)
 	{
 		m_hovered = on;
-		setStyleSheet(on ? QStringLiteral("#rkTrayActionRow { border-radius: 4px; background-color: %1; border: 1px solid %2; }").arg(m_fill, m_edge)
-				 : QStringLiteral("#rkTrayActionRow { border-radius: 4px; border: 1px solid transparent; }"));
-		nameLabel->setStyleSheet(QStringLiteral("color: %1;").arg(on ? m_inkActive : m_inkRest));
+		setStyleSheet(on ? m_rowHoverQss : m_rowRestQss);
+		nameLabel->setStyleSheet(on ? m_labelHoverQss : m_labelRestQss);
 	}
 
 	void SetKeybindLabel(const std::string &label)
@@ -178,10 +181,10 @@ private:
 	QElapsedTimer m_lastTrigger;
 	QWidgetAction *m_action = nullptr;
 	bool m_hovered = false;
-	QString m_fill;
-	QString m_edge;
-	QString m_inkRest;
-	QString m_inkActive;
+	QString m_rowRestQss;
+	QString m_rowHoverQss;
+	QString m_labelRestQss;
+	QString m_labelHoverQss;
 };
 
 QPointer<TrayActionRow> g_recordRow;

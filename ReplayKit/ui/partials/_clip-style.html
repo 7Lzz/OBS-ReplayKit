@@ -32,6 +32,7 @@
     --primary_light: var(--blue2);
     --link_accent: #4D96EE;
     --on-accent: #ffffff;
+    --on-danger: #ffffff;
     --on-accent-rgb: 255, 255, 255;
     --text-rgb: 255, 255, 255;
     --bg-rgb: 29, 31, 38;
@@ -393,7 +394,7 @@
   .bulk-icon-btn svg { width: 16px; height: 16px; fill: currentColor; }
   .bulk-icon-btn.bulk-delete { color: var(--red); }
   .bulk-icon-btn.bulk-delete:hover { color: var(--red); background: rgba(var(--danger-rgb), .15); }
-  .bulk-icon-btn.bulk-delete.is-armed { color: var(--text); background: var(--red); }
+  .bulk-icon-btn.bulk-delete.is-armed { color: var(--on-danger, #ffffff); background: var(--red); }
   .bulk-icon-btn:disabled { opacity: .5; cursor: progress; pointer-events: none; }
   /* upload button doubles as Stop while the queue drains -- keep it lit and clickable so the tooltip progress reads and a second click halts scheduling. */
   #bulk-upload.is-running { color: var(--on-accent); background: var(--primary); }

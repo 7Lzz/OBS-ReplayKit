@@ -376,7 +376,10 @@ void ModalCard::Open(const std::string &showScript)
 		return;
 	// a card that is up stays as it is, unless the open names what it should show now
 	if (IsOpen()) {
-		RunScript(showScript);
+		if (!showScript.empty()) {
+			m_lastScript = showScript;
+			RunScript(showScript);
+		}
 		return;
 	}
 	QWidget *host = ObsHost();

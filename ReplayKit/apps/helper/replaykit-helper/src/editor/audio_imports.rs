@@ -81,14 +81,14 @@ impl Semaphore2 {
         }
     }
     fn acquire(&self) {
-        let mut g = self.count.lock().unwrap();
+        let mut g = self.count.lock().unwrap_or_else(|e| e.into_inner());
         while *g == 0 {
-            g = self.cv.wait(g).unwrap();
+            g = self.cv.wait(g).unwrap_or_else(|e| e.into_inner());
         }
         *g -= 1;
     }
     fn release(&self) {
-        let mut g = self.count.lock().unwrap();
+        let mut g = self.count.lock().unwrap_or_else(|e| e.into_inner());
         *g += 1;
         self.cv.notify_one();
     }
@@ -202,7 +202,7 @@ pub fn describe(id: &str) -> Value {
     }
     let dir = root_dir().join(id);
     {
-        let mut g = jobs().lock().unwrap();
+        let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = g.get(id) {
             if job.running {
                 return state_json(id, &job.name, "working");
@@ -324,7 +324,7 @@ fn delete_staging(staging: Option<&Path>) {
 
 fn begin(id: String, name: String, source: PathBuf, staging: Option<PathBuf>) -> Value {
     {
-        let mut g = jobs().lock().unwrap();
+        let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|_, j| j.running || j.error.is_some());
         if g.len() > 63 {
             let mut finished: Vec<(String, Instant)> = g
@@ -363,15 +363,33 @@ fn begin(id: String, name: String, source: PathBuf, staging: Option<PathBuf>) ->
 }
 
 fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
-    struct SlotGuard;
-    impl Drop for SlotGuard {
+    struct SlotGuard<'a> {
+        id: &'a str,
+        staging: Option<&'a Path>,
+        finished: bool,
+    }
+    impl Drop for SlotGuard<'_> {
         fn drop(&mut self) {
+            if !self.finished {
+                let mut g = jobs().lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(job) = g.get_mut(self.id) {
+                    job.running = false;
+                    job.error.get_or_insert_with(|| "internal error".to_string());
+                    job.finished_at = Instant::now();
+                }
+            }
+            delete_staging(self.staging);
             slots().release();
         }
     }
     let dir = root_dir().join(id);
     slots().acquire();
-    let _slot_guard = SlotGuard;
+    let mut slot_guard = SlotGuard {
+        id,
+        staging,
+        finished: false,
+    };
+    // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
     let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         extract(name, source, &dir)
     })) {
@@ -404,6 +422,7 @@ fn run_bg(id: &str, name: &str, source: &Path, staging: Option<&Path>) {
         }
         job.finished_at = Instant::now();
     }
+    slot_guard.finished = true;
 }
 
 fn extract(name: &str, source: &Path, dir: &Path) -> Result<(), ExtractErr> {

@@ -163,7 +163,7 @@ pub fn start(
         Err(e) => return fail(&e),
     };
 
-    let mut st = gate().lock().unwrap();
+    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
     stop_locked(&mut st);
     match MicLoopback::start(&resolved_id, gain, noise_suppression, sensitivity_db, playback, None) {
         Ok(session) => {
@@ -196,7 +196,7 @@ pub fn set_params(id: &str, volume_percent: i32, noise_suppression: bool, sensit
         Ok(g) => g,
         Err(e) => return fail(&e),
     };
-    let st = gate().lock().unwrap();
+    let st = gate().lock().unwrap_or_else(|e| e.into_inner());
     if !is_current(&st, id) {
         return fail(&locales::message("settings.theMicrophoneTestIsNotRunning", &[]));
     }
@@ -211,7 +211,7 @@ pub fn set_params(id: &str, volume_percent: i32, noise_suppression: bool, sensit
 }
 
 pub fn read_level(id: &str) -> Value {
-    let mut st = gate().lock().unwrap();
+    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
     let Some(session) = st.session.clone() else {
         return level_json(false, false, 0.0, 0.0, 0.0, "");
     };
@@ -241,12 +241,12 @@ pub fn read_level(id: &str) -> Value {
 }
 
 pub fn stop() {
-    let mut st = gate().lock().unwrap();
+    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
     stop_locked(&mut st);
 }
 
 pub fn stop_session(id: &str) -> Value {
-    let mut st = gate().lock().unwrap();
+    let mut st = gate().lock().unwrap_or_else(|e| e.into_inner());
     if is_current(&st, id) {
         stop_locked(&mut st);
     }

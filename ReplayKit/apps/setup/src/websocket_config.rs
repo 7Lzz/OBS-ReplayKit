@@ -1,6 +1,7 @@
 // replaykit asks obs through its own plugin, so the obs-websocket server it used to turn on is turned off, which closes the port it listened on for the whole network
 use crate::config;
 use crate::error::SetupError;
+use crate::setup_locale;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ pub fn turn_server_off(mut log: Option<&mut dyn FnMut(&str)>) -> Result<bool, Se
     let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
     let mut cfg: Value = serde_json::from_str(clean)?;
     let Some(obj) = cfg.as_object_mut() else {
-        return Err(SetupError::plain("obs-websocket config is not an object"));
+        return Err(setup_locale::error("setup.websocketConfigInvalid", &[]));
     };
     if obj.get("server_enabled").and_then(Value::as_bool) == Some(false) {
         return Ok(true);

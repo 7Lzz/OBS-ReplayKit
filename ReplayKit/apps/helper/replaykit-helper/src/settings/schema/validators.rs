@@ -902,27 +902,36 @@ pub fn import_custom_icon(src_path: &str) -> Option<String> {
 }
 
 pub fn set_app_icon_and_apply(id: &str) -> Value {
-    store::with_gate(|| {
-        let mut settings = normalize(&read_settings());
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("appIcon".into(), Value::String(id.to_string()));
-        }
-        settings = normalize(&settings);
-        let _ = write_settings(&settings);
+    store::with_save_apply_lock(|| {
+        let settings = store::with_gate(|| {
+            let mut settings = normalize(&read_settings());
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("appIcon".into(), Value::String(id.to_string()));
+            }
+            settings = normalize(&settings);
+            let _ = write_settings(&settings);
+            settings
+        });
         settings_http::apply_app_icon_live(&settings)
     })
 }
 
 pub fn set_theme_and_apply(id: &str) -> bool {
-    store::with_gate(|| {
-        let mut settings = normalize(&read_settings());
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("theme".into(), Value::String(id.to_string()));
-        }
-        settings = normalize(&settings);
-        if write_settings(&settings).is_err() {
+    store::with_save_apply_lock(|| {
+        let settings = store::with_gate(|| {
+            let mut settings = normalize(&read_settings());
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("theme".into(), Value::String(id.to_string()));
+            }
+            settings = normalize(&settings);
+            if write_settings(&settings).is_err() {
+                return None;
+            }
+            Some(settings)
+        });
+        let Some(settings) = settings else {
             return false;
-        }
+        };
         let _ = themes::apply_to_obs(&settings);
         true
     })

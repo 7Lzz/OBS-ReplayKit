@@ -33,8 +33,8 @@ fn legacy_cookie_jar() -> PathBuf {
 }
 
 pub fn capture_cookies() -> String {
-    let _auth_guard = state().auth.lock().unwrap();
-    session_mem().lock().unwrap().cookies.clone()
+    let _auth_guard = state().auth.lock().unwrap_or_else(|e| e.into_inner());
+    session_mem().lock().unwrap_or_else(|e| e.into_inner()).cookies.clone()
 }
 
 fn delete_auth_file(path: &Path) -> bool {
@@ -192,8 +192,8 @@ pub fn apply_auth(user: Option<&Value>, cookie_file: &str) {
             }
         }
     }
-    let mut auth = state().auth.lock().unwrap();
-    let mut mem = session_mem().lock().unwrap();
+    let mut auth = state().auth.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mem = session_mem().lock().unwrap_or_else(|e| e.into_inner());
     mem.cookies = cookie_file.to_string();
     mem.session_version += 1;
     *auth = AuthState {
@@ -206,8 +206,8 @@ pub fn apply_auth(user: Option<&Value>, cookie_file: &str) {
 }
 
 pub fn clear_auth() -> bool {
-    let mut auth = state().auth.lock().unwrap();
-    let mut mem = session_mem().lock().unwrap();
+    let mut auth = state().auth.lock().unwrap_or_else(|e| e.into_inner());
+    let mut mem = session_mem().lock().unwrap_or_else(|e| e.into_inner());
     mem.cookies.clear();
     mem.session_version += 1;
     *auth = AuthState {
@@ -221,12 +221,12 @@ pub fn clear_auth() -> bool {
 }
 
 pub fn subject_to_streamable_duration_limit() -> bool {
-    let a = state().auth.lock().unwrap();
+    let a = state().auth.lock().unwrap_or_else(|e| e.into_inner());
     !a.signed_in || a.plan.is_empty() || a.plan.eq_ignore_ascii_case("free")
 }
 
 pub fn get_effective_upload_cap() -> i64 {
-    let a = state().auth.lock().unwrap();
+    let a = state().auth.lock().unwrap_or_else(|e| e.into_inner());
     if a.size_cap > 0 {
         return a.size_cap;
     }
@@ -304,8 +304,8 @@ pub fn invoke_streamable_me(cookie_file_content: &str) -> (Option<Value>, bool) 
 
 pub fn restore_auth_at_startup() {
     let (cookies, version) = {
-        let _auth_guard = state().auth.lock().unwrap();
-        let mem = session_mem().lock().unwrap();
+        let _auth_guard = state().auth.lock().unwrap_or_else(|e| e.into_inner());
+        let mem = session_mem().lock().unwrap_or_else(|e| e.into_inner());
         delete_auth_file(&legacy_cookie_jar());
         if mem.session_version != 0 {
             return;
@@ -320,8 +320,8 @@ pub fn restore_auth_at_startup() {
     }
     let (user_opt, rejected) = invoke_streamable_me(&cookies);
     let still_same = {
-        let _auth_guard = state().auth.lock().unwrap();
-        session_mem().lock().unwrap().session_version == version
+        let _auth_guard = state().auth.lock().unwrap_or_else(|e| e.into_inner());
+        session_mem().lock().unwrap_or_else(|e| e.into_inner()).session_version == version
     };
     if !still_same {
         return;
@@ -331,7 +331,7 @@ pub fn restore_auth_at_startup() {
         log::write("Restored signed-in session.");
     } else if rejected {
         log::write("Streamable rejected the saved session; clearing it.");
-        let _auth_guard = state().auth.lock().unwrap();
+        let _auth_guard = state().auth.lock().unwrap_or_else(|e| e.into_inner());
         clear_auth_blob();
     } else {
         log::write("Streamable session could not be verified; keeping the encrypted sign-in.");

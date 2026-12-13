@@ -23,6 +23,7 @@
     --text_muted:#969696;
     --red:#e33b57;
     --on-accent:#ffffff;
+    --on-danger:#ffffff;
     --button_bg_hover:#464B59;
     --text-rgb:255, 255, 255;
     --accent-rgb:40, 76, 184;
@@ -169,8 +170,8 @@
   .item-icon-btn.item-delete-btn:hover { background:rgba(227, 59, 87, .16); color:var(--red); }
   /* two-click delete, same recipe as clips.html icon-mini-btn.delete-btn: first click arms it (widens, swaps in "Delete?"), a second click within the window actually deletes. auto-disarms after 3s so an armed button doesnt sit there forever. */
   .item-icon-btn.item-delete-btn { overflow:hidden; white-space:nowrap; box-sizing:border-box; }
-  .item-icon-btn.item-delete-btn.is-armed { width:64px; background:var(--red); color:#fff; }
-  .item-icon-btn.item-delete-btn.is-armed:hover { background:var(--red); color:#fff; }
+  .item-icon-btn.item-delete-btn.is-armed { width:64px; background:var(--red); color:var(--on-danger, #ffffff); }
+  .item-icon-btn.item-delete-btn.is-armed:hover { background:var(--red); color:var(--on-danger, #ffffff); }
   .item-icon-btn.item-delete-btn.is-armed svg { width:0; opacity:0; }
   .delete-confirm-text {
     display:inline-block; max-width:0; opacity:0; overflow:hidden;

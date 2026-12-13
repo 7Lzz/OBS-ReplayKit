@@ -223,7 +223,7 @@ impl LoopbackShared {
     }
 
     fn signal_ready(&self, err: Option<String>) {
-        let mut g = self.ready.0.lock().unwrap();
+        let mut g = self.ready.0.lock().unwrap_or_else(|e| e.into_inner());
         if !g.done {
             g.start_error = err;
             g.done = true;
@@ -283,10 +283,10 @@ impl MicLoopback {
             .map_err(|e| locales::message("settings.microphoneTestFailedError", &[("error", e.to_string())]))?;
 
         let (lock, cv) = &shared.ready;
-        let guard = lock.lock().unwrap();
+        let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let (guard, _) = cv
             .wait_timeout_while(guard, Duration::from_millis(4000), |s| !s.done)
-            .unwrap();
+            .unwrap_or_else(|e| e.into_inner());
         if guard.done && guard.start_error.is_none() {
             drop(guard);
             return Ok(Arc::new(Self {
@@ -330,7 +330,7 @@ impl MicLoopback {
     }
 
     pub fn end_reason(&self) -> Option<String> {
-        self.shared.end_reason.lock().unwrap().clone()
+        self.shared.end_reason.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn frames_rendered(&self) -> i64 {
@@ -358,7 +358,7 @@ impl MicLoopback {
 
     pub fn read_level(&self) -> MicLevel {
         self.shared.touch();
-        let mut g = self.shared.level.lock().unwrap();
+        let mut g = self.shared.level.lock().unwrap_or_else(|e| e.into_inner());
         let rms = if g.sample_count > 0 {
             (g.sum_squares / g.sample_count as f64).sqrt()
         } else {
@@ -378,7 +378,7 @@ impl MicLoopback {
 
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        let handle = self.thread.lock().unwrap().take();
+        let handle = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(h) = handle
             && h.thread().id() != std::thread::current().id()
         {
@@ -534,14 +534,14 @@ fn run_loopback(shared: Arc<LoopbackShared>, device_id: String, record_path: Opt
         if !was_running {
             shared.signal_ready(Some(msg));
         } else {
-            *shared.end_reason.lock().unwrap() = Some(msg);
+            *shared.end_reason.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
         }
     } else {
         shared.signal_ready(None);
     }
 
     {
-        let mut reason = shared.end_reason.lock().unwrap();
+        let mut reason = shared.end_reason.lock().unwrap_or_else(|e| e.into_inner());
         if reason.is_none() {
             *reason = Some(if shared.stop.load(Ordering::Relaxed) {
                 "stopped".into()
@@ -582,15 +582,15 @@ unsafe fn loop_until_done(
         let now = shared.now_ms();
         let last_touch = shared.last_touch_ms.load(Ordering::Relaxed);
         if now.saturating_sub(last_touch) > IDLE_LIMIT_MS {
-            *shared.end_reason.lock().unwrap() = Some("idle".into());
+            *shared.end_reason.lock().unwrap_or_else(|e| e.into_inner()) = Some("idle".into());
             return Ok(());
         }
         if playback && now.saturating_sub(started_ms) > (MAX_RUN_MINUTES as u64) * 60 * 1000 {
-            *shared.end_reason.lock().unwrap() = Some("time limit".into());
+            *shared.end_reason.lock().unwrap_or_else(|e| e.into_inner()) = Some("time limit".into());
             return Ok(());
         }
         if record.is_some() && now.saturating_sub(started_ms) > (MAX_RECORD_MINUTES as u64) * 60 * 1000 {
-            *shared.end_reason.lock().unwrap() = Some("time limit".into());
+            *shared.end_reason.lock().unwrap_or_else(|e| e.into_inner()) = Some("time limit".into());
             return Ok(());
         }
 
@@ -623,7 +623,7 @@ unsafe fn loop_until_done(
                 chain.process(&mut scratch[..samples], frames as usize, applied_gain, target_gain);
             applied_gain = target_gain;
             {
-                let mut lvl = shared.level.lock().unwrap();
+                let mut lvl = shared.level.lock().unwrap_or_else(|e| e.into_inner());
                 if peak > lvl.peak {
                     lvl.peak = peak;
                 }

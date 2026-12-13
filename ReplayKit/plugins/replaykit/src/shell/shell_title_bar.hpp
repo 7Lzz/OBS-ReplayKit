@@ -111,6 +111,18 @@ private:
 	bool m_settingTitle = false;
 	QPoint m_pressPos;
 	bool m_pressArmed = false;
+	struct LastState {
+		bool valid = false;
+		bool clipping = false;
+		bool canSave = false;
+		bool recording = false;
+		bool paused = false;
+		QString timer;
+		bool maximized = false;
+		bool canBack = false;
+		bool canForward = false;
+	};
+	LastState m_lastState;
 	ShellNavButton *m_back = nullptr;
 	ShellNavButton *m_forward = nullptr;
 	ShellBadge *m_clip = nullptr;

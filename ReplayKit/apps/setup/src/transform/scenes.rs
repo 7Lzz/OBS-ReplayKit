@@ -2,6 +2,7 @@
 use crate::display;
 use crate::error::SetupError;
 use crate::prefs::Preferences;
+use crate::setup_locale;
 use replaykit_shared::audio_volume;
 use replaykit_shared::overlay_scene::{self};
 use replaykit_shared::values::*;
@@ -352,7 +353,7 @@ pub fn apply_scenes_json(
 ) -> Result<String, SetupError> {
     let mut root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
     let Some(data) = root.as_object_mut() else {
-        return Err(SetupError::plain("scene file is not a JSON object"));
+        return Err(setup_locale::error("setup.sceneFileInvalid", &[]));
     };
 
     let mut sources = data

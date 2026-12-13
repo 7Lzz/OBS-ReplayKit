@@ -12,7 +12,7 @@ use crate::vb_cable;
 use crate::version_info;
 use crate::webview_host;
 use crate::win32;
-use crate::window_theme::WindowTheme;
+use crate::window_theme::{self, WindowTheme};
 use replaykit_shared::values::REPLAYKIT_FOLDER_NAME;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -27,7 +27,6 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Controller, ICoreWebView2WebMessageReceivedEventArgs,
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HBRUSH, HDC};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -42,13 +41,6 @@ use windows::core::PCWSTR;
 
 pub const CLASS_NAME: &str = "ReplayKitSetupWindow";
 const WM_APP_DRAIN: u32 = WM_APP + 1;
-
-// 20 = immersive dark mode (19 on pre-20H1), 34 = border colour, 35 = caption colour, 36 = caption text colour. COLORREF is 0x00bbggrr.
-const DWMWA_DARK: i32 = 20;
-const DWMWA_DARK_PRE20H1: i32 = 19;
-const DWMWA_BORDER_COLOR: i32 = 34;
-const DWMWA_CAPTION_COLOR: i32 = 35;
-const DWMWA_TEXT_COLOR: i32 = 36;
 
 type UiTask = Box<dyn FnOnce(&Rc<RefCell<SetupWindowState>>) + Send>;
 
@@ -172,7 +164,7 @@ fn run_modal_inner() -> i32 {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
     }
 
-    apply_title_bar_theme(hwnd, &theme);
+    window_theme::apply_title_bar_theme(hwnd, &theme);
     builtin_page::set_icon_from_exe(hwnd);
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
@@ -279,7 +271,9 @@ fn start_install(state: &Rc<RefCell<SetupWindowState>>, discord: Option<bool>, m
         post_to_page(HWND(hwnd_raw as *mut c_void), &q_post, payload);
     });
 
-    let _ = thread::Builder::new()
+    let running_thread = running.clone();
+    let queue_thread = queue.clone();
+    if let Err(e) = thread::Builder::new()
         .name("installer-flow".into())
         .spawn(move || {
             let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -299,10 +293,10 @@ fn start_install(state: &Rc<RefCell<SetupWindowState>>, discord: Option<bool>, m
                     let count = issues.len();
                     let code = if count == 0 { 0 } else { 1 };
                     setup_log::line(&format!("=== install flow complete: {count} issue(s) ==="));
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = code;
                             on_flow_succeeded(st, count);
@@ -313,10 +307,10 @@ fn start_install(state: &Rc<RefCell<SetupWindowState>>, discord: Option<bool>, m
                     let msg = ex.shown.clone();
                     builtin_page::write_error_log(&msg);
                     setup_log::line(&format!("=== install flow FAILED: {msg} ==="));
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = 1;
                             on_flow_failed(st, &msg);
@@ -329,7 +323,21 @@ fn start_install(state: &Rc<RefCell<SetupWindowState>>, discord: Option<bool>, m
                     CoUninitialize();
                 }
             }
-        });
+        })
+    {
+        let msg = e.to_string();
+        builtin_page::write_error_log(&msg);
+        setup_log::line(&format!("=== install flow spawn FAILED: {msg} ==="));
+        running.store(false, Ordering::SeqCst);
+        enqueue(
+            hwnd,
+            &queue,
+            Box::new(move |st| {
+                st.borrow_mut().exit_code = 1;
+                on_flow_failed(st, &msg);
+            }),
+        );
+    }
 }
 
 fn start_uninstall(
@@ -354,7 +362,9 @@ fn start_uninstall(
         post_to_page(HWND(hwnd_raw as *mut c_void), &q_post, payload);
     });
 
-    let _ = thread::Builder::new()
+    let running_thread = running.clone();
+    let queue_thread = queue.clone();
+    if let Err(e) = thread::Builder::new()
         .name("uninstall-flow".into())
         .spawn(move || {
             let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -366,10 +376,10 @@ fn start_uninstall(
             match res {
                 Ok(()) => {
                     setup_log::line("=== uninstall flow complete ===");
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = 0;
                             on_uninstall_succeeded(st, remove_obs);
@@ -380,10 +390,10 @@ fn start_uninstall(
                     let msg = ex.shown.clone();
                     builtin_page::write_error_log(&msg);
                     setup_log::line(&format!("=== uninstall flow FAILED: {msg} ==="));
-                    running.store(false, Ordering::SeqCst);
+                    running_thread.store(false, Ordering::SeqCst);
                     enqueue(
                         hwnd,
-                        &queue,
+                        &queue_thread,
                         Box::new(move |st| {
                             st.borrow_mut().exit_code = 1;
                             on_flow_failed(st, &msg);
@@ -396,7 +406,21 @@ fn start_uninstall(
                     CoUninitialize();
                 }
             }
-        });
+        })
+    {
+        let msg = e.to_string();
+        builtin_page::write_error_log(&msg);
+        setup_log::line(&format!("=== uninstall flow spawn FAILED: {msg} ==="));
+        running.store(false, Ordering::SeqCst);
+        enqueue(
+            hwnd,
+            &queue,
+            Box::new(move |st| {
+                st.borrow_mut().exit_code = 1;
+                on_flow_failed(st, &msg);
+            }),
+        );
+    }
 }
 
 fn on_uninstall_succeeded(state: &Rc<RefCell<SetupWindowState>>, remove_obs: bool) {
@@ -574,44 +598,4 @@ fn detect_setup_state() -> String {
         "screenshare": screenshare,
     }))
     .unwrap_or_else(|_| "{}".into())
-}
-
-// the treatment the helper gives its own windows (Clips, Settings): a caption in the panel colour of the theme, a touch lighter than the window body, with its line colour as the border -- otherwise win11 draws a plain system title bar on top of the themed webview content.
-fn apply_title_bar_theme(hwnd: HWND, theme: &WindowTheme) {
-    let dark: i32 = if theme.dark { 1 } else { 0 };
-    let caption: u32 = theme.panel.colorref();
-    let border: u32 = theme.border.colorref();
-    let text: u32 = theme.text.colorref();
-    unsafe {
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_DARK),
-            &dark as *const i32 as *const c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_DARK_PRE20H1),
-            &dark as *const i32 as *const c_void,
-            std::mem::size_of::<i32>() as u32,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_CAPTION_COLOR),
-            &caption as *const u32 as *const c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_BORDER_COLOR),
-            &border as *const u32 as *const c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWINDOWATTRIBUTE(DWMWA_TEXT_COLOR),
-            &text as *const u32 as *const c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
-    }
 }

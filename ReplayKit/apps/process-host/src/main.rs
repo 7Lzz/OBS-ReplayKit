@@ -178,10 +178,11 @@ fn roaming_appdata() -> Result<PathBuf, String> {
                     e.code().0 as u32
                 )
             })?;
-        let text = unsafe { roaming.to_string() }.unwrap_or_default();
+        let text = unsafe { roaming.to_string() };
         unsafe {
             CoTaskMemFree(Some(roaming.0 as *const core::ffi::c_void));
         }
+        let text = text.map_err(|_| "The application data directory is invalid.".to_string())?;
         PathBuf::from(text)
     };
     if !root.is_absolute() {
@@ -340,7 +341,7 @@ fn run(directory: &Path, arguments: &[String]) -> Result<i32, String> {
             let run_fn: extern "C" fn(HINSTANCE) -> i32 = unsafe { std::mem::transmute(proc) };
             let inst = unsafe { GetModuleHandleW(None) }
                 .map(|m| HINSTANCE(m.0))
-                .unwrap_or_default();
+                .map_err(|_| "Cannot locate the OBS host module.".to_string())?;
             Ok(run_fn(inst))
         }
     }
@@ -355,13 +356,14 @@ fn read_command_line_args() -> Result<(String, Vec<String>), String> {
         return Err("Cannot read startup arguments.".to_string());
     }
     let slice = unsafe { std::slice::from_raw_parts(parsed, count as usize) };
-    let args = slice
+    let args_res: Result<Vec<String>, _> = slice
         .iter()
-        .map(|p: &PWSTR| unsafe { p.to_string() }.unwrap_or_default())
+        .map(|p: &PWSTR| unsafe { p.to_string() })
         .collect();
     unsafe {
         let _ = LocalFree(Some(windows::Win32::Foundation::HLOCAL(parsed.cast())));
     }
+    let args = args_res.map_err(|_| "Cannot read startup arguments.".to_string())?;
     Ok((full_cmd, args))
 }
 
@@ -452,5 +454,12 @@ mod tests {
         assert!(parse_role(&s(&["obs64.exe", "--replaykit-helper", "--type=renderer"])).is_err());
         assert!(parse_role(&s(&["obs64.exe", "--foo", "--replaykit-helper"])).is_err());
         assert!(parse_role(&s(&["obs64.exe", "--type="])).is_err());
+    }
+
+    #[test]
+    fn process_host_version_and_invalid_guid_handling() {
+        assert_eq!(ProcessHostVersion(), 1);
+        assert!(parse_guid("not-a-guid").is_none());
+        assert!(parse_guid("zzzzzzzz-0b2d-4f6e-8a15-7d9c2e4b6f02").is_none());
     }
 }

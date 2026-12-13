@@ -317,31 +317,61 @@ fn read_active_sessions() -> (Vec<String>, bool, HashMap<String, String>) {
     (found, false, paths)
 }
 
-fn image_path_of_running(exe: &str) -> Option<String> {
-    let stem = Path::new(exe)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(exe);
+fn snapshot_running_paths_for(wanted_stems: &[String]) -> HashMap<String, String> {
+    let mut wanted: std::collections::HashSet<String> =
+        wanted_stems.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let mut out = HashMap::new();
+    if wanted.is_empty() {
+        return out;
+    }
     for proc_entry in win32::list_processes() {
         let p_stem = Path::new(&proc_entry.exe_name)
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or(&proc_entry.exe_name);
-        if !p_stem.eq_ignore_ascii_case(stem) {
+            .unwrap_or(&proc_entry.exe_name)
+            .to_ascii_lowercase();
+        if !wanted.contains(&p_stem) {
             continue;
         }
         if let Some(path) = win32::process_image_path(proc_entry.pid) {
-            return Some(path.to_string_lossy().into_owned());
+            out.insert(p_stem.clone(), path.to_string_lossy().into_owned());
+            wanted.remove(&p_stem);
+            if wanted.is_empty() {
+                break;
+            }
         }
     }
-    None
+    out
+}
+
+fn image_path_of_running(exe: &str) -> Option<String> {
+    let stem = Path::new(exe)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(exe)
+        .to_string();
+    snapshot_running_paths_for(&[stem])
+        .into_values()
+        .next()
 }
 
 pub fn get_apps_payload(mode: &str, choices: Option<&Map<String, Value>>) -> Value {
     let (active, obs_answered, wasapi_paths) = read_active_sessions();
+    let missing_stems: Vec<String> = active
+        .iter()
+        .filter(|exe| !is_builtin_excluded(exe) && !wasapi_paths.contains_key(&exe.to_ascii_lowercase()))
+        .map(|exe| {
+            Path::new(exe)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(exe)
+                .to_string()
+        })
+        .collect();
+    let running_paths = snapshot_running_paths_for(&missing_stems);
     let mut apps: Vec<Value> = Vec::new();
     {
-        let mut guard = seen_gate().lock().unwrap();
+        let mut guard = seen_gate().lock().unwrap_or_else(|e| e.into_inner());
         let seen = load_seen_locked(&mut guard);
         let mut changed = false;
         let now = Utc::now();
@@ -351,10 +381,15 @@ pub fn get_apps_payload(mode: &str, choices: Option<&Map<String, Value>>) -> Val
                 continue;
             }
             let key = exe.to_ascii_lowercase();
+            let stem_key = Path::new(exe)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(exe)
+                .to_ascii_lowercase();
             let path = wasapi_paths
                 .get(&key)
+                .or_else(|| running_paths.get(&stem_key))
                 .cloned()
-                .or_else(|| image_path_of_running(exe))
                 .unwrap_or_default();
             let rec = match seen.get_mut(&key) {
                 Some(r) => r,
@@ -441,16 +476,16 @@ pub fn get_apps_payload(mode: &str, choices: Option<&Map<String, Value>>) -> Val
 // extracts associated icon of a previously observed running exe as png bytes using shell + wic
 pub fn get_icon_png(raw_exe: &str) -> Option<Vec<u8>> {
     let exe = clean_exe(Some(raw_exe))?;
-    let path = {
-        let mut guard = seen_gate().lock().unwrap();
+    let cached_path = {
+        let mut guard = seen_gate().lock().unwrap_or_else(|e| e.into_inner());
         let seen = load_seen_locked(&mut guard);
         let key = exe.to_ascii_lowercase();
-        let known = seen.get(&key);
-        match known {
-            Some(rec) if !rec.path.is_empty() => Some(rec.path.clone()),
-            _ => image_path_of_running(&exe).or_else(|| known.map(|r| r.path.clone())),
-        }
-    }?;
+        seen.get(&key).map(|r| r.path.clone())
+    };
+    let path = match cached_path {
+        Some(p) if !p.is_empty() => p,
+        fallback => image_path_of_running(&exe).or(fallback)?,
+    };
     if path.is_empty() || !Path::new(&path).is_file() {
         return None;
     }

@@ -256,7 +256,7 @@ pub mod constants {
     }
 
     pub fn get_effective_retention_days() -> i32 {
-        let d = state().auth.lock().unwrap().retention_days;
+        let d = state().auth.lock().unwrap_or_else(|e| e.into_inner()).retention_days;
         if d <= 0 { ANON_RETENTION_DAYS } else { d }
     }
 

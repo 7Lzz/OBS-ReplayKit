@@ -5,7 +5,6 @@ use crate::shared_values::WINDOW_LAYOUT_UPDATE_TITLE;
 use crate::state::constants;
 use crate::update::updater;
 use crate::win32;
-use chrono::Local;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::fs::{self, File};
@@ -63,11 +62,10 @@ struct WindowState {
 }
 
 fn write_debug(msg: &str) {
-    let line = format!("[{}] update-window {msg}", Local::now().to_rfc3339());
-    log::append_capped(&constants::update_debug_log_path(), &line);
+    updater::write_update_debug(&format!("update-window {msg}"));
 }
 
-fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+fn try_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
     let s = hex.trim().trim_start_matches('#');
     if s.len() == 6
         && let (Ok(r), Ok(g), Ok(b)) = (
@@ -76,9 +74,22 @@ fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
             u8::from_str_radix(&s[4..6], 16),
         )
     {
-        return (r, g, b);
+        return Some((r, g, b));
     }
-    (0x16, 0x16, 0x1a)
+    None
+}
+
+fn default_bg_rgb() -> (u8, u8, u8) {
+    let custom = replaykit_shared::theme_engine::default_custom();
+    custom
+        .get("bg")
+        .and_then(Value::as_str)
+        .and_then(try_hex_rgb)
+        .unwrap_or((0, 0, 0))
+}
+
+fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+    try_hex_rgb(hex).unwrap_or_else(default_bg_rgb)
 }
 
 fn read_progress(path: &Path) -> Option<String> {
@@ -521,4 +532,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         return LRESULT(1);
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_hex_rgb_uses_default_custom_bg_fallback() {
+        assert_eq!(parse_hex_rgb("#112233"), (0x11, 0x22, 0x33));
+        assert_eq!(parse_hex_rgb("invalid"), default_bg_rgb());
+        assert_eq!(default_bg_rgb(), (0x16, 0x16, 0x17));
+    }
 }

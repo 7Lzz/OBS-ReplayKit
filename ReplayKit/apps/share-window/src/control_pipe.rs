@@ -96,10 +96,10 @@ impl ControlPipe {
 
     pub fn stop(&mut self) {
         {
-            let mut st = self.shared.lock.lock().unwrap();
+            let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
             st.closed = true;
             while let Some(slot) = st.queue.pop_front() {
-                let mut cmd = slot.lock().unwrap();
+                let mut cmd = slot.lock().unwrap_or_else(|e| e.into_inner());
                 cmd.reply = "{\"ok\":false,\"message\":\"closing\"}".to_string();
                 cmd.done = true;
             }
@@ -138,17 +138,17 @@ impl PipeDrainer {
     {
         loop {
             let slot = {
-                let mut st = self.shared.lock.lock().unwrap();
+                let mut st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
                 st.queue.pop_front()
             };
             let Some(slot) = slot else {
                 break;
             };
-            let line = slot.lock().unwrap().line.clone();
+            let line = slot.lock().unwrap_or_else(|e| e.into_inner()).line.clone();
             let reply = handler(&line);
             {
-                let _st = self.shared.lock.lock().unwrap();
-                let mut cmd = slot.lock().unwrap();
+                let _st = self.shared.lock.lock().unwrap_or_else(|e| e.into_inner());
+                let mut cmd = slot.lock().unwrap_or_else(|e| e.into_inner());
                 cmd.reply = reply;
                 cmd.done = true;
             }
@@ -180,7 +180,7 @@ fn ask(shared: &SharedQueue, ready: HANDLE, line: String) -> String {
         done: false,
     }));
     {
-        let mut st = shared.lock.lock().unwrap();
+        let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
         if st.closed {
             return "{\"ok\":false,\"message\":\"closing\"}".to_string();
         }
@@ -189,20 +189,22 @@ fn ask(shared: &SharedQueue, ready: HANDLE, line: String) -> String {
     unsafe {
         let _ = SetEvent(ready);
     }
-    let mut st = shared.lock.lock().unwrap();
+    let mut st = shared.lock.lock().unwrap_or_else(|e| e.into_inner());
     let timeout = Duration::from_secs(5);
     let (guard, wait_res) = shared
         .answered
-        .wait_timeout_while(st, timeout, |s| !s.closed && !slot.lock().unwrap().done)
-        .unwrap();
+        .wait_timeout_while(st, timeout, |s| {
+            !s.closed && !slot.lock().unwrap_or_else(|e| e.into_inner()).done
+        })
+        .unwrap_or_else(|e| e.into_inner());
     st = guard;
-    if st.closed && !slot.lock().unwrap().done {
+    if st.closed && !slot.lock().unwrap_or_else(|e| e.into_inner()).done {
         if let Some(pos) = st.queue.iter().position(|item| Arc::ptr_eq(item, &slot)) {
             st.queue.remove(pos);
         }
         return "{\"ok\":false,\"message\":\"closing\"}".to_string();
     }
-    if wait_res.timed_out() && !slot.lock().unwrap().done {
+    if wait_res.timed_out() && !slot.lock().unwrap_or_else(|e| e.into_inner()).done {
         // one the main loop never took is taken back; one it is running right now waits with a bounded cap or until closing
         if let Some(pos) = st.queue.iter().position(|item| Arc::ptr_eq(item, &slot)) {
             st.queue.remove(pos);
@@ -210,13 +212,15 @@ fn ask(shared: &SharedQueue, ready: HANDLE, line: String) -> String {
         }
         let (_st, _) = shared
             .answered
-            .wait_timeout_while(st, timeout, |s| !s.closed && !slot.lock().unwrap().done)
-            .unwrap();
-        if !slot.lock().unwrap().done {
+            .wait_timeout_while(st, timeout, |s| {
+                !s.closed && !slot.lock().unwrap_or_else(|e| e.into_inner()).done
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if !slot.lock().unwrap_or_else(|e| e.into_inner()).done {
             return "{\"ok\":false,\"message\":\"closing\"}".to_string();
         }
     }
-    slot.lock().unwrap().reply.clone()
+    slot.lock().unwrap_or_else(|e| e.into_inner()).reply.clone()
 }
 
 // cancel pending overlapped I/O and wait for the kernel to finish touching the OVERLAPPED and buffer before they drop

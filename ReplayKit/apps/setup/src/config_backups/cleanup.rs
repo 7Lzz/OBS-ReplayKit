@@ -2,6 +2,7 @@
 use crate::config;
 use crate::detached_spawn;
 use crate::error::SetupError;
+use crate::setup_locale;
 use crate::setup_log;
 use crate::win32;
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
@@ -118,11 +119,11 @@ pub(super) fn import_legacy(path: Option<&Path>) -> Option<FileIdentity> {
         let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
         let caps = legacy_name_re()
             .captures(fname)
-            .ok_or_else(|| SetupError::plain("Invalid legacy OBS backup timestamp."))?;
+            .ok_or_else(|| setup_locale::error("setup.legacyBackupInvalidTimestamp", &[]))?;
         let stamp_str = caps.name("stamp").map(|m| m.as_str()).unwrap_or("");
         let frac = caps.name("fraction").map(|m| m.as_str()).unwrap_or("");
         let naive = NaiveDateTime::parse_from_str(stamp_str, STAMP_FMT)
-            .map_err(|_| SetupError::plain("Invalid legacy OBS backup timestamp."))?;
+            .map_err(|_| setup_locale::error("setup.legacyBackupInvalidTimestamp", &[]))?;
         // the old folders were stamped in local time while every archive name is utc, so the import takes its utc time to keep the newest-first order that prune and the duplicate check read
         let created_utc: DateTime<Utc> = Local
             .from_local_datetime(&naive)
@@ -207,7 +208,10 @@ pub(super) fn delete_legacy(
         if let Some(exp) = expected
             && file_identity(directory.raw())? != exp
         {
-            return Err(SetupError::plain("Legacy OBS backup changed after its import."));
+            return Err(setup_locale::error(
+                "setup.legacyBackupChangedAfterImport",
+                &[],
+            ));
         }
         let kids_paths = children(path)?;
         if !check_legacy(path, &kids_paths) {

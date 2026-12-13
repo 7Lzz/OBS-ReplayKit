@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING,
     MOVEFILE_WRITE_THROUGH, MoveFileExW, VerQueryValueW, VS_FIXEDFILEINFO,
@@ -229,6 +229,23 @@ pub fn query_process_image_path(pid: u32) -> Option<PathBuf> {
 }
 
 pub fn query_handle_image_path(handle: HANDLE) -> Option<PathBuf> {
+    let mut stack_buf = [0u16; 512];
+    let mut len = stack_buf.len() as u32;
+    let ok = unsafe {
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(stack_buf.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    if ok.is_ok() && len > 0 {
+        let s = std::ffi::OsString::from_wide(&stack_buf[..len as usize]);
+        return Some(PathBuf::from(s));
+    }
+    if unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER {
+        return None;
+    }
     let mut buf = vec![0u16; 32768];
     let mut len = buf.len() as u32;
     let ok = unsafe {
@@ -333,4 +350,18 @@ pub fn is_reparse_point(path: &Path) -> bool {
     fs::symlink_metadata(path)
         .map(|m| (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+
+    #[test]
+    fn query_handle_image_path_returns_current_exe_via_stack_buffer() {
+        let got = query_handle_image_path(unsafe { GetCurrentProcess() })
+            .expect("current process image path should resolve");
+        let expected = current_exe_path();
+        assert!(eq_path(&got, &expected), "got {got:?}, expected {expected:?}");
+    }
 }

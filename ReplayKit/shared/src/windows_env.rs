@@ -297,7 +297,7 @@ pub fn vb_cable_installed() -> bool {
             break;
         }
         index += 1;
-        let sub = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+        let sub = String::from_utf16_lossy(&name_buf[..(name_len as usize).min(name_buf.len())]);
         if sub.len() != 4 || !sub.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
@@ -319,6 +319,37 @@ pub fn vb_cable_installed() -> bool {
     found
 }
 
+fn share_cable_lead_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\s*\d+\s*-\s*").expect("valid lead regex"))
+}
+
+fn share_cable_skip_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)surround|16ch|loopback|do not select").expect("valid skip regex"))
+}
+
+fn rank_share_cable_name(display_name: &str) -> Option<(i32, String)> {
+    let trimmed = display_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let canonical = share_cable_lead_re().replace(trimmed, "").trim().to_string();
+    if share_cable_skip_re().is_match(&canonical) {
+        return None;
+    }
+    let rank = if canonical.eq_ignore_ascii_case(AUDIO_ENDPOINTS_SHARE_CABLE_NAME) {
+        0
+    } else if canonical.to_ascii_lowercase().starts_with(&AUDIO_ENDPOINTS_SHARE_CABLE_NAME.to_ascii_lowercase()) {
+        1
+    } else if canonical.to_ascii_lowercase().starts_with(&AUDIO_ENDPOINTS_CABLE_RENDER_NAME.to_ascii_lowercase()) {
+        2
+    } else {
+        return None;
+    };
+    Some((rank, trimmed.to_string()))
+}
+
 // the render endpoint of the share cable obs monitors to, before or after the rename, as obs names it in basic.ini; None when the cable is not on the machine
 pub fn find_share_cable() -> Option<(String, String)> {
     let key_path = wide(AUDIO_ENDPOINTS_RENDER_KEY);
@@ -327,8 +358,6 @@ pub fn find_share_cable() -> Option<(String, String)> {
         return None;
     }
     // some endpoint names carry a leading index (2 - Speakers); the surround and loopback siblings of the cable are never what obs monitors to
-    let lead_re = Regex::new(r"^\s*\d+\s*-\s*").unwrap();
-    let skip_re = Regex::new(r"(?i)surround|16ch|loopback|do not select").unwrap();
     let mut candidates: Vec<(i32, String, String)> = Vec::new();
     let mut index = 0u32;
     loop {
@@ -351,7 +380,7 @@ pub fn find_share_cable() -> Option<(String, String)> {
             break;
         }
         index += 1;
-        let guid = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+        let guid = String::from_utf16_lossy(&name_buf[..(name_len as usize).min(name_buf.len())]);
         let wguid = wide(&guid);
         let mut ep = HKEY::default();
         if unsafe { RegOpenKeyExW(root, PCWSTR(wguid.as_ptr()), Some(0), KEY_READ, &mut ep) }.is_err() {
@@ -369,20 +398,7 @@ pub fn find_share_cable() -> Option<(String, String)> {
             }
         }
         let _ = unsafe { RegCloseKey(ep) };
-        let Some(display_name) = display.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let canonical = lead_re.replace(&display_name, "").trim().to_string();
-        if skip_re.is_match(&canonical) {
-            continue;
-        }
-        let rank = if canonical.eq_ignore_ascii_case(AUDIO_ENDPOINTS_SHARE_CABLE_NAME) {
-            0
-        } else if canonical.to_ascii_lowercase().starts_with(&AUDIO_ENDPOINTS_SHARE_CABLE_NAME.to_ascii_lowercase()) {
-            1
-        } else if canonical.to_ascii_lowercase().starts_with(&AUDIO_ENDPOINTS_CABLE_RENDER_NAME.to_ascii_lowercase()) {
-            2
-        } else {
+        let Some((rank, display_name)) = display.as_deref().and_then(rank_share_cable_name) else {
             continue;
         };
         candidates.push((rank, display_name, format!("{{0.0.0.00000000}}.{guid}")));
@@ -552,5 +568,32 @@ pub fn try_take_obs_operation(timeout_ms: u32) -> Option<ObsOperationGuard> {
             let _ = windows::Win32::Foundation::CloseHandle(handle);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn share_cable_strips_leading_index_and_excludes_siblings() {
+        assert_eq!(
+            rank_share_cable_name("  2 - OBS Stream Audio "),
+            Some((0, "2 - OBS Stream Audio".to_string()))
+        );
+        assert_eq!(
+            rank_share_cable_name("obs stream audio (VB-Audio Virtual Cable)"),
+            Some((1, "obs stream audio (VB-Audio Virtual Cable)".to_string()))
+        );
+        assert_eq!(
+            rank_share_cable_name("12 - CABLE Input (VB-Audio Virtual Cable)"),
+            Some((2, "12 - CABLE Input (VB-Audio Virtual Cable)".to_string()))
+        );
+        assert_eq!(rank_share_cable_name("2 - OBS Stream Audio Surround"), None);
+        assert_eq!(rank_share_cable_name("CABLE Input 16CH"), None);
+        assert_eq!(rank_share_cable_name("OBS Stream Audio Loopback"), None);
+        assert_eq!(rank_share_cable_name("Do Not Select - CABLE Input"), None);
+        assert_eq!(rank_share_cable_name("Speakers (Realtek Audio)"), None);
+        assert_eq!(rank_share_cable_name("   "), None);
     }
 }

@@ -75,8 +75,6 @@ impl RuntimeTransaction {
     pub fn prepare(&self, paths: &[String]) -> Result<(), SetupError> {
         let mut entries = Vec::new();
         for relative in paths {
-            let staged = self.stage(relative)?;
-            installer::flush_file(&staged)?;
             let target = self.target(relative)?;
             let existed = target.is_file();
             if existed {
@@ -84,8 +82,17 @@ impl RuntimeTransaction {
                 if let Some(parent) = backup.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                fs::copy(&target, &backup)?;
-                installer::verify_file(&target, &backup)?;
+                let target_len = fs::metadata(&target)?.len();
+                let copied = installer::copy_buffered(&target, &backup)?;
+                if copied != target_len
+                    || fs::metadata(&backup).map(|m| m.len()).ok() != Some(target_len)
+                {
+                    let pstr = backup.display().to_string();
+                    return Err(setup_locale::error(
+                        "setup.aCopiedFileDoesNotMatchItsSource",
+                        &[("path", pstr.as_str())],
+                    ));
+                }
                 installer::flush_file(&backup)?;
             }
             entries.push(json!({ "path": relative, "existed": existed }));

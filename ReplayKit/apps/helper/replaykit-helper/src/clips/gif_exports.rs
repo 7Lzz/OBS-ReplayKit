@@ -185,7 +185,7 @@ pub fn copy(path: &Path) -> io::Result<()> {
     if win32::clipboard_set_file_drop(&[path.to_path_buf()]) {
         Ok(())
     } else {
-        Err(io::Error::other("clipboard copy failed"))
+        Err(io::Error::other(locales::message("clips.gifClipboardCopyFailed", &[])))
     }
 }
 
@@ -262,7 +262,7 @@ pub fn export(name: &str, start: f64, end: f64) -> Result<String, String> {
     let timeout_ms = (600_000 / delay.max(1) as u64).max(120_000);
     let run = util::run_native_capture(&ffmpeg, &args, timeout_ms, false, Some(cancel.as_ref()));
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-        return Err("Cancelled".into());
+        return Err(locales::message("clips.gifExportCancelled", &[]));
     }
     match run {
         Ok(r) if r.timed_out => {

@@ -13,8 +13,8 @@
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     // let hotkey and Bongo Cat keybind capture fields bind Alt+Left/Alt+Right instead of navigating the shell
     var active = document.activeElement;
-    if ((active && active.classList && active.classList.contains("hotkey-field")) ||
-        document.querySelector(".hotkey-field.listening, .bongo-key.is-listening")) return;
+    if ((active && active.classList && (active.classList.contains("hotkey-input") || active.classList.contains("key"))) ||
+        document.querySelector(".hotkey-input.is-listening, .key.is-listening")) return;
     e.preventDefault();
     if (!e.repeat) go(e.key === "ArrowLeft" ? "back" : "forward");
   }, true);

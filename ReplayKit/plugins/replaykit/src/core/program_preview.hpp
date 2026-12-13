@@ -7,5 +7,6 @@ namespace rk {
 void ProgramPreviewKeepAlive();
 void ProgramPreviewStop();
 void ProgramPreviewShutdown();
+void ReleaseProgramPreviewGraphics();
 
 }

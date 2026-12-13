@@ -38,11 +38,11 @@ impl Waiting {
         })
     }
     fn set(&self, body: String) {
-        *self.body.lock().unwrap() = Some(body);
+        *self.body.lock().unwrap_or_else(|e| e.into_inner()) = Some(body);
         self.cv.notify_all();
     }
     fn wait_ms(&self, timeout_ms: u64) -> Option<String> {
-        let guard = self.body.lock().unwrap();
+        let guard = self.body.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref b) = *guard {
             return Some(b.clone());
         }
@@ -79,7 +79,7 @@ fn name_re() -> &'static Regex {
 }
 
 fn insert_cmd(g: &SdkGlobals, name: &str, desc: &str, f: impl Fn(&Map<String, Value>) -> Value + Send + Sync + 'static) {
-    g.commands.lock().unwrap().insert(
+    g.commands.lock().unwrap_or_else(|e| e.into_inner()).insert(
         name.to_string(),
         Command {
             description: desc.to_string(),
@@ -143,7 +143,7 @@ fn fail(msg: &str) -> Value {
 
 pub fn list() -> Value {
     let mut cmds = Vec::new();
-    for (name, cmd) in sg().commands.lock().unwrap().iter() {
+    for (name, cmd) in sg().commands.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         cmds.push(json!({
             "name": name,
             "description": cmd.description,
@@ -165,7 +165,7 @@ pub fn execute(name: &str, args: Option<&Map<String, Value>>) -> Value {
     let empty = Map::new();
     let args_ref = args.unwrap_or(&empty);
     {
-        let map = sg().commands.lock().unwrap();
+        let map = sg().commands.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(cmd) = map.get(name) {
             return (cmd.run)(args_ref);
         }
@@ -196,18 +196,18 @@ fn escape_non_ascii_json(v: &Value) -> String {
 fn run_in_plugin(name: &str, args: &Map<String, Value>) -> Value {
     let id = sg().last_id.fetch_add(1, Ordering::SeqCst) + 1;
     let waiting = Waiting::new();
-    sg().pending.lock().unwrap().insert(id, waiting.clone());
+    sg().pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id, waiting.clone());
     let json_str = escape_non_ascii_json(&Value::Object(args.clone()));
     if json_str.len() + name.len() + 32 > pipe_client::MAX_LINE_BYTES {
-        sg().pending.lock().unwrap().remove(&id);
+        sg().pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         return fail("args are too large to pass to the plugin.");
     }
     if !pipe_client::send_sdk(id, name, &json_str) {
-        sg().pending.lock().unwrap().remove(&id);
+        sg().pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         return fail(&locales::message("helper.thePluginIsNotConnected", &[]));
     }
     let body = waiting.wait_ms(8000);
-    sg().pending.lock().unwrap().remove(&id);
+    sg().pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     let Some(body) = body else {
         return fail(&locales::message("helper.thePluginDidNotAnswerIn", &[]));
     };
@@ -219,7 +219,7 @@ fn run_in_plugin(name: &str, args: &Map<String, Value>) -> Value {
 
 // the plugin calling back over HTTP with the answer to a command it was sent; false when nothing is waiting for that ID any more
 pub fn answer(id: i32, body: &str) -> bool {
-    let waiting = sg().pending.lock().unwrap().get(&id).cloned();
+    let waiting = sg().pending.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
     if let Some(w) = waiting {
         w.set(body.to_string());
         true

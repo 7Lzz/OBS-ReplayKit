@@ -3,9 +3,10 @@ use crate::asset_bundle;
 use crate::win32;
 use replaykit_shared::values::{REPLAYKIT_FOLDER_HELPER_EXE, REPLAYKIT_FOLDER_NAME};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_STATE_DENY, ICoreWebView2,
 };
@@ -19,7 +20,6 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Shell::ExtractIconW;
 use windows::Win32::UI::WindowsAndMessaging::{ICON_BIG, ICON_SMALL, SendMessageW, WM_SETICON};
 use windows::core::{PCWSTR, PWSTR};
-use zip::ZipArchive;
 
 pub const SETUP_INSTALLER_HTML: &str = include_str!("../setup_installer.html");
 pub const UNINSTALL_PROMPT_HTML: &str = include_str!("../uninstall_prompt.html");
@@ -129,29 +129,42 @@ pub fn read(template: &str) -> String {
         .replace("{{BRAND_ICON}}", &icon)
 }
 
-pub fn bundled_data_uri(entry_path: &str, mime: &str) -> String {
-    let Some(bytes) = asset_bundle::resource_bytes() else {
+fn data_uri_cache() -> &'static Mutex<HashMap<String, String>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn bundled_data_uri_from(
+    index: &mut asset_bundle::ZipIndex<'_>,
+    entry_path: &str,
+    mime: &str,
+) -> String {
+    let Some(buf) = index.read_entry(entry_path) else {
         return String::new();
     };
-    let Ok(mut zip) = ZipArchive::new(Cursor::new(bytes)) else {
-        return String::new();
-    };
-    let found_idx = (0..zip.len()).find(|&i| {
-        zip.by_index(i)
-            .map(|e| e.name().replace('\\', "/").eq_ignore_ascii_case(entry_path))
-            .unwrap_or(false)
-    });
-    let Some(idx) = found_idx else {
-        return String::new();
-    };
-    let Ok(mut entry) = zip.by_index(idx) else {
-        return String::new();
-    };
-    let mut buf = Vec::new();
-    if entry.read_to_end(&mut buf).is_err() {
-        return String::new();
-    }
     format!("data:{mime};base64,{}", base64_encode(&buf))
+}
+
+pub fn bundled_data_uri(entry_path: &str, mime: &str) -> String {
+    let key = format!("{}|{}", entry_path.replace('\\', "/").to_ascii_lowercase(), mime);
+    if let Some(cached) = data_uri_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned()
+    {
+        return cached;
+    }
+    let Some(buf) = asset_bundle::read_bundled_entry(entry_path) else {
+        return String::new();
+    };
+    let uri = format!("data:{mime};base64,{}", base64_encode(&buf));
+    data_uri_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, uri.clone());
+    uri
 }
 
 pub fn dpi_scale() -> f64 {

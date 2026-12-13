@@ -7,7 +7,7 @@ use crate::state::{constants, state};
 use crate::win32;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::MetadataExt;
@@ -17,16 +17,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 use windows::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_FLAGS_AND_ATTRIBUTES, FILE_ID_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    FileIdInfo, GetFileAttributesW, GetFileInformationByHandleEx, OPEN_EXISTING, SetFileTime,
+    CreateFileW, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileAttributesW, OPEN_EXISTING, SetFileTime,
 };
 use windows::core::PCWSTR;
 
 // difference between 1601-01-01 (win32 filetime epoch) and 0001-01-01 (.net ticks epoch) in 100ns ticks
 pub const DOTNET_FILETIME_OFFSET: i64 = 504_911_232_000_000_000;
 const UNIX_FILETIME_OFFSET_SECS: i64 = 11_644_473_600;
-const FILE_READ_ATTRIBUTES: u32 = 0x80;
 const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
 const GAME_FOLDERS_KEY: &str = "@folders";
 const FILES_KEY: &str = "@files";
@@ -162,68 +160,12 @@ pub fn touch_path_now(path: &Path) {
 
 // ntfs volume + 128-bit file id + creation ticks matching ClipRenames.Identity
 pub fn file_identity(path: &Path) -> Option<String> {
-    if !path.is_file() || is_reparse_point(path) {
-        return None;
-    }
-    let meta = fs::metadata(path).ok()?;
-    let w = win32::to_wide(&path.to_string_lossy());
-    let handle = unsafe {
-        CreateFileW(
-            PCWSTR(w.as_ptr()),
-            FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT,
-            None,
-        )
-    }
-    .ok()?;
-    if handle == INVALID_HANDLE_VALUE || handle.is_invalid() {
-        return None;
-    }
-    let mut info = FILE_ID_INFO::default();
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FileIdInfo,
-            &mut info as *mut FILE_ID_INFO as *mut _,
-            std::mem::size_of::<FILE_ID_INFO>() as u32,
-        )
-    }
-    .is_ok();
-    unsafe {
-        let _ = CloseHandle(handle);
-    }
-    if !ok {
-        return None;
-    }
-    let low = u64::from_le_bytes(info.FileId.Identifier[0..8].try_into().ok()?);
-    let high = u64::from_le_bytes(info.FileId.Identifier[8..16].try_into().ok()?);
-    if low == 0 && high == 0 {
-        return None;
-    }
-    let created_ticks = filetime_to_dotnet_ticks(meta.creation_time());
-    Some(format!(
-        "{:016x}:{:016x}{:016x}:{:016x}",
-        info.VolumeSerialNumber, high, low, created_ticks as u64
-    ))
+    crate::clips::clip_renames::identity(path)
 }
 
 // uppercase full path + identity + size + last-write ticks hashed with sha-256 matching ClipRenames.Version
 pub fn file_version(path: &Path) -> Option<String> {
-    let identity = file_identity(path)?;
-    let meta = fs::metadata(path).ok()?;
-    let full = full_path(path);
-    let written_ticks = filetime_to_dotnet_ticks(meta.last_write_time());
-    let state_str = format!(
-        "{}\n{}:{}:{}",
-        full.to_string_lossy().to_uppercase(),
-        identity,
-        meta.len(),
-        written_ticks
-    );
-    Some(sha256_upper_hex(state_str.as_bytes()))
+    crate::clips::clip_renames::version(path)
 }
 
 pub fn full_path(path: &Path) -> PathBuf {
@@ -290,7 +232,7 @@ where
         max_bytes as usize,
     )
     .map_err(|e| e.to_string())?;
-    out.unwrap()
+    out.ok_or_else(|| "clip store read missing".to_string())?
 }
 
 pub fn clip_store_update<F>(path: &Path, max_bytes: u64, change: F) -> Result<bool, String>
@@ -316,73 +258,38 @@ where
 }
 
 pub fn folder_key(folder: &Path) -> String {
-    let s = full_path(folder)
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_uppercase();
-    sha256_upper_hex(s.as_bytes())
-}
-
-fn ensure_folder_scope<'a>(
-    db: &'a mut Map<String, Value>,
-    folder: &Path,
-) -> Result<(&'a mut Map<String, Value>, bool), String> {
-    let key = folder_key(folder);
-    let mut created = false;
-    if let Some(existing) = db.get("_folders")
-        && !existing.is_object()
-    {
-        return Err(locales::message("clips.invalidClipFolderMetadata", &[]));
-    }
-    if !db.contains_key("_folders") {
-        let legacy = Value::Object(db.clone());
-        let mut folders = Map::new();
-        folders.insert(key.clone(), legacy);
-        db.insert("_folders".into(), Value::Object(folders));
-        created = true;
-    }
-    let folders = db
-        .get_mut("_folders")
-        .and_then(Value::as_object_mut)
-        .ok_or_else(|| locales::message("clips.invalidClipFolderMetadata", &[]))?;
-    if let Some(v) = folders.get(&key)
-        && !v.is_object()
-    {
-        return Err(locales::message("clips.invalidClipFolderMetadata", &[]));
-    }
-    if !folders.contains_key(&key) {
-        folders.insert(key.clone(), Value::Object(Map::new()));
-        created = true;
-    }
-    let scoped = folders
-        .get_mut(&key)
-        .and_then(Value::as_object_mut)
-        .ok_or_else(|| locales::message("clips.invalidClipFolderMetadata", &[]))?;
-    Ok((scoped, created))
+    crate::clips::clip_store::folder_key(folder)
 }
 
 pub fn clip_store_read_folder<T, F>(path: &Path, folder: &Path, read: F) -> Result<T, String>
 where
     F: FnOnce(&Map<String, Value>) -> Result<T, String>,
 {
-    let mut out: Option<T> = None;
-    clip_store_update(path, 0, |db| {
-        let (scoped, created) = ensure_folder_scope(db, folder)?;
-        out = Some(read(scoped)?);
-        Ok(created)
-    })?;
-    Ok(out.unwrap())
+    let mut out: Option<Result<T, String>> = None;
+    crate::clips::clip_store::read_folder(path, folder, |scoped| {
+        out = Some(read(scoped));
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    out.ok_or_else(|| "clip store read_folder missing".to_string())?
 }
 
 pub fn clip_store_update_folder<F>(path: &Path, folder: &Path, change: F) -> Result<bool, String>
 where
     F: FnOnce(&mut Map<String, Value>) -> Result<bool, String>,
 {
-    clip_store_update(path, 0, |db| {
-        let (scoped, created) = ensure_folder_scope(db, folder)?;
-        let changed = change(scoped)?;
-        Ok(changed || created)
-    })
+    let mut inner_err: Option<String> = None;
+    let res = crate::clips::clip_store::update_folder(path, folder, |scoped| match change(scoped) {
+        Ok(changed) => Ok(changed),
+        Err(msg) => {
+            inner_err = Some(msg);
+            Ok(false)
+        }
+    });
+    if let Some(msg) = inner_err {
+        return Err(msg);
+    }
+    res.map_err(|e| e.to_string())
 }
 
 // clip path safety and library folder resolution
@@ -815,7 +722,7 @@ pub fn set_upload_state(request_id: &str, upd: JobUpdate<'_>) {
 }
 
 pub fn active_upload_jobs_count() -> usize {
-    let us = state().upload_state.lock().unwrap();
+    let us = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
     us.jobs.values().filter(|j| j.active).count()
 }
 
@@ -1266,7 +1173,3 @@ pub fn ensure_handle_valid(file: &File) -> bool {
     let raw = file.as_raw_handle();
     !raw.is_null() && !std::ptr::eq(raw, INVALID_HANDLE_VALUE.0)
 }
-
-// unused helper suppression for HashMap import if needed
-#[allow(dead_code)]
-pub fn _ignore_map(_: &HashMap<String, String>) {}

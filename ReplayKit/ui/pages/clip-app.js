@@ -535,7 +535,16 @@ const CLIP_HOVER_PROFILES = {
     : null;
 
   // per-session duration cache, keyed by clip name. we dont bother with localstorage becuase the browser http cache already holds the metadata bytes -- a fresh probe is cheap on reload (~10 kb moov-atom range read), but in-memory is instant for the common case of scrolling the same dock window all session.
+  const MAX_CLIENT_CACHE_ENTRIES = 2000;
   const durationCache = new Map();
+  function setDurationCache(name, dur) {
+    if (durationCache.has(name)) durationCache.delete(name);
+    durationCache.set(name, dur);
+    while (durationCache.size > MAX_CLIENT_CACHE_ENTRIES) {
+      const oldest = durationCache.keys().next().value;
+      durationCache.delete(oldest);
+    }
+  }
 
   function formatDuration(seconds) {
     if (!isFinite(seconds) || seconds <= 0) return "";
@@ -596,7 +605,7 @@ const CLIP_HOVER_PROFILES = {
         // the clip may have been written over while the probe ran, and then this is the length of the file before
         const current = lastClipsByName.get(job.name);
         if (current && clipPreviewUrlFor(current) !== job.url) return;
-        durationCache.set(job.name, dur);
+        setDurationCache(job.name, dur);
         setDurationForVisibleCards(job.name, dur);
       }).finally(() => {
         durationPending.delete(job.name);
@@ -638,7 +647,7 @@ const CLIP_HOVER_PROFILES = {
 
     const indexed = Number(card.dataset.duration || "0") || 0;
     if (indexed > 0) {
-      durationCache.set(name, indexed);
+      setDurationCache(name, indexed);
       setDurationBadge(card, indexed);
       return;
     }
@@ -1531,6 +1540,14 @@ const CLIP_HOVER_PROFILES = {
   //#include clip-notify
   // the pictures that have been on screen before: the browser still has them in memory, so one of them goes straight in. typing in the search box moves the cards around, and a card that had to wait for its picture was a flash
   const loadedThumbs = new Set();
+  function addLoadedThumb(src) {
+    if (loadedThumbs.has(src)) loadedThumbs.delete(src);
+    loadedThumbs.add(src);
+    while (loadedThumbs.size > MAX_CLIENT_CACHE_ENTRIES) {
+      const oldest = loadedThumbs.values().next().value;
+      loadedThumbs.delete(oldest);
+    }
+  }
   function showSeenThumb(img, src) {
     if (!loadedThumbs.has(src)) return false;
     if (thumbObserver) thumbObserver.unobserve(img);
@@ -1656,7 +1673,7 @@ const CLIP_HOVER_PROFILES = {
       img.src = src;
       img.dataset.loaded = "1";
       delete img.dataset.thumbTries;
-      loadedThumbs.add(src);
+      addLoadedThumb(src);
       // piggyback on the same near-viewport trigger to lazy-fill the duration badge, kept out of the scroll renderer so CEF is not decoding thumbnails and probing video metadata during every scroll frame.
       const card = img.closest && img.closest(".card");
       if (card) {
@@ -2971,7 +2988,7 @@ const CLIP_HOVER_PROFILES = {
     card.dataset.previewUrl = clipPreviewUrlFor(clip);
     card.dataset.version = clipVersion(clip);
     card.dataset.duration = String(Number(clip.duration) || 0);
-    if (Number(clip.duration) > 0) durationCache.set(clip.name, Number(clip.duration));
+    if (Number(clip.duration) > 0) setDurationCache(clip.name, Number(clip.duration));
     const thumbUrl   = thumbUrlFor(clip);
     const nameEsc    = escapeHtml(displayClipName(clip.name));
     const locateLabel = escapeHtml(RK_M("clips.showInClips"));
@@ -5035,7 +5052,7 @@ const CLIP_HOVER_PROFILES = {
     card.dataset.version = version;
     const duration = Number(clip.duration) || 0;
     card.dataset.duration = String(duration);
-    if (duration > 0) durationCache.set(clip.name, duration);
+    if (duration > 0) setDurationCache(clip.name, duration);
     if (card.dataset.clipSig !== sig) {
       card.dataset.name = clip.name;
       card.dataset.clipSig = sig;

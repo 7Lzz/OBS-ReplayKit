@@ -122,11 +122,11 @@ std::string ExeOfWindow(HWND hwnd)
 bool HasGraphicsApi(HANDLE process)
 {
 	DWORD needed = 0;
-	EnumProcessModules(process, nullptr, 0, &needed);
+	EnumProcessModulesEx(process, nullptr, 0, &needed, LIST_MODULES_ALL);
 	if (!needed)
 		return false;
 	std::vector<HMODULE> modules(needed / sizeof(HMODULE) + 64);
-	if (!EnumProcessModules(process, modules.data(), DWORD(modules.size() * sizeof(HMODULE)), &needed))
+	if (!EnumProcessModulesEx(process, modules.data(), DWORD(modules.size() * sizeof(HMODULE)), &needed, LIST_MODULES_ALL))
 		return false;
 	const size_t count = std::min<size_t>(needed / sizeof(HMODULE), modules.size());
 	wchar_t name[MAX_PATH];
@@ -188,8 +188,10 @@ void ResetStall()
 	g_stallLimit = kWindowStallTicks;
 }
 
-bool PointWindowCapture(HWND hwnd)
+bool PointWindowCapture(HWND hwnd, bool *pushed = nullptr)
 {
+	if (pushed)
+		*pushed = false;
 	const std::string token = WindowToken(hwnd);
 	if (token.empty())
 		return false;
@@ -217,6 +219,8 @@ bool PointWindowCapture(HWND hwnd)
 	obs_data_release(settings);
 	obs_source_release(source);
 	g_lastWindowToken = token;
+	if (pushed)
+		*pushed = true;
 	return true;
 }
 
@@ -306,12 +310,26 @@ void CancelDesktopSwitch()
 		g_desktopTimer->stop();
 }
 
+struct ScopedHandle {
+	HANDLE handle = nullptr;
+	~ScopedHandle()
+	{
+		if (handle)
+			CloseHandle(handle);
+	}
+};
+
+bool IsListedExe(const std::string &name)
+{
+	return !name.empty() && !kNeverListed.count(name) && g_policy.autoGames.count(name);
+}
+
 bool ListedGame(HWND hwnd, std::string *exe = nullptr)
 {
 	if (!ValidWindow(hwnd))
 		return false;
 	const std::string name = ExeOfWindow(hwnd);
-	if (name.empty() || kNeverListed.count(name) || !g_policy.autoGames.count(name))
+	if (!IsListedExe(name))
 		return false;
 	if (exe)
 		*exe = name;
@@ -341,33 +359,32 @@ bool AwayFromListedGame(HWND foreground, std::string &exe)
 	return true;
 }
 
-bool FullscreenGame(HWND hwnd, std::string &exe)
+bool FullscreenGame(HWND hwnd, bool valid, HANDLE process, const std::string &fgExe, std::string &exe)
 {
-	if (!ValidWindow(hwnd))
+	if (!valid || !process || fgExe.empty())
 		return false;
-	HANDLE process = OpenWindowProcess(hwnd);
-	if (!process)
-		return false;
-	exe = ExeOf(process);
 	bool game = false;
 	RECT window{};
 	MONITORINFO monitor{sizeof(MONITORINFO)};
-	if (!exe.empty() && !kIgnored.count(exe) && !g_hookBlocked.count(exe) && GetWindowRect(hwnd, &window) &&
+	if (!kIgnored.count(fgExe) && !g_hookBlocked.count(fgExe) && GetWindowRect(hwnd, &window) &&
 	    GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) && window.right - window.left == monitor.rcMonitor.right - monitor.rcMonitor.left &&
 	    window.bottom - window.top == monitor.rcMonitor.bottom - monitor.rcMonitor.top) {
-		game = g_graphicsSeen.count(exe) || HasGraphicsApi(process);
-		if (game)
-			g_graphicsSeen.insert(exe);
+		game = g_graphicsSeen.count(fgExe) || HasGraphicsApi(process);
+		if (game) {
+			g_graphicsSeen.insert(fgExe);
+			exe = fgExe;
+		}
 	}
-	CloseHandle(process);
 	return game;
 }
 
 State Detect(HWND hwnd, std::string &exe, HWND &target)
 {
 	target = hwnd;
-	std::string listed;
-	const bool foregroundListed = ListedGame(hwnd, &listed);
+	const bool fgValid = ValidWindow(hwnd);
+	ScopedHandle fgProcess{fgValid ? OpenWindowProcess(hwnd) : nullptr};
+	const std::string fgExe = fgProcess.handle ? ExeOf(fgProcess.handle) : std::string();
+	const bool foregroundListed = fgValid && IsListedExe(fgExe);
 	if (foregroundListed) {
 		g_focusGameHwnd = hwnd;
 		// tracked whatever keep focused says, so turning it on mid session has a target at once
@@ -375,7 +392,7 @@ State Detect(HWND hwnd, std::string &exe, HWND &target)
 	}
 	if (g_policy.keepFocused) {
 		if (foregroundListed) {
-			exe = listed;
+			exe = fgExe;
 			return State::Window;
 		}
 		if (ListedGame(g_stickyHwnd, &exe)) {
@@ -385,17 +402,14 @@ State Detect(HWND hwnd, std::string &exe, HWND &target)
 		g_stickyHwnd = nullptr;
 	}
 	if (foregroundListed) {
-		exe = listed;
+		exe = fgExe;
 		return State::Window;
 	}
-	if (ValidWindow(hwnd)) {
-		const std::string name = ExeOfWindow(hwnd);
-		if (!name.empty() && g_windowFallback.count(name)) {
-			exe = name;
-			return State::Window;
-		}
+	if (fgValid && !fgExe.empty() && g_windowFallback.count(fgExe)) {
+		exe = fgExe;
+		return State::Window;
 	}
-	if (FullscreenGame(hwnd, exe))
+	if (FullscreenGame(hwnd, fgValid, fgProcess.handle, fgExe, exe))
 		return State::Game;
 	if (g_policy.focusCard && AwayFromListedGame(hwnd, exe))
 		return State::Away;
@@ -598,8 +612,11 @@ void Check()
 	if (state == State::Window) {
 		CancelHookCheck();
 		CancelDesktopSwitch();
-		if (g_lastState != State::Window || PointWindowCapture(target)) {
-			if (g_lastState != State::Window) {
+		const bool stateChanged = g_lastState != State::Window;
+		bool pushed = false;
+		PointWindowCapture(target, &pushed);
+		if (stateChanged || pushed) {
+			if (stateChanged) {
 				blog(LOG_INFO, "[replaykit] capture: %s, showing '%s'", exe.empty() ? "unknown" : exe.c_str(), kWindowCaptureSourceName);
 				ResetStall();
 			}

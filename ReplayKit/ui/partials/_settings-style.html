@@ -21,6 +21,7 @@
     --button:#3C404D;
     --button-hover:#464B59;
     --on-accent:#ffffff;
+    --on-danger:#ffffff;
     --on-accent-rgb:255, 255, 255;
     --text-rgb:255, 255, 255;
     --bg-rgb:29, 31, 38;
@@ -226,10 +227,10 @@
   #storageCompressionType .combo-option[data-value="smaller"],
   #storageCompressionType.is-smaller .combo-label,
   .storage-compression-warning { color:var(--danger); }
-  #storageCompressionType .combo-option[data-value="smaller"].is-selected { background:var(--danger); color:var(--on-accent); }
+  #storageCompressionType .combo-option[data-value="smaller"].is-selected { background:var(--danger); color:var(--on-danger, #ffffff); }
   #compressionMode .combo-option[data-value="tiniest"],
   #compressionMode[data-value="tiniest"] .combo-label { color:var(--danger); }
-  #compressionMode .combo-option[data-value="tiniest"].is-selected { background:var(--danger); color:var(--on-accent); }
+  #compressionMode .combo-option[data-value="tiniest"].is-selected { background:var(--danger); color:var(--on-danger, #ffffff); }
   .storage-compression-warning { line-height:1.5; }
   .form-row.is-disabled .label,
   .form-row.is-disabled .hint {
@@ -546,7 +547,7 @@
   .btn.is-danger {
     background:var(--danger-deep);
     border-color:var(--danger);
-    color:#fff;
+    color:var(--on-danger, #ffffff);
   }
   .btn.is-danger:hover { background:var(--danger); }
   .btn:disabled {

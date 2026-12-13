@@ -8,6 +8,11 @@ namespace rk {
 
 namespace {
 
+HBRUSH g_menuBgBrush = nullptr;
+LONG_PTR g_prevMenuBgBrush = 0;
+bool g_hasPrevMenuBgBrush = false;
+QPointer<QMenu> g_menuClassSample;
+
 // the menus of the menu bar in the order the bar holds them
 QList<QMenu *> BarMenus()
 {
@@ -58,10 +63,41 @@ void PrepareObsMenus()
 			brush = CreateSolidBrush(RGB(ground.red(), ground.green(), ground.blue()));
 		}
 		menu->createWinId();
-		if (brush)
-			SetClassLongPtrW((HWND)menu->winId(), GCLP_HBRBACKGROUND, (LONG_PTR)brush);
+		if (brush) {
+			HWND hwnd = reinterpret_cast<HWND>(menu->winId());
+			if (!g_hasPrevMenuBgBrush) {
+				g_prevMenuBgBrush = GetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND);
+				g_hasPrevMenuBgBrush = true;
+			}
+			if (!g_menuClassSample)
+				g_menuClassSample = menu;
+			SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(brush));
+		}
+	}
+	if (brush) {
+		if (g_menuBgBrush)
+			DeleteObject(g_menuBgBrush);
+		g_menuBgBrush = brush;
 	}
 	blog(LOG_INFO, "[replaykit] %d obs menus made ready for their first popup%s", int(menus.size()), brush ? "" : " (no colour could be read from them)");
+}
+
+void UnloadObsMenus()
+{
+	if (g_hasPrevMenuBgBrush && g_menuClassSample) {
+		if (const WId wid = g_menuClassSample->internalWinId()) {
+			HWND hwnd = reinterpret_cast<HWND>(wid);
+			if (IsWindow(hwnd))
+				SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, g_prevMenuBgBrush);
+		}
+	}
+	if (g_menuBgBrush) {
+		DeleteObject(g_menuBgBrush);
+		g_menuBgBrush = nullptr;
+	}
+	g_menuClassSample.clear();
+	g_prevMenuBgBrush = 0;
+	g_hasPrevMenuBgBrush = false;
 }
 
 } // namespace rk

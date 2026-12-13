@@ -6,12 +6,14 @@
 #include "app/frontend_events.hpp"
 #include "app/main_window_filter.hpp"
 #include "app/obs_actions.hpp"
+#include "app/obs_menu.hpp"
 #include "app/sdk_commands.hpp"
 #include "app/tools_actions.hpp"
 #include "core/async.hpp"
 #include "core/cef_host.hpp"
 #include "core/helper_client.hpp"
 #include "core/crash_reporter.hpp"
+#include "core/draw_util.hpp"
 #include "core/elevation.hpp"
 #include "core/program_preview.hpp"
 #include "core/graphics_device.hpp"
@@ -57,10 +59,17 @@ bool obs_module_load(void)
 	InstallOpenClipsHotkeyFilter();
 	obs_frontend_add_event_callback(OnFrontendEvent, nullptr);
 	StartPipeServer();
-	StartGraphicsWatch(*g_callbacks, ReleaseShareGraphics, []() {
-		ClipBufferGraphicsChanged();
-		RestartObsIfGraphicsStayLost();
-	});
+	StartGraphicsWatch(
+		*g_callbacks,
+		[]() {
+			ReleaseShareGraphics();
+			ReleaseProgramPreviewGraphics();
+			ReleaseFocusCardGraphics();
+		},
+		[]() {
+			ClipBufferGraphicsChanged();
+			RestartObsIfGraphicsStayLost();
+		});
 	ShareLinkStart();
 	ToolsActionsRegister();
 	// the dock first, since it may sit on an error page that no script in it can move
@@ -104,6 +113,9 @@ void obs_module_unload(void)
 	ClipToastDestroy();
 	NotifyTipDestroy();
 	ToolsActionsUnregister();
+	UnloadObsActions();
+	UnloadObsMenus();
+	ClearTintedSvgCache();
 	// destroy queued callbacks before their code is unloaded with this module.
 	delete g_callbacks;
 	g_callbacks = nullptr;

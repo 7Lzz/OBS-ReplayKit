@@ -14,9 +14,9 @@
     color:var(--muted); font-size:12px; letter-spacing:.3px; text-shadow:0 1px 3px rgba(0,0,0,.85);
   }
   .ovp-off[hidden] { display:none; }
-  .ovp-stage { position:absolute; transform-origin:center; will-change:transform,opacity,filter; cursor:grab; touch-action:none; }
+  .ovp-stage { position:absolute; transform-origin:center; cursor:grab; touch-action:none; }
   .ovp-stage[hidden] { display:none; }
-  .ovp-stage.is-dragging { cursor:grabbing; }
+  .ovp-stage.is-dragging { will-change:transform,opacity,filter; cursor:grabbing; }
   .ovp-stage::after {
     content:""; position:absolute; inset:-2px; border:1px dashed transparent; border-radius:2px;
     pointer-events:none; transition:border-color 120ms linear;
@@ -209,7 +209,9 @@
 
   // one positioned div per input-overlay layout element; elements with a code also carry the offset of their pressed sprite
   async function buildLayout(container, jsonUrl, sheetUrl) {
-    var layout = await (await fetch(jsonUrl, { cache: "force-cache" })).json();
+    var res = await fetch(jsonUrl, { cache: "force-cache" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    var layout = await res.json();
     var maxX = 0, maxY = 0;
     container.innerHTML = "";
     (layout.elements || []).forEach(function (e) {

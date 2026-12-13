@@ -55,6 +55,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
     --input_bg: var(--grey8);
     --input_border: var(--grey4-solid,var(--grey4));
     --on-accent: #ffffff;
+    --on-danger: #ffffff;
     --on-accent-rgb: 255, 255, 255;
     --text-rgb: 255, 255, 255;
     --bg-rgb: 29, 31, 38;
@@ -183,7 +184,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
   .btn.is-flash-error {
     background-color: var(--red);
     border-color: var(--red);
-    color: #fff;
+    color: var(--on-danger, #ffffff);
   }
   .btn.primary {
     background-color: var(--primary);
@@ -229,7 +230,7 @@ if (location.protocol === "file:" && window.RK_HELPER_ORIGIN) {
   .btn.is-recording {
     background-color: var(--red);
     border-color: var(--red);
-    color: #fff;
+    color: var(--on-danger, #ffffff);
   }
   .btn.is-recording:hover { background-color: var(--red); border-color: var(--red); filter: brightness(1.1); }
 

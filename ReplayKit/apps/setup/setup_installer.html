@@ -274,8 +274,16 @@
     // shrink a nowrap line until it fits its fixed-width box, so long step text scales down instead of clipping
     function fit(el, max, min) {
       el.style.fontSize = max + "px";
-      let s = max;
-      while (s > min && el.scrollWidth > el.clientWidth + 1) { s -= 0.5; el.style.fontSize = s + "px"; }
+      if (max <= min || el.scrollWidth <= el.clientWidth + 1) return;
+      let lo = 0, hi = Math.round((max - min) * 2) - 1, best = min;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const size = min + mid * 0.5;
+        el.style.fontSize = size + "px";
+        if (el.scrollWidth <= el.clientWidth + 1) { best = size; lo = mid + 1; }
+        else hi = mid - 1;
+      }
+      el.style.fontSize = best + "px";
     }
 
     function setPct(p) {

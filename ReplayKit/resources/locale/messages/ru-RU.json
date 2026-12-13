@@ -835,9 +835,17 @@
     "source": "09241e09c6be8934",
     "text": "Игры, которые вы записываете или выбираете, остаются в этом списке. Ваше видео не меняется."
   },
+  "clips.gifClipboardCopyFailed": {
+    "source": "ed26e39d7b82bc8e",
+    "text": "Не удалось скопировать GIF в буфер обмена."
+  },
   "clips.gifCopiedToTheClipboard": {
     "source": "ac3416cedb0f97ea",
     "text": "GIF скопирован в буфер обмена"
+  },
+  "clips.gifExportCancelled": {
+    "source": "8bd6ca398ff4bc7b",
+    "text": "Экспорт GIF отменён."
   },
   "clips.gifExportFailed": {
     "source": "32e2c60c154128e1",
@@ -1744,6 +1752,10 @@
     "source": "4486784a476a860d",
     "text": "Не удалось изменить GIF"
   },
+  "clips.theGifCouldNotBeReadAsAPicture": {
+    "source": "ed4cfe938098a776",
+    "text": "Не удалось прочитать GIF как изображение."
+  },
   "clips.theGifsCouldNotBeLoaded": {
     "source": "1351c9bb603d5a0b",
     "text": "Не удалось загрузить GIF."
@@ -1779,6 +1791,10 @@
   "clips.theScreenshotCouldNotBeChanged": {
     "source": "40e00a266bbed39e",
     "text": "Не удалось изменить скриншот"
+  },
+  "clips.theScreenshotCouldNotBeReadAsAPicture": {
+    "source": "fab4602445beed04",
+    "text": "Не удалось прочитать скриншот как изображение."
   },
   "clips.theScreenshotsCouldNotBeLoaded": {
     "source": "062e22fc98feebba",
@@ -8721,6 +8737,10 @@
     "source": "57c90d71ddcf005f",
     "text": "Горячая клавиша запуска и остановки записи"
   },
+  "settings.recordingQualityGpuUseRequireRestart": {
+    "source": "146341f2ea8af84a",
+    "text": "Изменение качества записи, использования GPU, размера клипа, кодека, аудиодорожек, темы, шрифта или макета интерфейса требует перезапуска OBS."
+  },
   "settings.recordingResolution": {
     "source": "aa11c4208d573a1e",
     "text": "Разрешение записи"
@@ -9902,6 +9922,10 @@
     "source": "805ecf305a20fd8d",
     "text": "Готово. OBS запускается…"
   },
+  "setup.downloadConnectionFailed": {
+    "source": "375519ece4f530a2",
+    "text": "Не удалось открыть соединение для загрузки: {error}"
+  },
   "setup.downloadExceedsTheExpectedSize": {
     "source": "48ecd5797e06f049",
     "text": "Загрузка превышает ожидаемый размер."
@@ -10065,6 +10089,14 @@
   "setup.leavesTheTrayIconDefault": {
     "source": "21b01da416abaae8",
     "text": "Оставляет значок в трее по умолчанию."
+  },
+  "setup.legacyBackupChangedAfterImport": {
+    "source": "ae687fabd6b50f60",
+    "text": "Устаревшая резервная копия OBS изменилась после импорта."
+  },
+  "setup.legacyBackupInvalidTimestamp": {
+    "source": "0a585ae12a10af2f",
+    "text": "Устаревшая папка резервной копии OBS содержит недопустимую метку времени."
   },
   "setup.letsClipReadyNotificationsShowUp": {
     "source": "45983e728131990a",
@@ -10350,6 +10382,10 @@
   "setup.savesCurrentReplaykitSettingsForThe": {
     "source": "28a8fb6b6bdc9443",
     "text": "Сохраняет текущие настройки ReplayKit для следующей установки."
+  },
+  "setup.sceneFileInvalid": {
+    "source": "ce74c0e70e86a1cd",
+    "text": "Файл сцены OBS не является допустимым JSON-объектом."
   },
   "setup.sceneSourceSettings": {
     "source": "f0c4e89a22ba77c8",
@@ -10675,6 +10711,10 @@
     "source": "720b8eebedf6a4a9",
     "text": "ReplayKit не знает качество записи {name}."
   },
+  "setup.unpackingBundledFilesFailed": {
+    "source": "fd61cf24aed3ef9a",
+    "text": "Не удалось распаковать встроенные файлы ReplayKit: {error}"
+  },
   "setup.update": {
     "source": "71060b462f3d44a6",
     "text": "Обновить"
@@ -10702,6 +10742,10 @@
   "setup.verifyUpdateFiles": {
     "source": "e5aa889b3d9cef79",
     "text": "Проверить файлы обновления"
+  },
+  "setup.websocketConfigInvalid": {
+    "source": "ccc22ed32c43f234",
+    "text": "Файл конфигурации obs-websocket недействителен."
   },
   "setup.windowTitle": {
     "source": "2e0e00e71a75260a",

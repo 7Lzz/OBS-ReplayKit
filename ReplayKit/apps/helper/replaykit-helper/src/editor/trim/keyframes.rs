@@ -254,6 +254,35 @@ pub fn get_clip_keyframe_times(source_name: &str) -> KeyframeScanResult {
             let src_full = source.full.clone();
             let src_name = source.name.clone();
             std::thread::spawn(move || {
+                struct KeyframeCleanupGuard {
+                    job: Arc<TrimKeyframeJob>,
+                    job_key: String,
+                    done: bool,
+                }
+                impl Drop for KeyframeCleanupGuard {
+                    fn drop(&mut self) {
+                        if !self.done {
+                            let mut r = self.job.result.lock().unwrap_or_else(|e| e.into_inner());
+                            if r.is_none() {
+                                *r = Some(KeyframeScanResult {
+                                    ok: false,
+                                    message: Some(locales::message(
+                                        "editor.couldNotReadKeyframesError",
+                                        &[("error", locales::message("setup.unknownError", &[]))],
+                                    )),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                        keyframe_jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.job_key);
+                    }
+                }
+                let mut guard = KeyframeCleanupGuard {
+                    job: job_bg.clone(),
+                    job_key: jk.clone(),
+                    done: false,
+                };
+                // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
                 let mut res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     trim_keyframes::run(&ffprobe, &src_full, &src_name, &cancel)
                 })) {
@@ -275,7 +304,7 @@ pub fn get_clip_keyframe_times(source_name: &str) -> KeyframeScanResult {
                 }
                 save_trim_keyframe_cache(&ck, &cs, &res, true);
                 *job_bg.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(res);
-                keyframe_jobs().lock().unwrap_or_else(|e| e.into_inner()).remove(&jk);
+                guard.done = true;
             });
             None
         }

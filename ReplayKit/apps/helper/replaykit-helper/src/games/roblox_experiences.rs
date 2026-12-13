@@ -16,7 +16,7 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 pub const ROBLOX_ID: &str = "363445589247131668";
 const CACHE_KEY: &str = "@roblox";
@@ -53,10 +53,113 @@ pub fn valid_universe(id: &str) -> bool {
     re(r"\A[0-9]{1,20}\z", &R).is_match(id)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Visit {
     at: DateTime<Utc>,
     universe: Option<String>,
     place: Option<String>,
+}
+
+const VISIT_LOG_CACHE_MAX: usize = 16;
+
+struct CachedLogVisits {
+    len: u64,
+    mtime_ns: u128,
+    last_used: u64,
+    visits: Vec<Visit>,
+}
+
+#[derive(Default)]
+struct VisitLogCache {
+    entries: HashMap<PathBuf, CachedLogVisits>,
+    clock: u64,
+}
+
+fn visit_log_cache() -> &'static Mutex<VisitLogCache> {
+    static C: OnceLock<Mutex<VisitLogCache>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(VisitLogCache::default()))
+}
+
+fn meta_mtime_ns(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn parse_log_visits(started: DateTime<Utc>, file: &Path) -> Option<Vec<Visit>> {
+    let meta = std::fs::metadata(file).ok()?;
+    let len = meta.len();
+    let mtime_ns = meta_mtime_ns(&meta);
+    {
+        let mut cache = visit_log_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cache.clock = cache.clock.wrapping_add(1);
+        let tick = cache.clock;
+        if let Some(entry) = cache.entries.get_mut(file)
+            && entry.len == len
+            && entry.mtime_ns == mtime_ns
+        {
+            entry.last_used = tick;
+            return Some(entry.visits.clone());
+        }
+    }
+
+    let f = std::fs::File::open(file).ok()?;
+    let mut parsed = vec![Visit { at: started, universe: None, place: None }];
+    if len <= MAX_LOG_BYTES {
+        let mut reader = BufReader::new(f);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let line = String::from_utf8_lossy(&buf);
+            let line = line.trim_end_matches(['\r', '\n']);
+            if !line.contains("game_join_loadtime") && !line.contains("SessionTransitionFSM") {
+                continue;
+            }
+            if let Some(j) = join_line().captures(line) {
+                if let Some(at) = parse_time(&j[1]) {
+                    parsed.push(Visit {
+                        at,
+                        universe: Some(j[3].to_string()),
+                        place: Some(j[2].to_string()),
+                    });
+                }
+            } else if let Some(l) = leave_line().captures(line)
+                && let Some(at) = parse_time(&l[1])
+            {
+                parsed.push(Visit { at, universe: None, place: None });
+            }
+        }
+    }
+
+    let mut cache = visit_log_cache().lock().unwrap_or_else(|e| e.into_inner());
+    cache.clock = cache.clock.wrapping_add(1);
+    let tick = cache.clock;
+    if !cache.entries.contains_key(file)
+        && cache.entries.len() >= VISIT_LOG_CACHE_MAX
+        && let Some(oldest_key) = cache
+            .entries
+            .iter()
+            .min_by_key(|(_, v)| v.last_used)
+            .map(|(k, _)| k.clone())
+    {
+        cache.entries.remove(&oldest_key);
+    }
+    cache.entries.insert(
+        file.to_path_buf(),
+        CachedLogVisits {
+            len,
+            mtime_ns,
+            last_used: tick,
+            visits: parsed.clone(),
+        },
+    );
+    Some(parsed)
 }
 
 fn local_app_data() -> PathBuf {
@@ -75,7 +178,6 @@ fn parse_time(text: &str) -> Option<DateTime<Utc>> {
 
 // the joins and leaves of the newest player logs, oldest first; roblox keeps its log open, so the times in the file names are read instead of the write times the files show
 fn visits(until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
-    let mut visits = Vec::new();
     let local = local_app_data();
     // the roblox installer and launchers like bloxstrap log under Roblox\logs; the microsoft store app logs inside its package
     let mut dirs = vec![local.join("Roblox").join("logs")];
@@ -87,12 +189,17 @@ fn visits(until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
                 .map(|e| e.path().join("LocalState").join("logs")),
         );
     }
+    visits_in_dirs(&dirs, until, launch)
+}
+
+fn visits_in_dirs(dirs: &[PathBuf], until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
+    let mut visits = Vec::new();
     let mut logs: Vec<(DateTime<Utc>, PathBuf)> = Vec::new();
     for dir in dirs {
-        if !dir.is_dir() || is_reparse(&dir) {
+        if !dir.is_dir() || is_reparse(dir) {
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
         for entry in rd
             .flatten()
             .filter(|e| {
@@ -117,33 +224,8 @@ fn visits(until: DateTime<Utc>, launch: Option<DateTime<Utc>>) -> Vec<Visit> {
     logs.truncate(4);
     logs.sort_by_key(|a| a.0);
     for (started, file) in logs {
-        let Ok(f) = std::fs::File::open(&file) else { continue };
-        visits.push(Visit { at: started, universe: None, place: None });
-        if f.metadata().map(|m| m.len()).unwrap_or(u64::MAX) > MAX_LOG_BYTES {
-            continue;
-        }
-        let mut reader = BufReader::new(f);
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            match reader.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-            let line = String::from_utf8_lossy(&buf);
-            let line = line.trim_end_matches(['\r', '\n']);
-            if !line.contains("game_join_loadtime") && !line.contains("SessionTransitionFSM") {
-                continue;
-            }
-            if let Some(j) = join_line().captures(line) {
-                if let Some(at) = parse_time(&j[1]) {
-                    visits.push(Visit { at, universe: Some(j[3].to_string()), place: Some(j[2].to_string()) });
-                }
-            } else if let Some(l) = leave_line().captures(line)
-                && let Some(at) = parse_time(&l[1])
-            {
-                visits.push(Visit { at, universe: None, place: None });
-            }
+        if let Some(parsed) = parse_log_visits(started, &file) {
+            visits.extend(parsed);
         }
     }
     visits.sort_by_key(|a| a.at);
@@ -359,12 +441,23 @@ enum Failure {
     Other(String),
 }
 
+fn rate_limit_wait(blocked_until: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Duration {
+    match blocked_until {
+        Some(until) if until > now => (until - now)
+            .to_std()
+            .unwrap_or(Duration::from_secs(1))
+            .clamp(Duration::from_secs(1), Duration::from_secs(60)),
+        _ => Duration::from_secs(60),
+    }
+}
+
 fn work() {
     while !crate::state::state().shutdown.load(Ordering::Relaxed) {
         {
             let (m, cv) = gate();
             let guard = m.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut guard, _) = cv.wait_timeout_while(guard, Duration::from_secs(60), |s| !s.woken).unwrap_or_else(|e| e.into_inner());
+            let wait_for = rate_limit_wait(guard.blocked_until, Utc::now());
+            let (mut guard, _) = cv.wait_timeout_while(guard, wait_for, |s| !s.woken).unwrap_or_else(|e| e.into_inner());
             guard.woken = false;
         }
         let pins: Vec<String> = std::mem::take(&mut lock().unpinned);
@@ -744,5 +837,111 @@ mod tests {
         let fn_cap = log_name().captures("0.600.0_20260401T123000Z_Player_1A2B3C_last.log").expect("log name must match");
         assert_eq!(&fn_cap[1], "20260401T123000Z");
         assert!(!log_name().is_match("0.600.0_20260401T123000Z_Studio_1A2B3C.log"));
+    }
+
+    #[test]
+    fn visits_cache_skips_rescan_on_unchanged_logs_and_wait_bounds_rate_limit() {
+        use std::io::Write;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!("rk_roblox_bench_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 4 synthetic multi-MB logs (~4 MB each = 16 MB total)
+        let filler = "2026-04-01T12:00:00Z,1.0,abcd,6 [FLog::Info] ordinary log line padding for benchmark scanning\n";
+        for i in 0..4 {
+            let p = dir.join(format!("0.600.0_20260401T120{i}00Z_Player_1A2B3C{i}.log"));
+            let mut f = std::fs::File::create(&p).unwrap();
+            for _ in 0..40_000 {
+                f.write_all(filler.as_bytes()).unwrap();
+            }
+            writeln!(
+                f,
+                "2026-04-01T12:1{i}:00Z,10.0,abcd,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:181{i}, universeid:1305{i}"
+            )
+            .unwrap();
+        }
+
+        let until = Utc::now() + TimeDelta::days(365);
+        let t_cold = Instant::now();
+        let cold = visits_in_dirs(std::slice::from_ref(&dir), until, None);
+        let cold_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(cold.len(), 8);
+
+        let t_warm = Instant::now();
+        let warm = visits_in_dirs(std::slice::from_ref(&dir), until, None);
+        let warm_ms = t_warm.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(warm, cold);
+        eprintln!(
+            "[bench] roblox_experiences::visits(4x~4MB) cold={cold_ms:.2}ms warm={warm_ms:.3}ms"
+        );
+        assert!(warm_ms < cold_ms);
+
+        let now = Utc::now();
+        assert_eq!(rate_limit_wait(Some(now + TimeDelta::seconds(12)), now), Duration::from_secs(12));
+        assert_eq!(rate_limit_wait(Some(now + TimeDelta::milliseconds(200)), now), Duration::from_secs(1));
+        assert_eq!(rate_limit_wait(Some(now + TimeDelta::seconds(300)), now), Duration::from_secs(60));
+        assert_eq!(rate_limit_wait(None, now), Duration::from_secs(60));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn visit_log_cache_invalidates_on_growth_and_evicts_lru_above_16() {
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!("rk_roblox_lru_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let growing = dir.join("0.600.0_20260401T130000Z_Player_AAAA0001.log");
+        std::fs::write(
+            &growing,
+            "2026-04-01T13:01:00Z,10.0,abcd,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:100, universeid:200\n",
+        )
+        .unwrap();
+        let until = Utc::now() + TimeDelta::days(365);
+        let v1 = visits_in_dirs(std::slice::from_ref(&dir), until, None);
+        assert_eq!(v1.len(), 2);
+        assert_eq!(v1[1].universe.as_deref(), Some("200"));
+
+        // Append a second join -> length grows -> cache must invalidate
+        {
+            let mut f = std::fs::OpenOptions::new().append(true).open(&growing).unwrap();
+            writeln!(
+                f,
+                "2026-04-01T13:05:00Z,12.0,abcd,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:101, universeid:201"
+            )
+            .unwrap();
+        }
+        let v2 = visits_in_dirs(std::slice::from_ref(&dir), until, None);
+        assert_eq!(v2.len(), 3);
+        assert_eq!(v2[2].universe.as_deref(), Some("201"));
+
+        // Populate >16 entries via parse_log_visits and verify bound + LRU eviction
+        {
+            visit_log_cache().lock().unwrap_or_else(|e| e.into_inner()).entries.clear();
+        }
+        let started = Utc::now();
+        let mut paths = Vec::new();
+        for i in 0..20 {
+            let p = dir.join(format!("0.600.0_20260401T1400{i:02}Z_Player_BBBB{i:04}.log"));
+            std::fs::write(&p, "filler\n").unwrap();
+            paths.push(p);
+        }
+        for p in &paths[..16] {
+            assert!(parse_log_visits(started, p).is_some());
+        }
+        // Touch paths[0] so paths[1] becomes the least-recently-used entry
+        assert!(parse_log_visits(started, &paths[0]).is_some());
+        // Insert 4 more entries (17..20)
+        for p in &paths[16..] {
+            assert!(parse_log_visits(started, p).is_some());
+        }
+        let cache = visit_log_cache().lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(cache.entries.len(), VISIT_LOG_CACHE_MAX);
+        assert!(cache.entries.contains_key(&paths[0]), "recently touched entry must survive LRU eviction");
+        assert!(!cache.entries.contains_key(&paths[1]), "oldest unused entry must be evicted");
+        drop(cache);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

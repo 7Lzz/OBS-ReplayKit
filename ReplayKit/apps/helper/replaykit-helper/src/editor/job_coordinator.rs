@@ -190,7 +190,7 @@ pub fn is_path_busy(path: &Path) -> bool {
 }
 
 pub fn register_editor(view: &str, id: &str) {
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     g.editors.insert(
         view.to_string(),
         EditorSession {
@@ -207,7 +207,7 @@ pub fn update_editor(
     revision: i64,
     paths: Option<&[PathBuf]>,
 ) -> Result<(), String> {
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     if !g.editors.contains_key(view) {
         g.editors.insert(
             view.to_string(),
@@ -261,12 +261,12 @@ pub fn update_editor(
 
 pub fn is_editor_source(path: &Path) -> bool {
     let key = norm_key(path);
-    let g = coord().state.lock().unwrap();
+    let g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     g.editors.values().any(|e| e.paths.contains(&key))
 }
 
 pub fn has_open_editor() -> bool {
-    let g = coord().state.lock().unwrap();
+    let g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     g.editors.values().any(|e| !e.paths.is_empty())
 }
 
@@ -284,7 +284,7 @@ pub fn rename_editor_source(from: &Path, to: &Path, view: Option<&str>) {
     let Some(view) = view else { return };
     let from_k = norm_key(from);
     let to_k = norm_key(to);
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(ed) = g.editors.get_mut(view)
         && ed.paths.remove(&from_k)
     {
@@ -294,7 +294,7 @@ pub fn rename_editor_source(from: &Path, to: &Path, view: Option<&str>) {
 
 pub fn queue_compression(paths: &[PathBuf]) -> Result<(), String> {
     let keys: Vec<String> = paths.iter().map(|p| norm_key(p)).collect();
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     if keys
         .iter()
         .any(|p| g.editors.values().any(|e| e.paths.contains(p)))
@@ -314,7 +314,12 @@ pub fn queue_compression(paths: &[PathBuf]) -> Result<(), String> {
 }
 
 pub fn clear_compression_queue() {
-    coord().state.lock().unwrap().compression_queue.clear();
+    coord()
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .compression_queue
+        .clear();
 }
 
 pub fn try_move(from: &Path, to: &Path) -> Result<bool, String> {
@@ -413,16 +418,25 @@ impl Reservation {
     {
         let inner = self.inner.clone();
         {
-            let mut st = inner.state.lock().unwrap();
+            let mut st = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.started || st.finished || inner.cancel.load(Ordering::Relaxed) {
                 return false;
             }
             st.started = true;
         }
         std::thread::spawn(move || {
+            struct FinishGuard<'a>(&'a Arc<ReservationInner>);
+            impl Drop for FinishGuard<'_> {
+                fn drop(&mut self) {
+                    finish_inner(self.0);
+                }
+            }
+            let _finish_guard = FinishGuard(&inner);
+            // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
             match res {
                 Ok(val) => {
+                    // catch_unwind only fires in dev/test builds; release/dist builds use panic = "abort"
                     let comp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| complete(val)));
                     if comp.is_err() {
                         log::write_crash_report("clip_completion", "clip completion panicked", false);
@@ -452,7 +466,6 @@ impl Reservation {
                     );
                 }
             }
-            finish_inner(&inner);
         });
         true
     }
@@ -461,7 +474,7 @@ impl Reservation {
 impl Drop for Reservation {
     fn drop(&mut self) {
         let should_finish = {
-            let st = self.inner.state.lock().unwrap();
+            let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             !st.started
         };
         if should_finish {
@@ -472,7 +485,7 @@ impl Drop for Reservation {
 
 fn finish_inner(inner: &Arc<ReservationInner>) {
     {
-        let mut st = inner.state.lock().unwrap();
+        let mut st = inner.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.finished {
             return;
         }
@@ -492,7 +505,7 @@ fn finish_inner(inner: &Arc<ReservationInner>) {
         );
     }
     {
-        let mut us = state().upload_state.lock().unwrap();
+        let mut us = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
         let now_ms = file_util::now_unix_ms();
         let mut finished_copy = None;
         if let Some(rec) = us.jobs.get_mut(&inner.id) {
@@ -546,7 +559,12 @@ fn finish_inner(inner: &Arc<ReservationInner>) {
             us.upload.updated_at = now_ms;
         }
     }
-    coord().state.lock().unwrap().jobs.remove(&inner.id);
+    coord()
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .jobs
+        .remove(&inner.id);
 }
 
 pub fn try_reserve(
@@ -582,7 +600,7 @@ fn try_reserve_inner(
     if let Some(d) = destination {
         paths.push(norm_key(d));
     }
-    let mut g = coord().state.lock().unwrap();
+    let mut g = coord().state.lock().unwrap_or_else(|e| e.into_inner());
     if kind.starts_with("compress")
         && paths
             .iter()
@@ -648,14 +666,19 @@ fn try_reserve_inner(
 }
 
 pub fn has_job(id: &str) -> bool {
-    coord().state.lock().unwrap().jobs.contains_key(id)
+    coord()
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .jobs
+        .contains_key(id)
 }
 
 pub fn cancel_flag(id: &str) -> Option<Arc<AtomicBool>> {
     coord()
         .state
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .jobs
         .get(id)
         .map(|j| j.inner.cancel.clone())
@@ -672,12 +695,12 @@ where
     let inner = coord()
         .state
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .jobs
         .get(id)
         .map(|j| j.inner.clone())
         .ok_or_else(|| locales::message("helper.clipOperationIsNoLongerReserved", &[]))?;
-    let mut st = inner.state.lock().unwrap();
+    let mut st = inner.state.lock().unwrap_or_else(|e| e.into_inner());
     if st.finished || st.committed {
         return Err(locales::message("helper.operationAlreadyCompleted", &[]));
     }
@@ -693,14 +716,14 @@ pub fn cancel(id: &str) -> bool {
     let Some(inner) = coord()
         .state
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .jobs
         .get(id)
         .map(|j| j.inner.clone())
     else {
         return false;
     };
-    let st = inner.state.lock().unwrap();
+    let st = inner.state.lock().unwrap_or_else(|e| e.into_inner());
     if st.finished || st.committed {
         return false;
     }

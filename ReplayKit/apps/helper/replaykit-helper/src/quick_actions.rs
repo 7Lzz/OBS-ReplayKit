@@ -76,14 +76,14 @@ pub fn set(view: &str, body: &str) -> Value {
             "disabled": disabled,
         }));
     }
-    lists().lock().unwrap().insert(view.to_string(), clean);
+    lists().lock().unwrap_or_else(|e| e.into_inner()).insert(view.to_string(), clean);
     json!({ "ok": true })
 }
 
 pub fn get(view: &str) -> Vec<Value> {
     lists()
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get(view)
         .cloned()
         .unwrap_or_default()

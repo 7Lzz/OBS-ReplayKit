@@ -652,19 +652,30 @@ pub fn apply_discord_output_live(settings: &Value) -> Value {
 }
 
 pub fn set_share_preview_enabled(enabled: bool) -> Value {
-    store::with_gate(|| {
-        let previous = schema::read_settings();
-        let mut settings = previous.clone();
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("discord_output_mode".into(), json!("projector"));
-            obj.insert("shareMode".into(), json!("projector"));
-        }
-        if enabled && !schema::test_discord_screenshare_enabled(&settings) {
+    store::with_save_apply_lock(|| {
+        let (settings, available, blocked) = store::with_gate(|| {
+            let mut settings = schema::read_settings();
             if let Some(obj) = settings.as_object_mut() {
-                obj.insert("discord_projector_enabled".into(), Value::Bool(false));
+                obj.insert("discord_output_mode".into(), json!("projector"));
+                obj.insert("shareMode".into(), json!("projector"));
+            }
+            let available = schema::test_discord_screenshare_enabled(&settings);
+            if enabled && !available {
+                if let Some(obj) = settings.as_object_mut() {
+                    obj.insert("discord_projector_enabled".into(), Value::Bool(false));
+                }
+                settings = schema::normalize(&settings);
+                let _ = schema::write_settings(&settings);
+                return (settings, false, true);
+            }
+            if let Some(obj) = settings.as_object_mut() {
+                obj.insert("discord_projector_enabled".into(), Value::Bool(enabled));
             }
             settings = schema::normalize(&settings);
             let _ = schema::write_settings(&settings);
+            (settings, available, false)
+        });
+        if blocked {
             let live = apply_discord_output_live(&settings);
             let mut warnings = Vec::new();
             extend_strings(&mut warnings, live.get("warnings"));
@@ -684,13 +695,7 @@ pub fn set_share_preview_enabled(enabled: bool) -> Value {
                 "restartReason": "",
             });
         }
-        if let Some(obj) = settings.as_object_mut() {
-            obj.insert("discord_projector_enabled".into(), Value::Bool(enabled));
-        }
-        settings = schema::normalize(&settings);
-        let _ = schema::write_settings(&settings);
         let live_result = apply_discord_output_live(&settings);
-        let available = schema::test_discord_screenshare_enabled(&settings);
         let final_enabled = available
             && settings
                 .get("discord_projector_enabled")

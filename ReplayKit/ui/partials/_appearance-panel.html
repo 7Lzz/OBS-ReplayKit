@@ -324,7 +324,7 @@
     try { if (themePreviewChannel) themePreviewChannel.postMessage({ reset:true }); } catch (_) {}
   }
   setInterval(() => {
-    if (!latestThemePreviewCss) return;
+    if (!latestThemePreviewCss || document.visibilityState !== "visible") return;
     try { localStorage.setItem("replaykit-theme-preview", JSON.stringify({ css:latestThemePreviewCss, time:Date.now() })); } catch (_) {}
   }, 4000);
   window.addEventListener("pagehide", clearThemePreview);
@@ -427,20 +427,31 @@
     renderGradientTargets();
   }
   let themePreviewTimer = 0;
+  let themePreviewSeq = 0;
+  let themePreviewAbort = null;
   function applyThemePreview() {
     clearTimeout(themePreviewTimer);
+    if (themePreviewAbort) {
+      themePreviewAbort.abort();
+      themePreviewAbort = null;
+    }
+    const seq = ++themePreviewSeq;
     themePreviewTimer = setTimeout(async () => {
       const id = settingOr("theme");
       const query = (id === "custom" || editingThemeId)
         ? "custom=" + encodeURIComponent(JSON.stringify(themeCustomState()))
         : "theme=" + encodeURIComponent(id);
       const url = HELPER + "/appearance/theme.css?" + query + "&t=" + Date.now();
+      const abort = new AbortController();
+      themePreviewAbort = abort;
       if (host.previewChrome) {
-        fetch(HELPER + "/appearance/theme-preview?" + query, { method: "POST", cache: "no-store" }).catch(() => {});
+        fetch(HELPER + "/appearance/theme-preview?" + query, { method: "POST", cache: "no-store", signal: abort.signal }).catch(() => {});
       }
       try {
-        const r = await fetch(url, { cache: "no-store" });
+        const r = await fetch(url, { cache: "no-store", signal: abort.signal });
+        if (seq !== themePreviewSeq) return;
         const css = r.ok ? await r.text() : "";
+        if (seq !== themePreviewSeq) return;
         document.documentElement.classList.add("rk-theme-swapping");
         themeLiveStyle.textContent = css;
         publishThemePreview(css);
@@ -449,6 +460,9 @@
         void document.documentElement.offsetHeight; // flush the swap under the freeze before re-enabling motion
         requestAnimationFrame(() => document.documentElement.classList.remove("rk-theme-swapping"));
       } catch (e) { /* leave whatever's applied */ }
+      finally {
+        if (themePreviewAbort === abort) themePreviewAbort = null;
+      }
     }, 40);
   }
   function paintThemeSelection() {
@@ -542,6 +556,8 @@
         const up = () => {
           live.removeEventListener("pointermove", move);
           live.removeEventListener("pointerup", up);
+          live.removeEventListener("pointercancel", up);
+          try { if (live.hasPointerCapture && live.hasPointerCapture(event.pointerId)) live.releasePointerCapture(event.pointerId); } catch (_) {}
           live.classList.remove("is-dragging");
           if (moved) renderGradientStops();
           else openColorDialog(stop.color, RK_M("settings.gradientStopNumber", { number: index + 1 }), (value) => {
@@ -552,6 +568,7 @@
         };
         live.addEventListener("pointermove", move);
         live.addEventListener("pointerup", up);
+        live.addEventListener("pointercancel", up);
       });
       els.themeGradientRamp.appendChild(handle);
     });

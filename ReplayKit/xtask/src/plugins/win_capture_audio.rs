@@ -14,6 +14,7 @@ use crate::layout::{
     is_output_current, normalize_path, path_is_inside, remove_work_dir, sha256_bytes,
     sha256_file_lower,
 };
+use crate::obs_versions::{get_build_line, get_obs_binaries};
 use crate::vs::{
     apply_vs_env, find_vs_build_tools, find_vs_ninja, find_vs_vcvars, run_capture_stdout,
     run_streaming,
@@ -42,10 +43,14 @@ const ALLOWED_IMPORTS: &[&str] = &[
     "ntdll.dll",
 ];
 
+fn compute_sdk_stamp(obs_line: &str, obs_sha256: &str, len: u64, mtime: u64) -> String {
+    format!("{OBS_COMMIT}|{obs_line}|{obs_sha256}|{len}|{mtime}")
+}
+
 fn verify_hash_manifest(root: &Path, manifest_path: &Path, what: &str) -> Result<usize, String> {
     let raw = fs::read_to_string(manifest_path)
         .map_err(|e| format!("Could not read {}: {e}", manifest_path.display()))?;
-    let line_re = Regex::new(r"^([0-9a-f]{64})  (.+)$").unwrap();
+    let line_re = Regex::new(r"^([0-9a-f]{64})  (.+)$").expect("valid manifest regex");
     let mut expected = BTreeMap::new();
     for line in raw.lines() {
         let line = line.trim_end_matches('\r');
@@ -129,7 +134,10 @@ fn copy_headers(src_dir: &Path, dst_dir: &Path) -> Result<(), String> {
 
 // the work dir sits inside the replaykit repo, where git apply reads the paths of a git-style patch from the repo root and skips them with exit 0 -- the ceiling keeps git from finding that repo, and a skip that still happens fails the build
 fn git_apply(src_dir: &Path, ceiling: &Path, patch: &Path, check: bool) -> Result<(), String> {
-    let name = patch.file_name().unwrap().to_string_lossy();
+    let name = patch
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| patch.display().to_string());
     let what = if check {
         "patch does not apply"
     } else {
@@ -193,6 +201,7 @@ pub fn run(
     inputs.extend(collect_files_recursive(&patch_dir)?);
     inputs.push(wca_root.join("MANIFEST.sha256"));
     inputs.push(wca_root.join("PATCHES.sha256"));
+    inputs.push(layout.obs_versions_manifest.clone());
 
     if !force && is_output_current(&out_dll, &inputs) {
         println!("Current: {}", out_dir.display());
@@ -223,9 +232,15 @@ pub fn run(
             return Err(format!("build tool not found: {}", tool.display()));
         }
     }
-    let obs_dll = Path::new(r"C:\Program Files\obs-studio\bin\64bit\obs.dll");
+    let obs_line = get_build_line(layout)?;
+    let obs_bin_dir = get_obs_binaries(layout, &obs_line)?;
+    let obs_dll = obs_bin_dir.join("obs.dll");
     if !obs_dll.is_file() {
-        return Err(format!("OBS not found at {}", obs_dll.display()));
+        return Err(format!(
+            "obs.dll not found in pinned OBS {} binaries ({})",
+            obs_line.tested,
+            obs_dll.display()
+        ));
     }
 
     fs::create_dir_all(&work_dir)
@@ -335,12 +350,13 @@ pub fn run(
 
     // the libobs sdk the sources expect: obs 28 headers, obsconfig.h, and obs.dll exports as an import library
     let sdk_dir = work_dir.join("wca-sdk");
-    let obs_meta = fs::metadata(obs_dll)
+    let obs_meta = fs::metadata(&obs_dll)
         .map_err(|e| format!("Could not stat {}: {e}", obs_dll.display()))?;
-    let sdk_stamp = format!(
-        "{OBS_COMMIT}|{}|{}",
+    let sdk_stamp = compute_sdk_stamp(
+        &obs_line.tested,
+        &obs_line.portable.sha256,
         obs_meta.len(),
-        obs_meta.last_write_time()
+        obs_meta.last_write_time(),
     );
     let stamp_file = sdk_dir.join("sdk-stamp.txt");
     let sdk_current = !force
@@ -369,10 +385,11 @@ pub fn run(
         .map_err(|e| format!("Could not write obsconfig.h: {e}"))?;
 
         let exports = run_capture_stdout(
-            Command::new(&dumpbin).arg("/EXPORTS").arg(obs_dll),
+            Command::new(&dumpbin).arg("/EXPORTS").arg(&obs_dll),
             &format!("Could not inspect exports: {}", obs_dll.display()),
         )?;
-        let exp_re = Regex::new(r"^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]{8}\s+(\S+)").unwrap();
+        let exp_re = Regex::new(r"^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]{8}\s+(\S+)")
+            .expect("valid dumpbin export regex");
         let mut names = BTreeSet::new();
         for line in exports.lines() {
             if let Some(cap) = exp_re.captures(line) {
@@ -424,7 +441,7 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
     for file in collect_files_recursive(&upstream_dir)? {
         let rel = normalize_path(&file)
             .strip_prefix(&upstream_norm)
-            .unwrap()
+            .map_err(|_| format!("File outside upstream dir: {}", file.display()))?
             .to_path_buf();
         copy_file_creating_parents(&file, &src_dir.join(rel))?;
     }
@@ -442,7 +459,11 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
         for patch in patches {
             git_apply(&src_dir, &variant_root, &patch, true)?;
             git_apply(&src_dir, &variant_root, &patch, false)?;
-            println!("applied {}", patch.file_name().unwrap().to_string_lossy());
+            let patch_name = patch
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| patch.display().to_string());
+            println!("applied {patch_name}");
         }
     }
 
@@ -479,7 +500,7 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
         Command::new(&dumpbin).arg("/DEPENDENTS").arg(&dll),
         "could not read the dependents of the dll",
     )?;
-    let dep_re = Regex::new(r"^\s+(\S+\.dll)\s*$").unwrap();
+    let dep_re = Regex::new(r"^\s+(\S+\.dll)\s*$").expect("valid dependents regex");
     let mut modules = BTreeSet::new();
     for line in deps.lines() {
         if let Some(cap) = dep_re.captures(line) {
@@ -499,7 +520,7 @@ set_target_properties(OBS::libobs PROPERTIES\r\n\
 
     // no address of any kind inside the binary
     let bytes = fs::read(&dll).map_err(|e| format!("Could not read {}: {e}", dll.display()))?;
-    let url_re = Regex::new(r"(?i)https?://|ftp://|wss?://").unwrap();
+    let url_re = Regex::new(r"(?i)https?://|ftp://|wss?://").expect("valid url scan regex");
     let latin1: String = bytes.iter().map(|&b| b as char).collect();
     if let Some(m) = url_re.find(&latin1) {
         return Err(format!("the dll holds an address: {}", m.as_str()));
@@ -552,7 +573,10 @@ Licensed GPL-2.0, see LICENSE. Copyright of the original plugin: bozbez; maintai
         .collect();
     locales.sort();
     for ini in locales {
-        copy_file_creating_parents(&ini, &locale_dst.join(ini.file_name().unwrap()))?;
+        let name = ini
+            .file_name()
+            .ok_or_else(|| format!("Invalid locale path: {}", ini.display()))?;
+        copy_file_creating_parents(&ini, &locale_dst.join(name))?;
     }
     copy_file_creating_parents(&upstream_dir.join("LICENSE"), &out_dir.join("LICENSE"))?;
     fs::write(out_dir.join("SOURCE.txt"), source_note.as_bytes())
@@ -574,6 +598,7 @@ Licensed GPL-2.0, see LICENSE. Copyright of the original plugin: bozbez; maintai
             "manifestSha256": sha256_file_lower(&wca_root.join("MANIFEST.sha256"))?,
             "patchesSha256": sha256_file_lower(&wca_root.join("PATCHES.sha256"))?,
             "obsHeaders": format!("obs-studio {OBS_TAG} ({OBS_COMMIT})"),
+            "obsImportLine": format!("obs-studio {} ({})", obs_line.tested, obs_line.portable.sha256),
             "wil": format!("microsoft/wil {WIL_COMMIT}"),
             "compiler": format!("msvc {compiler_ver}"),
             "dllSha256": hash,
@@ -595,4 +620,22 @@ Licensed GPL-2.0, see LICENSE. Copyright of the original plugin: bozbez; maintai
     );
     println!("  files      {}", out_dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sdk_stamp_is_deterministic_and_tracks_pinned_obs_line() {
+        let a = compute_sdk_stamp("33.0.1", "abc123", 1024, 9999);
+        let b = compute_sdk_stamp("33.0.1", "abc123", 1024, 9999);
+        assert_eq!(a, b);
+        assert!(a.contains("33.0.1"));
+        assert!(a.contains("abc123"));
+        assert_ne!(a, compute_sdk_stamp("33.1.0", "abc123", 1024, 9999));
+        assert_ne!(a, compute_sdk_stamp("33.0.1", "def456", 1024, 9999));
+        assert_ne!(a, compute_sdk_stamp("33.0.1", "abc123", 2048, 9999));
+        assert_ne!(a, compute_sdk_stamp("33.0.1", "abc123", 1024, 10000));
+    }
 }

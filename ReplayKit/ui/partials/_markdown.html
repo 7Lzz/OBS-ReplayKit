@@ -9,12 +9,25 @@
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
   }
-  // order matters: bold, then code, then [text](url), then bare urls
+  // tokenize inline `code` before **bold**, and [text](url) before bare-URL auto-linking so neither corrupts the other
   function applyInline(text) {
+    var tokens = [];
+    function hold(html) {
+      var idx = tokens.length;
+      tokens.push(html);
+      return "\x00" + idx + "\x00";
+    }
+    text = text.replace(/\x00/g, "");
+    text = text.replace(/`([^`]+)`/g, function (_, code) {
+      return hold("<code>" + code + "</code>");
+    });
     text = text.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-    text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
-    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-    text = text.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, function (_, label, url) {
+      return hold('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + "</a>");
+    });
+    text = text.replace(/(^|[\s(]|&quot;|&#39;|&lt;)(https?:\/\/(?:[^\s<)&]|&(?!quot;|#39;|lt;|gt;))+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    text = text.replace(/\x00(\d+)\x00/g, function (_, i) { return tokens[Number(i)]; });
+    text = text.replace(/\x00(\d+)\x00/g, function (_, i) { return tokens[Number(i)]; });
     return text;
   }
   function render(raw) {

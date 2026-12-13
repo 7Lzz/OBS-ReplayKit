@@ -20,10 +20,18 @@ struct Observed {
     id: String,
 }
 
+#[derive(Clone)]
+struct CachedVersion {
+    size: u64,
+    written: i64,
+    version: String,
+}
+
 // a clip whose file attributes stayed put needs no new handle
 #[derive(Default)]
 struct RenameCache {
     observed: HashMap<String, Observed>,
+    versions: HashMap<String, CachedVersion>,
     saved_root: String,
     saved_db: String,
     saved_signature: String,
@@ -55,6 +63,35 @@ pub fn version(path: &Path) -> Option<String> {
         util::meta_mtime_ticks(&meta)
     );
     Some(util::sha256_hex_upper(state_str.as_bytes()))
+}
+
+pub fn version_with_meta(path: &Path, len: u64, mtime_ticks: i64) -> Option<String> {
+    let full = util::full_path(path).to_string_lossy().to_uppercase();
+    {
+        let rc = cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = rc.versions.get(&full)
+            && prev.size == len
+            && prev.written == mtime_ticks
+        {
+            return Some(prev.version.clone());
+        }
+    }
+    let id = identity(path)?;
+    let state_str = format!("{full}\n{id}:{len}:{mtime_ticks}");
+    let ver = util::sha256_hex_upper(state_str.as_bytes());
+    let mut rc = cache().lock().unwrap_or_else(|e| e.into_inner());
+    if rc.versions.len() >= 4096 {
+        rc.versions.clear();
+    }
+    rc.versions.insert(
+        full,
+        CachedVersion {
+            size: len,
+            written: mtime_ticks,
+            version: ver.clone(),
+        },
+    );
+    Some(ver)
 }
 
 fn resolve_rel(root: &Path, relative: &str) -> Option<PathBuf> {

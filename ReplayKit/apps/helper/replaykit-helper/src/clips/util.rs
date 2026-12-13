@@ -503,18 +503,18 @@ pub fn run_native_capture<S: AsRef<OsStr>>(
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let out_thread = std::thread::spawn(move || {
-        let mut s = String::new();
+        let mut buf = Vec::new();
         if let Some(ref mut r) = stdout {
-            let _ = r.read_to_string(&mut s);
+            let _ = r.read_to_end(&mut buf);
         }
-        s
+        String::from_utf8_lossy(&buf).into_owned()
     });
     let err_thread = std::thread::spawn(move || {
-        let mut s = String::new();
+        let mut buf = Vec::new();
         if let Some(ref mut r) = stderr {
-            let _ = r.read_to_string(&mut s);
+            let _ = r.read_to_end(&mut buf);
         }
-        s
+        String::from_utf8_lossy(&buf).into_owned()
     });
 
     let start = Instant::now();

@@ -690,9 +690,9 @@ pub fn start_compress(selections: Option<&Vec<Value>>, expected_mode: Option<&st
 
     let count = batch.clips.len();
     let batch_arc = {
-        let mut slot = compress_state().lock().unwrap();
+        let mut slot = compress_state().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ref cur) = *slot
-            && cur.lock().unwrap().running
+            && cur.lock().unwrap_or_else(|e| e.into_inner()).running
         {
             return json!({ "ok": false, "message": locales::message("storage.aCompressionIsAlreadyRunning", &[]) });
         }
@@ -735,7 +735,7 @@ pub fn cancel_compress() -> Value {
 }
 
 fn compress_snapshot() -> Value {
-    let slot = compress_state().lock().unwrap();
+    let slot = compress_state().lock().unwrap_or_else(|e| e.into_inner());
     let Some(ref arc) = *slot else {
         return json!({
             "started": false,
@@ -746,7 +746,7 @@ fn compress_snapshot() -> Value {
             "failed": 0,
         });
     };
-    let b = arc.lock().unwrap();
+    let b = arc.lock().unwrap_or_else(|e| e.into_inner());
     let mut fraction = if b.total_bytes > 0 {
         (b.finished_bytes as f64 + b.current_bytes as f64 * (b.current_percent as f64 / 100.0))
             / b.total_bytes as f64
@@ -933,7 +933,7 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
 
     loop {
         let (active, percent) = {
-            let us = state().upload_state.lock().unwrap();
+            let us = state().upload_state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(job) = us.jobs.get(&request_id) {
                 job_state = job.state.clone();
                 job_error = job.error.clone();
@@ -975,7 +975,7 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
     let after = fs::metadata(&selected.full)
         .map(|m| m.len() as i64)
         .unwrap_or(entry.size as i64);
-    let mut b = batch.lock().unwrap();
+    let mut b = batch.lock().unwrap_or_else(|e| e.into_inner());
     b.saved_bytes += (entry.size as i64 - after).max(0);
     if !job_warning.is_empty() {
         b.warning = job_warning;
@@ -985,7 +985,7 @@ fn compress_one(batch: &Arc<Mutex<CompressBatch>>, entry: &SelectedClip, mode: &
 
 fn announce_compress(batch: &Arc<Mutex<CompressBatch>>) {
     let (done, failed, saved, cancelled, error, warning) = {
-        let b = batch.lock().unwrap();
+        let b = batch.lock().unwrap_or_else(|e| e.into_inner());
         (b.done, b.failed, b.saved_bytes, b.cancelled, b.error.clone(), b.warning.clone())
     };
     let failed_text = if failed <= 0 {

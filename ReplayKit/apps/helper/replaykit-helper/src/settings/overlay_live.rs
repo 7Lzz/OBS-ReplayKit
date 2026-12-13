@@ -1708,7 +1708,7 @@ const OVERLAY_PREVIEW_KEYS: &[&str] = &[
 ];
 
 pub fn overlay_preview_from_request(body: &str) -> Result<Value, String> {
-    store::with_gate(|| {
+    store::with_save_apply_lock(|| {
         if body.trim().is_empty() {
             return Err(locales::message("settings.missingOverlayPreviewBody", &[]));
         }
@@ -1724,15 +1724,18 @@ pub fn overlay_preview_from_request(body: &str) -> Result<Value, String> {
                 return Err(locales::message("settings.unknownSettingName", &[("name", key.clone())]));
             }
         }
-        let mut current = schema::read_settings_checked()?;
-        let baseline = capture_overlay_baseline(&schema::normalize_checked(&current)?);
-        if let Some(obj) = current.as_object_mut() {
-            for (k, v) in incoming {
-                obj.insert(k.clone(), v.clone());
+        let (baseline, settings) = store::with_gate(|| -> Result<_, String> {
+            let mut current = schema::read_settings_checked()?;
+            let baseline = capture_overlay_baseline(&schema::normalize_checked(&current)?);
+            if let Some(obj) = current.as_object_mut() {
+                for (k, v) in incoming {
+                    obj.insert(k.clone(), v.clone());
+                }
             }
-        }
-        let settings = schema::normalize_checked(&current)?;
-        schema::write_settings(&settings)?;
+            let settings = schema::normalize_checked(&current)?;
+            schema::write_settings(&settings)?;
+            Ok((baseline, settings))
+        })?;
 
         let mut applied = Vec::new();
         let mut warnings = Vec::new();
